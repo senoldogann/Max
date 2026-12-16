@@ -3,6 +3,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import Field
 
 from maxd.activity import (
     ActivityActionKind,
@@ -13,6 +14,7 @@ from maxd.activity import (
 )
 from maxd.api.approvals import ApprovalTitleArgsOut
 from maxd.approvals.types import ApprovalTitleKey
+from maxd.engine_message_copy import EngineMessageKind
 from maxd.response_model import ResponseModel
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.step_refused import RefusalReason
@@ -106,6 +108,12 @@ class ActivityItemOut(ResponseModel):
     #: older apps ignore them; ``None`` before they were recorded.
     outcome: str | None = None
     narrative: str | None = None
+    #: What ``outcome`` is when the engine wrote it itself (task 684):
+    #: the ideas run's fixed reply, so the apps localize the row's
+    #: second line. Absent otherwise, like ``preview_kind``.
+    outcome_kind: EngineMessageKind | None = Field(
+        default=None, exclude_if=lambda kind: kind is None
+    )
 
 
 class ToolStepCountsOut(ResponseModel):
@@ -213,6 +221,7 @@ def register_activity(router: APIRouter, store: ActivityStore, run_store: RunSto
                 ),
                 outcome=item.outcome,
                 narrative=item.narrative,
+                outcome_kind=item.outcome_kind,
             )
             for item in items
         ]

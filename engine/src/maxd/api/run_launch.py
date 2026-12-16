@@ -143,6 +143,7 @@ class RunLauncher(LauncherEntries):
             limits.scheduled_retry_seconds,
             limits.scheduled_concurrency,
             self.advances.advance,
+            lambda run_id, schedule_id: self._scheduled.track(run_id, schedule_id=schedule_id),
             self.stopping,
             self._now,
         )

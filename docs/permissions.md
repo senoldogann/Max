@@ -232,6 +232,10 @@ list/remove surface, creation is feature-gated off in the engine
 (`always_allow_site` on `GET /v1/version` names the offer; the card's optional
 `always_allow_site` field carries the exact `scheme://host`), so no rule the owner
 cannot see or remove can be created. An erase deletes the rules with the approvals.
+Accepted v1 residual: navigation cannot know where a name will be served from before
+loading it, so a ruled public name that later resolves locally (rebound or split-horizon
+DNS) loads without a card. The next look or act is known to be served locally — a look
+carries System settings — the rule never matches it, and it asks as its category asks.
 
 Keep existing desktop batching when the effective result is Allow. When Mac control is
 Ask, separate the steps at protected points so a changed target cannot inherit an old

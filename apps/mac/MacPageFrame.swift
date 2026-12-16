@@ -14,6 +14,9 @@ struct MacPageFrame<Trailing: View, MenuContent: View, Content: View>: View {
     /// The page's identifier stem: the title is `<identifier>-title`,
     /// the ellipsis button `<identifier>-menu`.
     private let identifier: String
+    /// The page title's size, scaling with Dynamic Type from its 34 pt
+    /// base (`macPageTitle`); the frame is its only use site.
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 34
     private let trailing: Trailing
     private let menu: MenuContent
     private let content: Content
@@ -45,7 +48,7 @@ struct MacPageFrame<Trailing: View, MenuContent: View, Content: View>: View {
     /// with, so the title and the rows share a leading edge.
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            MaxTheme.text(title, style: .macPageTitle)
+            MaxTheme.text(title, style: .macPageTitle, scaledSize: titleSize)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("\(identifier)-title")
             Spacer(minLength: 8)
