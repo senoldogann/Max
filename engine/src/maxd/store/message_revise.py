@@ -47,6 +47,7 @@ from uuid import uuid4
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
+from maxd.store.media import card_media_ids, delete_orphaned_media
 from maxd.store.run_resume import resume_origins_in, resume_root
 from maxd.store.transcript_order import Link, interleave
 
@@ -81,6 +82,7 @@ def revise_message(
     message_id: str,
     text: str | None,
     provider: str,
+    media_root: Path | None,
 ) -> str | None:
     """Cut ``conversation_id`` back to ``message_id`` and start its answer.
 
@@ -93,6 +95,11 @@ def revise_message(
     Raises ``ChatBusy`` while a run is in flight, ``MessageNotFound`` for an
     id this chat does not have and ``NotRevisable`` for a turn this kind of
     revision cannot cut.
+
+    A stored card picture (task 769) that only the cut messages referenced
+    loses its ``media`` row in the same transaction and its file under
+    ``media_root`` after the commit, like a deleted conversation's pictures;
+    a picture a kept message still names stays.
     """
     initialize_database(path)
     with closing(connect(path)) as db, db:
@@ -107,7 +114,9 @@ def revise_message(
             raise MessageNotFound(message_id)
         owner_id, cut_ids, carry_from = _cut(db, conversation_id, target, text)
         _clear_stale_history_summary(db, conversation_id, cut_ids, message_id if text else None)
+        media_ids = _cut_media_ids(db, cut_ids)
         attachment_ids = _delete(db, cut_ids)
+        media_files = delete_orphaned_media(db, media_ids, exclude_conversation=None)
         if text is not None:
             _replace_text(db, message_id, text)
         run_id = uuid4().hex
@@ -134,6 +143,7 @@ def revise_message(
                 (run_id, carry_from, conversation_id),
             )
     _unlink_attachments(attachments_root, attachment_ids)
+    _unlink_media(media_root, media_files)
     logger.info(
         "message_revised",
         extra={
@@ -367,6 +377,36 @@ def _unlink_attachments(root: Path, attachment_ids: list[str]) -> None:
                 "attachment_cleanup_failed",
                 extra={"attachment_id": attachment_id, "error": str(error)},
             )
+
+
+def _unlink_media(root: Path | None, names: list[str]) -> None:
+    """Unlink cut card pictures after the commit, never raising.
+
+    Without a root the rows are gone and the media store's orphan sweep takes
+    the files later, as deleting a whole conversation does.
+    """
+    if root is None:
+        return
+    for name in names:
+        try:
+            (root / name).unlink(missing_ok=True)
+        except OSError as error:
+            logger.warning(
+                "media_cleanup_failed",
+                extra={"file": name, "error": str(error)},
+            )
+
+
+def _cut_media_ids(db: sqlite3.Connection, message_ids: tuple[str, ...]) -> set[str]:
+    """The stored card pictures the cut messages name, snapshot before delete."""
+    if not message_ids:
+        return set()
+    placeholders = ", ".join("?" for _ in message_ids)
+    rows = db.execute(
+        f"SELECT items_json FROM messages WHERE id IN ({placeholders}) AND items_json IS NOT NULL",
+        message_ids,
+    ).fetchall()
+    return card_media_ids(row[0] for row in rows)
 
 
 def _delete(db: sqlite3.Connection, message_ids: tuple[str, ...]) -> list[str]:
