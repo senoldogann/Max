@@ -1,9 +1,10 @@
 """What one card approval covers (task 311).
 
 Split from :mod:`maxd.agent.tools.approval_gate` (the 400-line limit). One
-approval of a card fill binds to the merchant host, the vault entry and the
-amount, so number, expiry and CVC fills on that host ask once; a deny or a
-timeout blocks every further card fill in the run.
+approval of a card fill binds to the merchant host, the frame host the card
+goes into, the vault entry and the amount, so number, expiry and CVC fills
+into that frame ask once; a deny or a timeout blocks every further card fill
+in the run.
 """
 
 from urllib.parse import urlsplit
@@ -21,21 +22,25 @@ _CARD_FILLS_DENIED = (
 _ENDED = "This run has ended. The action was not taken."
 
 
-def card_binding(tool: str, target: ToolTarget) -> tuple[str, str, str | None] | None:
-    """The (merchant host, entry ref, amount) a card approval binds to
-    (task 311), or ``None`` for every other call. A card fill without a
+CardBinding = tuple[str, str, str | None, str | None]
+
+
+def card_binding(tool: str, target: ToolTarget) -> CardBinding | None:
+    """The (merchant host, entry ref, frame host, amount) a card approval
+    binds to (task 311), or ``None`` for every other call. The frame
+    host is ``None`` for the merchant page itself. A card fill without a
     ref or a readable host binds nothing and asks every time."""
     if tool != "fill_secret" or target.fill_kind != "card" or not target.fill_entry_ref:
         return None
     host = urlsplit(target.url).hostname
     if not host:
         return None
-    return host, target.fill_entry_ref, target.fill_amount
+    return host, target.fill_entry_ref, target.fill_frame_host, target.fill_amount
 
 
 def card_run_outcome(
     run: RunContext,
-    binding: tuple[str, str, str | None] | None,
+    binding: CardBinding | None,
     live: bool,
     allowed: GateOutcome,
 ) -> GateOutcome | None:

@@ -52,6 +52,7 @@ class _FakeSession:
         self.frame_host: str | None = None
         self.amount: str | None = None
         self.allow_processor: list[bool] = []
+        self.approved_frame_hosts: list[str | None] = []
 
     async def current_url(self, run_id: str) -> str:
         return self.url
@@ -67,9 +68,11 @@ class _FakeSession:
         live: Callable[[], bool],
         field_tokens: frozenset[str] | None = None,
         allow_processor_frame: bool = False,
+        approved_frame_host: str | None = None,
     ) -> FillSecretResult:
         self.fills.append((ref, host, len(secret)))
         self.allow_processor.append(allow_processor_frame)
+        self.approved_frame_hosts.append(approved_frame_host)
         self.fill_tokens.append(field_tokens)
         self.received_url = expected_url
         self.received_live = live
@@ -118,6 +121,7 @@ class _FakeService:
         live: Callable[[], bool],
         field_tokens: frozenset[str] | None = None,
         allow_processor_frame: bool = False,
+        approved_frame_host: str | None = None,
     ) -> FillSecretResult:
         assert self._session is not None
         return await self._session.fill_secret(
@@ -130,6 +134,7 @@ class _FakeService:
             live,
             field_tokens,
             allow_processor_frame,
+            approved_frame_host,
         )
 
     async def card_field_facts(
@@ -262,6 +267,7 @@ class _EraseDuringFillSession(_FakeSession):
         live: Callable[[], bool],
         field_tokens: frozenset[str] | None = None,
         allow_processor_frame: bool = False,
+        approved_frame_host: str | None = None,
     ) -> FillSecretResult:
         _ = ERASE_GENERATION.advance()
         if not live():
@@ -291,6 +297,7 @@ class _ErasingFillService(_FakeService):
         live: Callable[[], bool],
         field_tokens: frozenset[str] | None = None,
         allow_processor_frame: bool = False,
+        approved_frame_host: str | None = None,
     ) -> FillSecretResult:
         raise BrowserErasing("Max is erasing its data")
 
@@ -425,6 +432,7 @@ def test_fill_secret_refuses_unknown_and_fills_a_card(tmp_path: Path) -> None:
         )
         assert target.fill_entry_ref == card.id and target.fill_amount is None
         assert session.allow_processor == [False]
+        assert session.approved_frame_hosts == [None]
         # Canary: no card value in the result, list, gate target or trail.
         trail = json.dumps([event.data for event in runs.list_events(run_id, 0)])
         for canary in ("4242 4242", "12/29", '"123"'):
@@ -439,6 +447,9 @@ def test_fill_secret_refuses_unknown_and_fills_a_card(tmp_path: Path) -> None:
         assert gate.calls[1][1].fill_frame_host == "js.stripe.com"
         assert gate.calls[1][1].fill_amount == "€49.00"
         assert session.allow_processor[-1] is True
+        # The fill is told which frame host the owner was shown: the
+        # driver refuses any other frame at fill time.
+        assert session.approved_frame_hosts[-1] == "js.stripe.com"
         # Any other cross-origin frame refuses before the gate or fill.
         session.frame_host = "evil.example"
         refused = await card_tools.fill_secret(run_context, {"ref": card.id, "field": "e5"})

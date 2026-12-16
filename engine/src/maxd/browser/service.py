@@ -143,6 +143,7 @@ class BrowserService:
         live: Callable[[], bool],
         field_tokens: frozenset[str] | None = None,
         allow_processor_frame: bool = False,
+        approved_frame_host: str | None = None,
     ) -> FillSecretResult:
         """Fill a saved password into the field ``ref`` points at (task 310).
 
@@ -157,7 +158,9 @@ class BrowserService:
         again immediately before the secret is sent, with no await
         in between, so a Stop, a policy change to Block or the owner
         taking control while the snapshot resolves still refuses
-        the fill instead of filling it.
+        the fill instead of filling it. A card fill into a processor
+        frame passes ``allow_processor_frame`` with the frame host the
+        owner approved: any other frame refuses.
         """
         session = await self.session()
 
@@ -185,6 +188,7 @@ class BrowserService:
                 check,
                 field_tokens,
                 allow_processor_frame,
+                approved_frame_host,
             )
 
         return await session.on_page(run_id, _fill)

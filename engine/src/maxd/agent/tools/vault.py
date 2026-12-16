@@ -371,6 +371,7 @@ class VaultTools:
             url,
             read_at,
             frame_host is not None,
+            frame_host,
         )
 
     @staticmethod
@@ -398,7 +399,8 @@ class VaultTools:
         secret: str,
         url: str,
         read_at: int,
-        allow_processor_frame: bool = False,
+        allow_processor_frame: bool,
+        approved_frame_host: str | None,
     ) -> ToolResult:
         """The browser fill and its fixed-code outcome as a tool result.
 
@@ -433,6 +435,7 @@ class VaultTools:
                 live_check,
                 field_tokens=frozenset({role}) if role else None,
                 allow_processor_frame=allow_processor_frame,
+                approved_frame_host=approved_frame_host,
             )
         except BrowserErasing:
             return ToolResult(FILL_REFUSALS["erased"], True)

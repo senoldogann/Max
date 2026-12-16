@@ -6,7 +6,7 @@ isolated-world evaluate.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TypedDict, cast
 from urllib.parse import urlsplit
@@ -137,6 +137,7 @@ def checked_facts(raw: object) -> ElementFacts | None:
 
 __all__ = [
     "FILL_SECRET_CODES",
+    "PROCESSOR_DOMAINS",
     "ElementFacts",
     "FillCheck",
     "FillSecretResult",
@@ -144,6 +145,7 @@ __all__ = [
     "checked_facts",
     "origin_refusal",
     "processor_frame_allowed",
+    "processor_frame_refusal",
     "result_from",
 ]
 
@@ -152,7 +154,7 @@ __all__ = [
 #: a card field (task 311, docs/vault.md (b)): Stripe, Adyen, Braintree.
 #: A subdomain of one of these registrable domains, over https on the
 #: default port, and nothing else — a lookalike suffix never matches.
-_PROCESSOR_DOMAINS = ("stripe.com", "adyen.com", "braintreegateway.com")
+PROCESSOR_DOMAINS = ("stripe.com", "adyen.com", "braintreegateway.com")
 
 
 def processor_frame_allowed(url: str) -> bool:
@@ -165,7 +167,36 @@ def processor_frame_allowed(url: str) -> bool:
         return False
     if parsed.scheme != "https" or (port is not None and port != 443):
         return False
-    return any(host == domain or host.endswith("." + domain) for domain in _PROCESSOR_DOMAINS)
+    return any(host == domain or host.endswith("." + domain) for domain in PROCESSOR_DOMAINS)
+
+
+def processor_frame_refusal(
+    frame_url: str,
+    is_main_frame: bool,
+    ancestor_urls: Sequence[str],
+    host: str,
+    approved_frame_host: str | None,
+) -> str | None:
+    """The refusal when a card field's frame is not the approved processor frame.
+
+    The owner approved one frame host (task 311). At fill time the
+    field's frame must still be a fixed processor frame on exactly
+    that host, and every frame between it and the top page must be
+    same-origin with the merchant host: a processor frame that a
+    foreign frame embeds (set up with the attacker's own key) is
+    refused, however legitimate its own URL looks. A missing approved
+    host, or the main frame, never matches.
+    """
+    if approved_frame_host is None or is_main_frame:
+        return "cross_origin_frame"
+    if not processor_frame_allowed(frame_url):
+        return "cross_origin_frame"
+    if urlsplit(frame_url).hostname != approved_frame_host:
+        return "cross_origin_frame"
+    for ancestor_url in ancestor_urls:
+        if origin_refusal(ancestor_url, host) is not None:
+            return "cross_origin_frame"
+    return None
 
 
 _AMOUNT = re.compile(
