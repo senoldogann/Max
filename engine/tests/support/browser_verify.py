@@ -54,6 +54,18 @@ def make_service(tmp_path: Path) -> BrowserService:
     return BrowserService(config, None, HANDOFF_KEEP_SECONDS)
 
 
+def make_service_with_action_timeout(tmp_path: Path, action_timeout_ms: int) -> BrowserService:
+    """``make_service`` with the Chromium action timeout set to ``action_timeout_ms``."""
+    config = BrowserConfig(
+        tmp_path / "profile",
+        tmp_path / "runs",
+        channel=None,
+        headless=True,
+        action_timeout_ms=action_timeout_ms,
+    )
+    return BrowserService(config, None, HANDOFF_KEEP_SECONDS)
+
+
 def png_size(png: bytes) -> tuple[int, int]:
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     width, height = struct.unpack(">II", png[16:24])

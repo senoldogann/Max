@@ -27,6 +27,7 @@ from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.reply_quotes import current_prompt_text
 from maxd.store.run_resume import resume_note_for
 from maxd.store.skills import Skill
+from maxd.turn_location import decode_location
 
 
 def _with_resume_note(plan: RunPlan, note: str) -> RunPlan:
@@ -96,7 +97,13 @@ class RunPlans:
         """
         path = self._settings.database_path
         turns = [
-            HistoryTurn(message.id, message.role, message.text, message.tool_digest)
+            HistoryTurn(
+                message.id,
+                message.role,
+                message.text,
+                message.tool_digest,
+                location=decode_location(message.location_json),
+            )
             for message in messages
         ]
         summary, through = read_history_summary(path, conversation_id)
@@ -129,7 +136,7 @@ class RunPlans:
             current_prompt_text(path, run, current) if current is not None else "",
             with_tools=self._go_tools is not None,
             attachments=current_chat_attachments(
-                path, self._settings.attachments_dir, run.conversation_id, run.id
+                path, self._settings.attachments_dir, run.require_conversation_id(), run.id
             ),
         )
         plan = RunPlan(prompt, self._go_tools, keep_event, self._settings.claude_choice)

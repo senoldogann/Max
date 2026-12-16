@@ -26,6 +26,7 @@ from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
 from maxd.store.goal_tree import GoalHasChildrenError, validate_parent
 from maxd.store.goals_hold import read_scheduler_hold, write_scheduler_hold
+from maxd.store.schedule_delete import ConfirmedDelete, delete_if_approved
 from maxd.store.schedule_insert import (
     TooManyEnabledSchedulesError as TooManyEnabledSchedulesError,
 )
@@ -346,6 +347,13 @@ class ScheduleStore:
     def delete(self, schedule_id: str) -> bool:
         with _connection(self.database_path) as db:
             return db.execute("DELETE FROM schedules WHERE id=?", (schedule_id,)).rowcount == 1
+
+    def delete_confirmed(self, schedule_id: str, approved: ScheduleOut) -> ConfirmedDelete:
+        """Delete only the revision the card approved (``schedule_delete``)."""
+        with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
+            return delete_if_approved(db, _valid_schedule(row), approved)
 
     def scheduler_hold(self) -> SchedulerHoldOut:
         """The scheduler-wide hold; no stored row yet reads as not paused."""

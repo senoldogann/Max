@@ -231,47 +231,92 @@ final class ConnectionStateTests: XCTestCase {
         )
     }
 
-    // MARK: - Reconnect gate
+    // MARK: - Reconnect machine
 
-    func testFirstReconnectRequestRunsNow() {
-        var gate = ReconnectGate()
-        XCTAssertTrue(gate.request(.engineBack))
-        XCTAssertTrue(gate.isConnecting)
-        XCTAssertNil(gate.pendingTrigger)
+    /// The transition table both roots run (task 433).
+    func testReconnectMachineTransitions() {
+        typealias State = ReconnectMachineState<ReconnectTrigger>
+        typealias Event = ReconnectMachineEvent<ReconnectTrigger>
+        typealias Effect = ReconnectMachineEffect<ReconnectTrigger>
+        let rejected = ReconnectTrigger.tokenRejected("rejected")
+        let cases: [(State, Event, State, Effect)] = [
+            (.idle, .request(.engineBack),
+             .connecting(current: .engineBack, pending: nil), .run(.engineBack)),
+            (.connecting(current: .engineBack, pending: nil), .request(rejected),
+             .connecting(current: .engineBack, pending: rejected), .none),
+            (.connecting(current: .engineBack, pending: rejected), .request(.engineBack),
+             .connecting(current: .engineBack, pending: .engineBack), .none),
+            (.connecting(current: .engineBack, pending: rejected), .finish(dropPending: false),
+             .connecting(current: rejected, pending: nil), .run(rejected)),
+            (.connecting(current: .engineBack, pending: rejected), .finish(dropPending: true),
+             .idle, .none),
+            (.connecting(current: .engineBack, pending: nil), .finish(dropPending: false),
+             .idle, .none),
+            (.connecting(current: .engineBack, pending: rejected), .cancelPending,
+             .connecting(current: .engineBack, pending: nil), .none),
+            (.idle, .finish(dropPending: false), .idle, .none),
+            (.idle, .cancelPending, .idle, .none),
+        ]
+        for (state, event, expectedState, expectedEffect) in cases {
+            let transition = reconnectMachineTransition(state: state, event: event)
+            XCTAssertEqual(transition.state, expectedState, "\(state) + \(event)")
+            XCTAssertEqual(transition.effect, expectedEffect, "\(state) + \(event)")
+        }
     }
 
-    func testSecondReconnectRequestQueuesInsteadOfRunning() {
-        var gate = ReconnectGate()
-        XCTAssertTrue(gate.request(.engineBack))
-        XCTAssertFalse(gate.request(.tokenRejected("rejected")))
-        XCTAssertEqual(gate.pendingTrigger, .tokenRejected("rejected"))
+    /// Mac requests merge: recovery/spinner are sticky, erase clears.
+    func testMacConnectRequestsMerge() {
+        let plain = MacConnectRequest.connect(recoverOfflineChat: false, retry: false)
+        let recoverRetry = MacConnectRequest.connect(recoverOfflineChat: true, retry: true)
+        XCTAssertEqual(recoverRetry.merged(with: plain), recoverRetry)
+        XCTAssertEqual(plain.merged(with: recoverRetry), recoverRetry)
+        XCTAssertEqual(recoverRetry.merged(with: .afterErase), .afterErase)
+        XCTAssertEqual(MacConnectRequest.afterErase.merged(with: recoverRetry), .afterErase)
     }
 
-    func testQueuedReconnectRunsAfterTheCurrentAttempt() {
-        var gate = ReconnectGate()
-        XCTAssertTrue(gate.request(.engineBack))
-        XCTAssertFalse(gate.request(.tokenRejected("rejected")))
-        XCTAssertEqual(gate.finish(endedUnavailable: false), .tokenRejected("rejected"))
-        XCTAssertTrue(gate.isConnecting)
-        XCTAssertNil(gate.pendingTrigger)
-        XCTAssertNil(gate.finish(endedUnavailable: false))
-        XCTAssertFalse(gate.isConnecting)
+    func testReconnectMachineAppliesEventsInOrder() {
+        var machine = ReconnectMachine<ReconnectTrigger>()
+        XCTAssertEqual(machine.apply(.request(.engineBack)), .run(.engineBack))
+        XCTAssertTrue(machine.isConnecting)
+        XCTAssertEqual(machine.currentRequest, .engineBack)
+        XCTAssertEqual(machine.apply(.request(.engineBack)), .none)
+        XCTAssertEqual(machine.pendingRequest, .engineBack)
+        XCTAssertEqual(machine.apply(.finish(dropPending: true)), .none)
+        XCTAssertFalse(machine.isConnecting)
+        XCTAssertNil(machine.currentRequest)
     }
 
-    func testLatestQueuedReconnectWins() {
-        var gate = ReconnectGate()
-        XCTAssertTrue(gate.request(.engineBack))
-        XCTAssertFalse(gate.request(.engineBack))
-        XCTAssertFalse(gate.request(.tokenRejected("rejected")))
-        XCTAssertEqual(gate.finish(endedUnavailable: false), .tokenRejected("rejected"))
-    }
-
-    func testUnavailableAttemptDropsTheQueuedReconnect() {
-        var gate = ReconnectGate()
-        XCTAssertTrue(gate.request(.tokenRejected("rejected")))
-        XCTAssertFalse(gate.request(.engineBack))
-        XCTAssertNil(gate.finish(endedUnavailable: true))
-        XCTAssertFalse(gate.isConnecting)
-        XCTAssertNil(gate.pendingTrigger)
+    /// The iPhone adapter seam (task 433, M95): the attempt's last
+    /// await is where the root can become unavailable or start leaving
+    /// the pairing, so the ending is decided from state read after it
+    /// and handed to `finish` with no await in between. Deciding
+    /// before that await ran the queued trigger into a session the app
+    /// had just given up on. This drives the machine the way
+    /// `IOSRootView.runReconnects` does, flipping the root during the
+    /// simulated last await.
+    func testQueuedTriggerDropsWhenRootTurnsUnavailableDuringLastAwait() {
+        for flip in ["unavailable", "leavingPairing", "neither"] {
+            var machine = ReconnectMachine<ReconnectTrigger>()
+            var isUnavailable = false
+            var isLeavingPairing = false
+            XCTAssertEqual(machine.apply(.request(.engineBack)), .run(.engineBack))
+            // A second trigger queues behind the running attempt.
+            XCTAssertEqual(machine.apply(.request(.tokenRejected("rejected"))), .none)
+            // The attempt's last await (the drawer reload): the root
+            // changes underneath it.
+            if flip == "unavailable" { isUnavailable = true }
+            if flip == "leavingPairing" { isLeavingPairing = true }
+            let endedUnavailable = reconnectEndedUnavailable(
+                isUnavailable: isUnavailable, isLeavingPairing: isLeavingPairing
+            )
+            let effect = machine.apply(.finish(dropPending: endedUnavailable))
+            if flip == "neither" {
+                XCTAssertEqual(effect, .run(.tokenRejected("rejected")), flip)
+                XCTAssertTrue(machine.isConnecting, flip)
+            } else {
+                XCTAssertEqual(effect, .none, flip)
+                XCTAssertFalse(machine.isConnecting, flip)
+            }
+        }
     }
 }

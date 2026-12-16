@@ -1,6 +1,6 @@
 import MaxKit
 
-/// `max://` links and App Intents, on the iPhone.
+/// `max://` links, App Intents and profile-sheet opening, on the iPhone.
 ///
 /// An ask goes to the chat. A show opens the tab it names; Activity and
 /// Schedules are not tabs here, so they open the profile sheet on their
@@ -30,11 +30,31 @@ extension IOSRootView {
         case .ideas: selection = .ideas
         case .goals: selection = .goals
         case .activity:
-            isSettingsPresented = false
-            profileSheetSegment = .activity
+            presentProfile(segment: .activity)
         case .schedules:
+            presentProfile(segment: .schedules)
+        }
+    }
+
+    /// Asks for the profile sheet on `segment`, wherever the sheets
+    /// stand now: presented at once, switched in place when the
+    /// profile is already up, left alone when it already shows the
+    /// segment, or queued behind Settings dismissing
+    /// (task 433, M98; the decision is `profileSheetPresentation` in
+    /// MaxKit). Every profile opening goes through here.
+    func presentProfile(segment: ProfileSegmentedBar.Segment) {
+        switch profileSheetPresentation(
+            requested: segment,
+            presentedSegment: profileSheetSegment,
+            isSettingsPresented: isSettingsPresented
+        ) {
+        case .present(let segment), .switchSegment(let segment):
+            profileSheetSegment = segment
+        case .alreadyShowing:
+            break
+        case .presentAfterSettingsDismisses(let segment):
+            pendingProfileSegment = segment
             isSettingsPresented = false
-            profileSheetSegment = .schedules
         }
     }
 }
