@@ -40,6 +40,10 @@ struct PendingChatSend: Codable, Equatable, Sendable {
     /// The card this message replies to, sent as `reply_to`; a journal
     /// written before replies decodes as nil.
     var replyTarget: ChatReplyTarget? = nil
+    /// The approximate location captured when the owner sent this
+    /// (task 460), so a queued send attaches where it was written, not
+    /// where the queue drains. A journal written before it decodes nil.
+    var location: TurnLocation? = nil
 
     func repeats(
         conversationID: String, text: String, slash: PendingSlashSend?, replyTo: ReplyToIn? = nil,

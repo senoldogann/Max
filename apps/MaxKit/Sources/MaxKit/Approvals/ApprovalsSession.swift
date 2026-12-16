@@ -1,6 +1,14 @@
 import Foundation
 import Observation
 
+/// Sends one approval decision by bearer alone (task 717): no proof field,
+/// no signing and no biometric prompt.
+public func decideApprovalByBearer(
+    client: MaxClient, id: String, allow: Bool, timeout: TimeInterval? = nil
+) async throws -> Approval {
+    try await client.decideApproval(id: id, allow: allow, proof: nil, timeout: timeout)
+}
+
 /// The approvals list: what is waiting for the owner, and the decided history.
 ///
 /// A thin adapter: the rows arrive from `MaxClient`, the history merge is the
@@ -23,13 +31,9 @@ public final class ApprovalsSession {
     public private(set) var decidingIDs: Set<String> = []
 
     private let client: MaxClient
-    /// How a decision signs its device proof when maxd asks for one.
-    /// Live against the client and this device's key; tests replace it.
-    var proofFlow: DeviceProofFlow
 
     public init(client: MaxClient) {
         self.client = client
-        self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
     }
 
     /// Fetches the pending approvals and the three history statuses. A failure
@@ -46,7 +50,8 @@ public final class ApprovalsSession {
         isLoading = false
     }
 
-    /// Sends the owner's decision for one pending approval, then reloads so
+    /// Sends the owner's decision for one pending approval by bearer alone
+    /// (task 717): no proof, no signing, no biometric prompt. Then reloads so
     /// the row moves into the history. A failure reloads too, because maxd
     /// may have settled the approval another way, and keeps the app's own
     /// words for it on screen.
@@ -57,14 +62,7 @@ public final class ApprovalsSession {
         decidingIDs.insert(id)
         var failure: String?
         do {
-            _ = try await proofFlow.deciding(
-                approvalID: id,
-                allow: allow,
-                reason: approvalDecisionReason(),
-                send: { [client] proof in
-                    try await client.decideApproval(id: id, allow: allow, proof: proof)
-                }
-            )
+            _ = try await decideApprovalByBearer(client: client, id: id, allow: allow)
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)
         } catch {

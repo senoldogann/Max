@@ -212,7 +212,7 @@ def test_a_stopped_stream_writes_an_interrupted_provider_line(tmp_path: Path) ->
             run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
-            assert await launcher.stop(run_id) == "stopped"
+            assert await launcher.stop(run_id, reason="owner") == "stopped"
             await _finish(launcher)
             return run_id
 
@@ -322,7 +322,7 @@ def test_a_stop_of_a_run_with_an_unreadable_row_time_starts_the_next_message(
         launcher: RunLauncher, provider: HeldProvider, database_path: Path, first: str, second: str
     ) -> None:
         _damage_created_at(database_path, first, created_at)
-        assert await launcher.stop(first) == "stopped"
+        assert await launcher.stop(first, reason="owner") == "stopped"
 
     with caplog.at_level(logging.ERROR):
         ended = _two_messages(tmp_path, stop_the_first)

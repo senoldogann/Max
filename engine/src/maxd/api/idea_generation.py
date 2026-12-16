@@ -95,7 +95,7 @@ class IdeaGeneration:
     def _save(self, zone: str, read_at: int, text: str) -> str:
         # A batch built from what an owner erase removed is dropped (review-386).
         if not self.store.add(parse_ideas(text), self.clock.now(), zone, read_at):
-            _LOG.info("ideas_dropped_after_erase")
+            _LOG.info("ideas_batch_not_admitted")
         return IDEAS_READY
 
     def _memory(self) -> str:
