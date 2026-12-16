@@ -6464,6 +6464,20 @@
         ],
         "title": "DeviceOut"
       },
+      "DisplayRefusalCategory": {
+        "type": "string",
+        "enum": [
+          "web_browsing",
+          "desktop_control",
+          "memory",
+          "payment",
+          "send",
+          "delete",
+          "system_settings",
+          "run_commands",
+          "unknown"
+        ]
+      },
       "DoneEvent": {
         "properties": {
           "type": {
@@ -9022,7 +9036,8 @@
           "policy_unreadable",
           "owner_control",
           "hard_denied",
-          "unshowable"
+          "unshowable",
+          "unknown"
         ]
       },
       "RenameDeviceBody": {
@@ -10538,7 +10553,7 @@
           },
           "categories": {
             "items": {
-              "$ref": "#/components/schemas/ApprovalCategory"
+              "$ref": "#/components/schemas/DisplayRefusalCategory"
             },
             "type": "array",
             "title": "Categories"
@@ -11030,7 +11045,8 @@
           "file_trash",
           "command_run",
           "approval_ask",
-          "subagent_start"
+          "subagent_start",
+          "unknown"
         ]
       },
       "ToolStepOut": {
