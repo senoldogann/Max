@@ -123,6 +123,9 @@ _GATED_REQUEST_FIELDS: dict[str, str] = {
 #: Optional request additions guarded by a newly advertised features-list name.
 _FEATURE_REQUEST_FIELDS = {
     "PATCH /v1/conversations/{conversation_id} request.pinned": "conversation_pinning",
+    # Task 857: an Automation ask carries bundle_id only under
+    # permission_request_all, which also gates the new kind values.
+    "POST /v1/permissions/request request.bundle_id": "permission_request_all",
 }
 
 
