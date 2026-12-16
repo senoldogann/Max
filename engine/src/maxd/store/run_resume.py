@@ -76,10 +76,15 @@ class CutOffRun:
 
 @dataclass(frozen=True, slots=True)
 class PendingRetry:
-    """A claimed scheduled retry whose run has not been created yet."""
+    """A claimed scheduled retry whose run has not been created yet.
+
+    The schedule id rides along so the retry can keep the
+    one-run-per-schedule rule before its own run exists (task 723).
+    """
 
     original_run_id: str
     conversation_id: str
+    schedule_id: str
     due_at: datetime
 
 
@@ -309,18 +314,19 @@ def pending_retries(path: Path) -> list[PendingRetry]:
     initialize_database(path)
     with closing(connect(path)) as db:
         rows = cast(
-            "list[tuple[str, str, str]]",
+            "list[tuple[str, str, str, str]]",
             db.execute(
-                "SELECT rr.original_run_id, r.conversation_id, rr.due_at FROM run_resumes rr"
+                "SELECT rr.original_run_id, r.conversation_id, r.schedule_id, rr.due_at"
+                " FROM run_resumes rr"
                 " JOIN runs r ON r.id = rr.original_run_id"
                 " WHERE rr.kind = 'scheduled_retry' AND rr.new_run_id IS NULL"
-                " AND rr.skipped IS NULL"
+                " AND rr.skipped IS NULL AND r.schedule_id IS NOT NULL"
                 " ORDER BY rr.due_at ASC"
             ).fetchall(),
         )
     return [
-        PendingRetry(run_id, conversation_id, datetime.fromisoformat(due_at))
-        for run_id, conversation_id, due_at in rows
+        PendingRetry(run_id, conversation_id, schedule_id, datetime.fromisoformat(due_at))
+        for run_id, conversation_id, schedule_id, due_at in rows
     ]
 
 
