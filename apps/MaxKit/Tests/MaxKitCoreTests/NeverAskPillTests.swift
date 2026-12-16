@@ -2,22 +2,25 @@ import Foundation
 import XCTest
 @testable import MaxKitCore
 
-/// Tasks 830, 933: the pill is absent only on a verified off;
+/// Tasks 830, 933, 937: the pill is absent only on a verified off;
 /// unknown, failed and expired reads show checking, so a mode that
 /// may be on is never silent absence (dot's review of #1072).
 final class NeverAskPillTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 1_000)
-    private let engine = "http://maxd.test"
+    /// One pairing's generation; another pairing at the same
+    /// address is a different generation (task 937).
+    private let engine = "pairing-a"
+    private let replacement = "pairing-b"
 
     private func shown(
         _ state: NeverAskIndicatorState, after seconds: TimeInterval = 0
     ) -> NeverAskIndicator {
-        state.indicator(forEndpoint: engine, now: t0.addingTimeInterval(seconds))
+        state.indicator(for: engine, now: t0.addingTimeInterval(seconds))
     }
 
     private func verified(_ on: Bool, revision: Int = 1) -> NeverAskIndicatorState {
-        NeverAskIndicatorState().recording(
-            on: on, revision: revision, endpoint: engine, at: t0
+        NeverAskIndicatorState().binding(to: engine).recording(
+            on: on, revision: revision, connection: engine, at: t0
         )
     }
 
@@ -33,23 +36,24 @@ final class NeverAskPillTests: XCTestCase {
     /// on; a stale answer landing late moves nothing.
     func testRevisionOrdering() {
         let off = verified(false, revision: 4)
-        let on = off.recording(on: true, revision: 5, endpoint: engine, at: t0)
+        let on = off.recording(on: true, revision: 5, connection: engine, at: t0)
         XCTAssertEqual(shown(on), .on)
         XCTAssertEqual(
-            shown(on.recording(on: false, revision: 4, endpoint: engine, at: t0)), .on)
+            shown(on.recording(on: false, revision: 4, connection: engine, at: t0)), .on)
         // An equal revision is the same policy: it re-verifies.
-        let failed = on.recordingFailure(endpoint: engine)
+        let failed = on.recordingFailure(connection: engine)
         XCTAssertEqual(
-            shown(failed.recording(on: true, revision: 5, endpoint: engine, at: t0)), .on)
+            shown(failed.recording(on: true, revision: 5, connection: engine, at: t0)), .on)
     }
 
     /// A failed read is checking from every prior state, including
     /// verified on: the pill never just disappears.
     func testFailureIsCheckingFromEveryState() {
         XCTAssertEqual(
-            shown(NeverAskIndicatorState().recordingFailure(endpoint: engine)), .checking)
-        XCTAssertEqual(shown(verified(false).recordingFailure(endpoint: engine)), .checking)
-        XCTAssertEqual(shown(verified(true).recordingFailure(endpoint: engine)), .checking)
+            shown(NeverAskIndicatorState().binding(to: engine)
+                .recordingFailure(connection: engine)), .checking)
+        XCTAssertEqual(shown(verified(false).recordingFailure(connection: engine)), .checking)
+        XCTAssertEqual(shown(verified(true).recordingFailure(connection: engine)), .checking)
     }
 
     /// Expiry: verified inside the window, checking past it, from
@@ -64,20 +68,66 @@ final class NeverAskPillTests: XCTestCase {
     }
 
     /// Known-unsupported hides; support changing drops the reading;
-    /// another endpoint's state never shows for this one.
+    /// another pairing's state never shows for this one.
     func testUnsupportedAndOtherEndpoints() {
-        let unsupported = NeverAskIndicatorState()
-            .recordingSupport(false, endpoint: engine)
+        let unsupported = NeverAskIndicatorState().binding(to: engine)
+            .recordingSupport(false, connection: engine)
         XCTAssertEqual(shown(unsupported), .hidden)
-        let downgraded = verified(true).recordingSupport(true, endpoint: engine)
-            .recordingSupport(false, endpoint: engine)
+        let downgraded = verified(true).recordingSupport(true, connection: engine)
+            .recordingSupport(false, connection: engine)
         XCTAssertEqual(shown(downgraded), .hidden)
         XCTAssertEqual(
-            verified(true).indicator(forEndpoint: "http://other.test", now: t0),
+            verified(true).indicator(for: replacement, now: t0),
             .checking
         )
         XCTAssertEqual(
-            shown(verified(true).recordingFailure(endpoint: "http://other.test")), .on)
+            shown(verified(true).recordingFailure(connection: replacement)), .on)
+    }
+
+    /// Task 937: a fresh successful policy answer beats an older
+    /// unsupported snapshot, so a Settings adopt of never-ask on
+    /// shows the active pill instead of hiding it.
+    func testFreshPolicyBeatsStaleUnsupported() {
+        let unsupported = NeverAskIndicatorState().binding(to: engine)
+            .recordingSupport(false, connection: engine)
+        XCTAssertEqual(shown(unsupported), .hidden)
+        let adopted = unsupported.recording(
+            on: true, revision: 1, connection: engine, at: t0)
+        XCTAssertEqual(shown(adopted), .on)
+        // And a fresh verified off after the snapshot is hidden
+        // by verification, not by the stale capability reading.
+        let off = unsupported.recording(
+            on: false, revision: 1, connection: engine, at: t0)
+        XCTAssertEqual(shown(off), .hidden)
+        XCTAssertEqual(
+            shown(off.recordingFailure(connection: engine)), .checking)
+    }
+
+    /// Task 937: a replacement pairing at the same address starts
+    /// checking, its stored revision cleared, and the replaced
+    /// client's late answer or failure is ignored.
+    func testReplacementAtSameAddressStartsChecking() {
+        let before = verified(true, revision: 9)
+        XCTAssertEqual(shown(before), .on)
+        let replaced = before.binding(to: replacement)
+        XCTAssertEqual(
+            replaced.indicator(for: replacement, now: t0), .checking)
+        // A late answer from the replaced client verifies nothing.
+        let late = replaced.recording(
+            on: false, revision: 99, connection: engine, at: t0)
+        XCTAssertEqual(late.indicator(for: replacement, now: t0), .checking)
+        XCTAssertEqual(
+            replaced.recordingFailure(connection: engine)
+                .indicator(for: replacement, now: t0), .checking)
+        // The replacement verifies for itself; a lower revision
+        // counts, because the old revision was cleared with it.
+        let verifiedB = replaced.recording(
+            on: true, revision: 1, connection: replacement, at: t0)
+        XCTAssertEqual(verifiedB.indicator(for: replacement, now: t0), .on)
+        // Binding the same pairing again keeps its reading.
+        XCTAssertEqual(
+            verifiedB.binding(to: replacement)
+                .indicator(for: replacement, now: t0), .on)
     }
 
     func testRefreshIsDueWithoutAnAttemptAndAfterTheInterval() {

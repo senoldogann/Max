@@ -1,6 +1,11 @@
 import Foundation
+import SwiftUI
 import XCTest
 @testable import MaxKit
+
+#if os(macOS)
+    import AppKit
+#endif
 
 /// Task 866: message draft items into chat cards and the draft action answers.
 final class MessageDraftCardTests: XCTestCase {
@@ -133,4 +138,36 @@ final class MessageDraftCardTests: XCTestCase {
         let encoded = try JSONEncoder().encode(MessageDraftSendBody(revision: "rev-1"))
         XCTAssertEqual(String(decoding: encoded, as: UTF8.self), #"{"revision":"rev-1"}"#)
     }
+
+    #if os(macOS)
+        /// Task 939, from dot's review of the draft card: the To row
+        /// truncated the middle of the exact recipient to one line, so at
+        /// a narrow window or the largest Dynamic Type size the owner
+        /// could approve a send to an address they could not read in
+        /// full. The recipient now wraps: a 120-character recipient at
+        /// the largest size in a narrow card takes several lines, where
+        /// the truncated row kept the short recipient's height. The row
+        /// keeps the `message-draft-to` identifier and carries the full
+        /// recipient as its accessibility value for VoiceOver.
+        @MainActor
+        func testALongRecipientWrapsInsteadOfTruncating() {
+            let long = String(repeating: "a", count: 108) + "@example.com"
+            XCTAssertEqual(long.count, 120)
+            let shortHeight = height(recipient: "a@b.c")
+            let longHeight = height(recipient: long)
+            XCTAssertGreaterThan(
+                longHeight, shortHeight + 40,
+                "the long recipient did not wrap onto more lines")
+        }
+
+        @MainActor
+        private func height(recipient: String) -> CGFloat {
+            let card = MessageDraftCard(
+                id: "draft-1", recipient: recipient, preview: "Hi", fallback: fallback)
+            let view = MessageDraftCardBlock(card, canAct: false)
+                .environment(\.dynamicTypeSize, .accessibility5)
+                .frame(width: 280)
+            return NSHostingController(rootView: view).view.fittingSize.height
+        }
+    #endif
 }
