@@ -25,6 +25,7 @@ struct MacPairingSheet: View {
 
     var body: some View {
         VStack(spacing: 16) {
+            MaxRowTile(icon: .smartphone, tint: .textPrimary, size: .mac)
             MaxTheme.text("Pair an iPhone", style: .sheetTitle)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 content(now: context.date)
@@ -33,17 +34,21 @@ struct MacPairingSheet: View {
                 Button("New code") {
                     Task { await session.createPairingCode() }
                 }
+                .buttonStyle(MacSecondaryButtonStyle())
                 .disabled(session.isCreatingCode || (session.pairingCode != nil && session.pairingCode?.url == nil))
+                .accessibilityIdentifier("pairing-sheet-new-code")
                 Spacer()
                 Button("Done") {
                     dismiss()
                 }
+                .buttonStyle(MacPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("pairing-sheet-done")
             }
         }
         .padding(24)
         .frame(width: 360)
+        .background(MaxTheme.ColorToken.surface.color)
         .task {
             await session.createPairingCode()
             while !Task.isCancelled {
@@ -59,6 +64,12 @@ struct MacPairingSheet: View {
         if let code = session.pairingCode {
             if let url = code.url {
                 if pairingCodeIsExpired(code, now: now) {
+                    placeholder(icon: .clock) {
+                        MaxTheme.text("This code has expired.", style: .rowSubtitle)
+                            .multilineTextAlignment(.center)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("pairing-sheet-expired")
                     countdown(code, now: now)
                 } else if let payload = pairingURL(url: url, code: code.code), let image = qrImage(payload: payload) {
                     qrCode(image)
@@ -66,21 +77,28 @@ struct MacPairingSheet: View {
                         .multilineTextAlignment(.center)
                     countdown(code, now: now)
                 } else {
-                    MaxTheme.text(
-                        "Max returned an address that cannot be used for pairing.",
-                        style: .rowSubtitle
-                    )
-                    .multilineTextAlignment(.center)
+                    errorPlaceholder {
+                        MaxTheme.text(
+                            "Max returned an address that cannot be used for pairing.",
+                            style: .rowSubtitle
+                        )
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             } else {
                 noTailscale
             }
         } else if session.isCreatingCode {
-            ProgressView().accessibilityLabel("Creating a pairing code")
+            ProgressView()
+                .accessibilityLabel("Creating a pairing code")
+                .frame(width: 272, height: 272)
         } else if let errorText = session.pairingCodeError {
-            MaxTheme.verbatim(errorText, style: .rowSubtitle)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            errorPlaceholder {
+                MaxTheme.verbatim(errorText, style: .rowSubtitle)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -99,14 +117,49 @@ struct MacPairingSheet: View {
                     Button("Get Tailscale") {
                         openURL(url)
                     }
+                    .buttonStyle(MacSecondaryButtonStyle())
                 }
                 Button("Open engine settings") {
                     dismiss()
                     showEngineSettings()
                 }
+                .buttonStyle(MacPrimaryButtonStyle())
                 .accessibilityIdentifier("pairing-open-engine-settings")
             }
         }
+    }
+
+    /// The QR card's footprint without a code: the expired and error
+    /// states keep the sheet's height instead of collapsing it.
+    private func placeholder(
+        icon: MaxIcon, @ViewBuilder content: () -> some View
+    ) -> some View {
+        VStack(spacing: 12) {
+            MaxRowTile(icon: icon, tint: .textSecondary, size: .mac)
+            content()
+        }
+        .padding(24)
+        .frame(width: 272, height: 272)
+        .background(
+            MaxTheme.ColorToken.surfaceMuted.color,
+            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+        )
+    }
+
+    /// A failure in the QR card's footprint, with the retry the footer
+    /// "New code" also offers, next to the words that explain it.
+    private func errorPlaceholder(@ViewBuilder content: () -> some View) -> some View {
+        placeholder(icon: .alert) {
+            content()
+            Button("Try again") {
+                Task { await session.createPairingCode() }
+            }
+            .buttonStyle(MacSecondaryButtonStyle())
+            .disabled(session.isCreatingCode)
+            .accessibilityIdentifier("pairing-sheet-retry")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pairing-sheet-error")
     }
 
     private func countdown(_ code: PairingCode, now: Date) -> some View {
@@ -125,6 +178,7 @@ struct MacPairingSheet: View {
             .resizable()
             .frame(width: 240, height: 240)
             .accessibilityLabel("Pairing QR code")
+            .accessibilityIdentifier("pairing-sheet-qr")
             .padding(16)
             // A QR code needs a light quiet zone in both appearances.
             .background(MaxTheme.ColorToken.cardText.color)

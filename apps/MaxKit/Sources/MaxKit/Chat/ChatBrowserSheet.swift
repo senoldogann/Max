@@ -27,7 +27,7 @@ public struct ChatBrowserSheet: View {
     public var body: some View {
         VStack(spacing: 12) {
             HStack {
-                MaxTheme.text(localized("Browser"), style: .sheetTitle)
+                MaxTheme.text(localized("Browser", table: "Shared"), style: .sheetTitle)
                 Spacer()
                 Button {
                     dismiss()
@@ -40,7 +40,7 @@ public struct ChatBrowserSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text(localized("Close browser")))
+                .accessibilityLabel(Text(localized("Close browser", table: "Chat")))
             }
             if let pendingSecret {
                 SecretRequestCard(

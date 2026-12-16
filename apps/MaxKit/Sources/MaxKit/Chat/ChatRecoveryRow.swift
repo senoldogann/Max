@@ -32,10 +32,10 @@ struct ChatRecoveryRow: View {
     let locale: Locale
 
     var body: some View {
-        let label = String(localized: step.channelLabel, bundle: .module, locale: locale)
+        let label = String(localized: step.channelLabel, table: "Chat", bundle: .module, locale: locale)
         let result = step.failed
-            ? String(localized: "Failed", bundle: .module, locale: locale)
-            : String(localized: "Done", bundle: .module, locale: locale)
+            ? String(localized: "Failed", table: "Shared", bundle: .module, locale: locale)
+            : String(localized: "Done", table: "Shared", bundle: .module, locale: locale)
         HStack(spacing: 7) {
             (step.failed ? MaxIcon.alert : .check).view(size: 13)
                 .foregroundStyle(MaxTheme.ColorToken.textTertiary.color)
@@ -45,7 +45,7 @@ struct ChatRecoveryRow: View {
                 .accessibilityHidden(true)
             Text(verbatim: result)
         }
-        .font(.caption)
+        .font(MaxTheme.TextStyle.caption.font)
         .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)

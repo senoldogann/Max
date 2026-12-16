@@ -127,15 +127,15 @@ final class LoginItemStatusTests: XCTestCase {
     func testLabelsAndDetailsComeFromTheCatalog() {
         XCTAssertEqual(
             LoginItemStatus.enabled.label,
-            String(localized: "Opens at login", bundle: .module)
+            String(localized: "Opens at login", table: "Agent", bundle: .module)
         )
         XCTAssertEqual(
             LoginItemStatus.requiresApproval.label,
-            String(localized: "Waiting for your approval", bundle: .module)
+            String(localized: "Waiting for your approval", table: "Agent", bundle: .module)
         )
         XCTAssertEqual(
             LoginItemStatus.notRegistered.label,
-            String(localized: "Off", bundle: .module)
+            String(localized: "Off", table: "Agent", bundle: .module)
         )
         // An item macOS has no record of reads as not registered.
         XCTAssertEqual(LoginItemStatus.notFound.label, LoginItemStatus.notRegistered.label)
@@ -143,38 +143,38 @@ final class LoginItemStatusTests: XCTestCase {
             LoginItemStatus.enabled.detail,
             String(
                 localized:
-                    "Max comes back by itself after a restart, with its menu bar item, approvals and pairing.",
+                    "Max comes back by itself after a restart, with its menu bar item, approvals and pairing.", table: "Agent",
                 bundle: .module
             )
         )
         XCTAssertEqual(
             LoginItemStatus.requiresApproval.detail,
             String(
-                localized: "Allow Max in System Settings → General → Login Items.",
+                localized: "Allow Max in System Settings → General → Login Items.", table: "Agent",
                 bundle: .module
             )
         )
         XCTAssertEqual(
             LoginItemStatus.notRegistered.detail,
-            String(localized: "Max opens only when you open it.", bundle: .module)
+            String(localized: "Max opens only when you open it.", table: "Agent", bundle: .module)
         )
         XCTAssertEqual(LoginItemStatus.notFound.detail, LoginItemStatus.notRegistered.detail)
     }
 
     /// The English copy, pinned in en_US so a catalog edit cannot drift it.
     func testEnglishCopyIsPinned() {
-        XCTAssertEqual(english("Opens at login"), "Opens at login")
-        XCTAssertEqual(english("Waiting for your approval"), "Waiting for your approval")
-        XCTAssertEqual(english("Off"), "Off")
+        XCTAssertEqual(english("Opens at login", table: "Agent"), "Opens at login")
+        XCTAssertEqual(english("Waiting for your approval", table: "Agent"), "Waiting for your approval")
+        XCTAssertEqual(english("Off", table: "Agent"), "Off")
         XCTAssertEqual(
-            english("Max opens only when you open it."), "Max opens only when you open it."
+            english("Max opens only when you open it.", table: "Agent"), "Max opens only when you open it."
         )
     }
 
-    private func english(_ key: String.LocalizationValue) -> String {
+    private func english(_ key: String.LocalizationValue, table: String) -> String {
         String(
             localized: LocalizedStringResource(
-                key, locale: Locale(identifier: "en_US"), bundle: .module
+                key, table: table, locale: Locale(identifier: "en_US"), bundle: .module
             )
         )
     }

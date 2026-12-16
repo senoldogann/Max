@@ -1,7 +1,5 @@
 """Durable acceptance, serial claims, and atomic completion of chat messages."""
 
-import hashlib
-import json
 import logging
 import sqlite3
 from contextlib import closing
@@ -14,20 +12,25 @@ from uuid import uuid4
 from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error
 from maxd.providers.events import event_to_dict
+from maxd.reply_to import ReplyTarget
 from maxd.run_summary import write_run_summary
 from maxd.store.attachments import claim_rows, unclaimed_rows
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
+from maxd.store.owner_send import MessageIDConflict as MessageIDConflict
+from maxd.store.owner_send import OwnerSend, insert_owner_message, replayed_run
+from maxd.store.owner_send import SkillInvocation as SkillInvocation
+from maxd.store.reply_targets import check_reply_target, stored_reply_target
 from maxd.store.run_reply import ReplyItems, insert_reply, insert_terminal_event
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.runs import Run, RunRow, run_from_row
-from maxd.store.skills import SkillError, active_revision, invocation_pin, pin_invocation
+from maxd.store.skills import SkillError, active_revision, pin_invocation
 
 logger = logging.getLogger(__name__)
 
 _RUN_FIELDS = (
     "id, conversation_id, status, created_at, finished_at, approval_mode, provider, "
-    "schedule_id, steered_into"
+    "schedule_id, steered_into, kind"
 )
 #: A queued run the chat queue owns: an owner message waiting its turn, or
 #: a resume run (task 333), which stores no owner message of its own.
@@ -35,40 +38,6 @@ _QUEUE_OWNER = (
     "(EXISTS (SELECT 1 FROM messages WHERE run_id = runs.id AND role = 'user')"
     " OR EXISTS (SELECT 1 FROM run_resumes WHERE new_run_id = runs.id))"
 )
-
-
-class MessageIDConflict(Exception):
-    """An existing message ID was reused for different content or a different chat."""
-
-
-@dataclass(frozen=True, slots=True)
-class SkillInvocation:
-    skill_id: str
-    revision: int
-
-    def digest(self, owner_text: str) -> str:
-        data = json.dumps([self.skill_id, self.revision, owner_text], ensure_ascii=True)
-        return hashlib.sha256(data.encode("ascii")).hexdigest()
-
-
-def _same_queue_request(
-    db: sqlite3.Connection,
-    row: tuple[str, str, str, str | None],
-    conversation_id: str,
-    text: str,
-    skill: SkillInvocation | None,
-) -> str:
-    if row[0] != conversation_id or row[2] != "user" or row[3] is None:
-        raise MessageIDConflict
-    run_id = row[3]
-    pin = invocation_pin(db, run_id)
-    if skill is None:
-        matches = pin is None and row[1] == text
-    else:
-        matches = pin is not None and pin.request_digest == skill.digest(text)
-    if not matches:
-        raise MessageIDConflict
-    return run_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,9 +55,17 @@ def accept_chat_message(
     attachment_ids: tuple[str, ...] = (),
     *,
     skill: SkillInvocation | None = None,
+    reply_to: ReplyTarget | None = None,
 ) -> str | None:
     result = admit_chat_message(
-        path, conversation_id, text, provider, message_id, attachment_ids, skill=skill
+        path,
+        conversation_id,
+        text,
+        provider,
+        message_id,
+        attachment_ids,
+        skill=skill,
+        reply_to=reply_to,
     )
     return result.run_id if result is not None else None
 
@@ -105,16 +82,6 @@ def _require_skill_chat(db: sqlite3.Connection, conversation_id: str) -> None:
         raise SkillError("skill_unavailable")
 
 
-def _claimed_attachment_ids(db: sqlite3.Connection, message_id: str) -> set[str]:
-    return {
-        item[0]
-        for item in cast(
-            "list[tuple[str]]",
-            db.execute("SELECT id FROM attachments WHERE message_id = ?", (message_id,)).fetchall(),
-        )
-    }
-
-
 def admit_chat_message(
     path: Path,
     conversation_id: str,
@@ -124,46 +91,43 @@ def admit_chat_message(
     attachment_ids: tuple[str, ...] = (),
     *,
     skill: SkillInvocation | None = None,
+    reply_to: ReplyTarget | None = None,
 ) -> ChatAdmission | None:
+    """Store an owner message and its queued run in one transaction.
+
+    A retry with a stored message id replays its run when the text, files and
+    reply target all match, and is a conflict otherwise. A new message's reply
+    target is checked here, against the rows it commits with (task 641).
+    """
+    send = OwnerSend(conversation_id, text, message_id, attachment_ids, skill, reply_to)
     run_id = uuid4().hex
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        if message_id is not None:
-            row = cast(
-                "tuple[str, str, str, str | None] | None",
-                db.execute(
-                    "SELECT conversation_id, text, role, run_id FROM messages WHERE id = ?",
-                    (message_id,),
-                ).fetchone(),
-            )
-            if row is not None:
-                existing = _same_queue_request(db, row, conversation_id, text, skill)
-                if _claimed_attachment_ids(db, message_id) != set(attachment_ids):
-                    raise MessageIDConflict
-                return ChatAdmission(existing, False)
+        existing = replayed_run(db, send)
+        if existing is not None:
+            return ChatAdmission(existing, False)
         if skill is not None:
             _require_skill_chat(db, conversation_id)
         if attachment_ids:
             unclaimed_rows(db, conversation_id, attachment_ids)
         stamp = datetime.now(UTC).isoformat()
         inserted = db.execute(
-            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
-            " SELECT ?, id, 'queued', ?, approval_mode, ? FROM conversations WHERE id = ?",
+            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
+            " kind) SELECT ?, id, 'queued', ?, approval_mode, ?, 'chat'"
+            " FROM conversations WHERE id = ?",
             (run_id, stamp, provider, conversation_id),
         )
         if inserted.rowcount != 1:
             return None
+        # After the chat is known to exist, so a missing chat stays a 404;
+        # a refusal here rolls the run row back with the transaction.
+        if reply_to is not None:
+            check_reply_target(db, conversation_id, reply_to)
         if skill is not None:
             selected = active_revision(db, skill.skill_id, skill.revision)
             pin_invocation(db, run_id, skill.skill_id, skill.revision, skill.digest(text))
             text = f"/{selected.slug} {text}" if text else f"/{selected.slug}"
-        stored_message_id = message_id or uuid4().hex
-        folded, turkish = search_keys(text)
-        db.execute(
-            "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-            " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
-            (stored_message_id, conversation_id, text, stamp, run_id, folded, turkish),
-        )
+        stored_message_id = insert_owner_message(db, send, text, stamp, run_id)
         claim_rows(db, stored_message_id, attachment_ids)
     return ChatAdmission(run_id, True)
 
@@ -174,7 +138,10 @@ def accept_new_chat(path: Path, title: str, text: str, provider: str) -> tuple[s
     The conversation (Ask Risky, titled with owner text), the user message
     and the queued run land together or not at all, so a failed accept
     leaves no empty chat and a committed one is dispatched even if the
-    claim that follows fails. Returns (conversation_id, run_id).
+    claim that follows fails. Only an accepted idea opens a chat this
+    way, so its prompt is stored with origin ``idea``: Max wrote it, and
+    a reply's quote must not call it the owner's (task 641). Returns
+    (conversation_id, run_id).
     """
     conversation_id, run_id = uuid4().hex, uuid4().hex
     stamp = datetime.now(UTC).isoformat()
@@ -188,20 +155,24 @@ def accept_new_chat(path: Path, title: str, text: str, provider: str) -> tuple[s
             (conversation_id, title, stamp, title_folded, title_turkish),
         )
         db.execute(
-            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
-            " VALUES (?, ?, 'queued', ?, 'ask_risky', ?)",
+            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
+            " kind) VALUES (?, ?, 'queued', ?, 'ask_risky', ?, 'chat')",
             (run_id, conversation_id, stamp, provider),
         )
         db.execute(
             "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-            " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
+            " search_text, search_text_tr, origin) VALUES (?, ?, 'user', ?, ?, ?, ?, ?, 'idea')",
             (uuid4().hex, conversation_id, text, stamp, run_id, folded, turkish),
         )
     return conversation_id, run_id
 
 
 def existing_message_run(
-    path: Path, conversation_id: str, text: str, message_id: str | None
+    path: Path,
+    conversation_id: str,
+    text: str,
+    message_id: str | None,
+    reply_to: ReplyTarget | None = None,
 ) -> str | None:
     """The run an earlier send of this message already made, if there was one.
 
@@ -218,7 +189,8 @@ def existing_message_run(
                 (message_id,),
             ).fetchone(),
         )
-    if row is None or row[:3] != (conversation_id, text, "user"):
+        target = stored_reply_target(db, message_id)
+    if row is None or row[:3] != (conversation_id, text, "user") or target != reply_to:
         return None
     return row[3]
 
@@ -332,7 +304,10 @@ def finish_chat_message(
             ReplyItems(items_json, items_schema, tool_digest),
         )
         insert_terminal_event(db, run.id, data, now)
-        write_run_summary(db, run.id, reply, event.message if isinstance(event, Error) else None)
+        if run.conversation_id is not None:
+            write_run_summary(
+                db, run.id, reply, event.message if isinstance(event, Error) else None
+            )
     # The chat's own end: the one line this run gets, as on every other path,
     # and before the notify, as in try_end_run.
     write_run_end(run.id, event, run.created_at, now)

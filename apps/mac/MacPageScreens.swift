@@ -129,10 +129,16 @@ struct MacFeedPage: View {
 struct MacIdeasPage: View {
     @Bindable private var session: IdeasSession
     private let onCompose: (String) -> Void
+    private let onStart: (String) -> Void
 
-    init(session: IdeasSession, onCompose: @escaping (String) -> Void) {
+    init(
+        session: IdeasSession,
+        onCompose: @escaping (String) -> Void,
+        onStart: @escaping (String) -> Void
+    ) {
         self.session = session
         self.onCompose = onCompose
+        self.onStart = onStart
     }
 
     var body: some View {
@@ -145,7 +151,7 @@ struct MacIdeasPage: View {
             .disabled(session.isLoading || session.isRefreshing)
             .accessibilityIdentifier("ideas-page-refresh")
         } content: {
-            MacIdeasScreen(session: session, onCompose: onCompose)
+            MacIdeasScreen(session: session, onCompose: onCompose, onStart: onStart)
         }
     }
 

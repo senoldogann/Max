@@ -48,6 +48,9 @@ from maxd.store.memory_history import MemoryHistoryStore, Tombstone, text_hash
 
 _LOG = logging.getLogger(__name__)
 
+#: Pre-land seam (2b, msg 5603): under lock, pre-backup; False refuses.
+type BeforeLand = Callable[[Applied, tuple[Op, ...]], bool]
+
 
 def _now() -> datetime:
     return datetime.now(UTC).astimezone()
@@ -133,8 +136,11 @@ class MemoryWriter:
         owner_messages: tuple[OwnerMessage, ...],
         copy_keys: frozenset[str] | None,
         read_at: int | None = None,
+        before_land: BeforeLand | None = None,
     ) -> WriteOutcome:
-        """Apply ``ops`` to MEMORY.md in the design's write order."""
+        """Apply ``ops`` in write order. ``before_land`` (None: unchanged
+        callers) sees the result under the lock when rows would land;
+        False lands nothing, no history, refuses ``fact_accounting``."""
         with self._files.locked(read_at):
             self._reconcile_locked()
             before = self._files.snapshot("memory")
@@ -142,7 +148,7 @@ class MemoryWriter:
             forgotten = self.forgotten_text_ops(ops, owner_messages)
             if forgotten and actor == "chat":
                 dropped = (Dropped(forgotten[0], "forgotten"),)
-                return WriteOutcome(Applied(text, (), dropped), before)
+                return WriteOutcome(Applied(text, (), dropped, text), before)
             kept = tuple(op for index, op in enumerate(ops) if index not in forgotten)
             applied = apply_ops(
                 text,
@@ -157,6 +163,11 @@ class MemoryWriter:
                 applied = self._remap(applied, ops, kept, forgotten)
             if not applied.rows:
                 return WriteOutcome(applied, before)
+            if before_land is not None and not before_land(applied, ops):
+                refused = Applied(
+                    text, (), (*applied.dropped, Dropped(None, "fact_accounting")), text
+                )
+                return WriteOutcome(refused, before)
             snapshot = self._land(ops, applied, before, actor, owner_messages)
             return WriteOutcome(applied, snapshot)
 
@@ -275,7 +286,7 @@ class MemoryWriter:
             replace(drop, index=original[drop.index]) if drop.index is not None else drop
             for drop in applied.dropped
         ) + tuple(Dropped(index, "forgotten") for index in forgotten)
-        return Applied(applied.text, rows, dropped)
+        return replace(applied, rows=rows, dropped=dropped)
 
     @staticmethod
     def _normalizes(text: str, rows: tuple[Row, ...]) -> bool:

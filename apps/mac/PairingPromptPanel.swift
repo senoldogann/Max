@@ -89,28 +89,30 @@ private struct PairingPromptView: View {
         }
         .padding(24)
         .frame(width: 400, alignment: .leading)
-        .background(MaxTheme.ColorToken.background.color)
+        .background(MaxTheme.ColorToken.surface.color)
     }
 
     private func question(for device: PendingDevice) -> some View {
         let arm = Arm(device: device, epoch: notifier.identityEpoch)
         return VStack(alignment: .leading, spacing: 10) {
-            MaxIcon.smartphone.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .accessibilityHidden(true)
-            MaxTheme.verbatim(
-                String(format: String(localized: "Pair “%@”?"), device.name), style: .rowTitle
-            )
-            .accessibilityIdentifier("pairing-prompt-title")
-            if let login = device.tailscaleLogin, !login.isEmpty {
-                MaxTheme.verbatim(
-                    String(format: String(localized: "Tailscale reports this login: %@"), login),
-                    style: .rowSubtitle
-                )
+            HStack(spacing: 12) {
+                MaxRowTile(icon: .smartphone, tint: .textPrimary, size: .mac)
+                VStack(alignment: .leading, spacing: 2) {
+                    MaxTheme.verbatim(
+                        String(format: String(localized: "Pair “%@”?"), device.name),
+                        style: .rowTitle
+                    )
+                    .accessibilityIdentifier("pairing-prompt-title")
+                    if let login = device.tailscaleLogin, !login.isEmpty {
+                        MaxTheme.verbatim(
+                            String(
+                                format: String(localized: "Tailscale reports this login: %@"),
+                                login
+                            ),
+                            style: .rowSubtitle
+                        )
+                    }
+                }
             }
             MaxTheme.text(
                 "This device will be able to use Max with your accounts.", style: .rowSubtitle
@@ -126,14 +128,25 @@ private struct PairingPromptView: View {
                     style: .caption
                 )
             }
+            // The arm delay, said out loud: the caption holds its space
+            // after the buttons unlock, so nothing jumps.
+            MaxTheme.text(
+                "The buttons unlock in a moment, so a stray click cannot answer.",
+                style: .caption
+            )
+            .opacity(armed == arm ? 0 : 1)
+            .accessibilityHidden(armed == arm)
+            .accessibilityIdentifier("pairing-prompt-arming")
             HStack(spacing: 12) {
                 Spacer(minLength: 0)
                 if notifier.deciding != nil {
                     ProgressView().controlSize(.small)
                 }
                 Button("Don't pair") { answer(arm, allow: false) }
+                    .buttonStyle(MacSecondaryButtonStyle())
                     .accessibilityIdentifier("pairing-prompt-deny")
                 Button("Pair") { answer(arm, allow: true) }
+                    .buttonStyle(MacPrimaryButtonStyle())
                     .accessibilityIdentifier("pairing-prompt-allow")
             }
             .disabled(notifier.deciding != nil || armed != arm)
@@ -151,6 +164,7 @@ private struct PairingPromptView: View {
 
     private func noticeRows(_ notices: [PairingNotice]) -> some View {
         HStack(alignment: .top, spacing: 12) {
+            MaxRowTile(icon: .alert, tint: .textSecondary, size: .mac)
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(notices) { notice in
                     MaxTheme.verbatim(notice.text, style: .rowSubtitle)
@@ -159,7 +173,11 @@ private struct PairingPromptView: View {
             }
             Spacer(minLength: 0)
             Button("OK") { notifier.dismissNotices() }
+                .buttonStyle(MacPrimaryButtonStyle())
+                .accessibilityIdentifier("pairing-prompt-notice-ok")
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pairing-prompt-notice")
     }
 
     private func answer(_ arm: Arm, allow: Bool) {

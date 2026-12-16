@@ -11,8 +11,10 @@ public struct MaxRowTile: View {
         case mac  // 40 pt tile, 18 pt glyph, radius 12
 
         var tile: CGFloat { self == .phone ? MaxTheme.Spacing.leadingAvatarSize : 40 }
-        var glyph: CGFloat { self == .phone ? MaxTheme.Spacing.rowIconSize : 18 }
-        var radius: CGFloat { self == .phone ? 16 : 12 }
+        var glyph: CGFloat {
+            self == .phone ? MaxTheme.Spacing.rowIconSize : MaxTheme.Spacing.tileIconSize
+        }
+        var radius: CGFloat { self == .phone ? 16 : MaxTheme.Radius.rowHover }
     }
 
     private let icon: MaxIcon

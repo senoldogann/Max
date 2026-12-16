@@ -16,6 +16,8 @@ struct IdeasScreen: View {
     @Bindable var session: IdeasSession
     /// Switches to the chat with this text in the composer.
     let onCompose: (String) -> Void
+    /// Opens a new chat with this starter prompt in the composer.
+    let onStart: (String) -> Void
 
     var body: some View {
         MaxScreenScroll(refresh: { await session.load() }) {
@@ -27,6 +29,7 @@ struct IdeasScreen: View {
                 MaxInlineError(message: failure, action: retry)
             }
             content
+            IdeaStarterCards(onOpen: { onStart($0.prompt) })
         }
         .task { await session.loadIfStale(now: .now) }
     }
@@ -137,7 +140,7 @@ struct IdeaRow: View {
     }
 }
 
-/// "New ideas" beside the screen title: a 36 pt muted capsule inside a
+/// "New ideas" beside the screen title: a 36 pt glass capsule inside a
 /// 44 pt touch target, with a spinner in place of its glyph while Max works.
 struct NewIdeasButton: View {
 
@@ -164,7 +167,7 @@ struct NewIdeasButton: View {
             .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
-            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+            .maxGlassSurface(Capsule(), fill: .surfaceMuted)
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
             .contentShape(Rectangle())
         }

@@ -44,11 +44,27 @@ extension MaxClient {
     }
 
     /// A body-carrying call with extra request headers, such as the
-    /// `If-Match` revision a policy change must match.
+    /// `If-Match` revision a policy change must match. A `timeout` replaces
+    /// the URL loading default for this one request, as a decision sent
+    /// from a notification action needs (`approvalDecisionTimeout`).
     func perform<T: Decodable, B: Encodable>(
-        _ method: Method, path: String, body: B, headers: [String: String]
+        _ method: Method, path: String, body: B, headers: [String: String],
+        timeout: TimeInterval? = nil
     ) async throws -> T {
-        let request = try jsonRequest(method: method, path: path, body: body, headers: headers)
+        var request = try jsonRequest(method: method, path: path, body: body, headers: headers)
+        if let timeout {
+            request.timeoutInterval = timeout
+        }
+        return try await decode(try await send(request, path: path))
+    }
+
+    /// A body-carrying call that waits on the owner, such as a system
+    /// permission prompt, with its own timeout in seconds.
+    func perform<T: Decodable, B: Encodable>(
+        _ method: Method, path: String, body: B, timeout: TimeInterval
+    ) async throws -> T {
+        var request = try jsonRequest(method: method, path: path, body: body, headers: [:])
+        request.timeoutInterval = timeout
         return try await decode(try await send(request, path: path))
     }
 
@@ -88,6 +104,16 @@ extension MaxClient {
     ) async throws {
         let request = try jsonRequest(method: method, path: path, body: body)
         _ = try await send(request, path: path)
+    }
+
+    /// A GET whose answer is bytes, not JSON: a card's picture. The
+    /// status is checked exactly as for a decoding call; what the
+    /// bytes are is the caller's to judge.
+    func performData(_ method: Method, path: String, accept: String) async throws -> Data {
+        var request = try authorizedRequest(method: method, path: path, query: [])
+        request.timeoutInterval = Self.readTimeout
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        return try await send(request, path: path)
     }
 
     private func jsonRequest<B: Encodable>(
