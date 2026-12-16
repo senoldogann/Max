@@ -150,6 +150,7 @@ def listed_approval(row: ListRow) -> Approval:
         title_args=presentation.title_args,
         icon=presentation.icon,
         details=presentation.details,
+        full_text=presentation.full_text,
         always_allow_site=f"{offer.scheme}://{offer.host}" if offer is not None else None,
         scope_offered=stored_scope_offered(target_json),
     )
