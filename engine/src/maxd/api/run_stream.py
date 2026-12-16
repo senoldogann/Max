@@ -329,6 +329,9 @@ async def stream_run(
     system = prompt.system
     if attempt is not None:
         system += "\n\n" + attempt.provider_note()
+    prompt_chars = len(system)
+    history_chars = sum(len(message.text) for message in prompt.history)
+    prompt_version = plan.prompt_version
     go = plan.access if isinstance(plan.access, GoTools) else None
     events = (
         go.stream(provider, ProviderPrompt(prompt.history, system), run)
@@ -427,4 +430,15 @@ async def stream_run(
     finally:
         # A call the stream has not named by now never will be: refuse it at once.
         run.activity.close_stream()
-        write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code, ttft_ms))
+        write_line(
+            provider_call(
+                settings.provider,
+                run.run_id,
+                elapsed_ms(started),
+                code,
+                ttft_ms,
+                prompt_chars=prompt_chars,
+                history_chars=history_chars,
+                prompt_version=prompt_version,
+            )
+        )
