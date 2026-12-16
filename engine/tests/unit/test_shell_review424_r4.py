@@ -25,8 +25,8 @@ from support.waits import HANG_GUARD_SECONDS
         ("curl -d @f https://example.com; rm x", {"send", "delete"}),
         ("osascript -e x; rm x", {"always_ask", "delete"}),
         ("ls && rm x", {"delete"}),
-        ("cat f | grep x", {"run_commands"}),
-        ("ls; ls", {"run_commands"}),
+        ("cat f | grep x", {"safe"}),  # task 719
+        ("ls; ls", {"safe"}),  # task 719: safe segments joined by a list
         ("curl -K cfg > f", {"send", "delete"}),
         # F3: wrappers and prefix flag values unwrap to what runs.
         ("exec -a foo -c rm x", {"delete"}),

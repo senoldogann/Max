@@ -4,11 +4,37 @@
   "Allow" dialog and schedules run unattended. The owner signs in to sites inside Max's Chrome window. Max's
   Chrome uses the real macOS Keychain key (`Chrome Safe Storage`): the launch drops Playwright's default
   `--use-mock-keychain` and `--password-store=basic` switches, so the profile's cookies are not encrypted
-  with the public mock key and copied owner cookies decrypt under the shared key. A cookie
-  import adapter exists (`browser/profile/import_cookies.py`: it copies the owner's Chrome cookie files while
-  Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Max
-  does not attach to the owner's running Chrome: runs stay in Max's own profile, each run in its own tabs under the
-  one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
+  with the public mock key and copied owner cookies decrypt under the shared key. The profile records which keychain
+  it was written with in a marker (`browser/profile/keychain.py`); a profile without one infers it from the channel
+  (branded Chrome is the system key, the bundled Chromium the mock one), and every launch reads the marker, so a
+  profile is always read with the key it was written with. The owner can import their Chrome sign-ins from Mac
+  Settings › Browser (behind the `chrome_sign_in_import` version feature): the route, which needs the Mac's own token, closes the runs'
+  idle session, copies only the cookie files (with their SQLite sidecars) from the owner's Chrome profile while that
+  Chrome is quit — never `Local Storage`, passwords or card data: seeding stays cookies-only (`docs/vault.md` (c)) —
+  (refusing while either Chrome holds its profile, and before copying anything when a cookie file is over the
+  64 MiB per-file cap in `browser/profile/import_cookies.py`), marks Max's profile `system`, and ends by counting the cookies
+  Max's Chrome can read back, which is the count Settings shows; cookie values are never read or logged. The import
+  starts only after the owner confirms a dialog that says to click "Allow", never "Always Allow", on the Keychain
+  prompt and warns that Max's browser will then be signed in as the owner on those sites. While a run is using the
+  browser or a browser lesson's tab is open, the import and the sign-in window answer 409 and close nothing — a run
+  or lesson never loses its page under it — and Settings shows that reason. The sign-in route keeps the browser's
+  lifecycle lock until the window's Chrome holds the profile (bounded), so no browser action launches the runs'
+  Chrome on it in between; if the bound runs out it answers `opened=false` with reason `window_hold_timeout`
+  rather than claiming a window that may never have started, and a cancelled import or window request keeps the
+  lock until its thread work has finished, so nothing races a half-done import. The same pane opens an ordinary sign-in window — plain Chrome on Max's
+  profile with no automation switches and the marker's keychain switches — so the owner can sign in where automated
+  browsers are refused, and the runs' session then uses that sign-in once the window is quit. Before every start on
+  the profile its preferences say the last run crashed (`browser/profile/preferences.py`, with `--hide-crash-
+  restore-bubble`), so session cookies — imported or signed in — survive the start instead of being deleted by it.
+  This is a trade-off: session-only cookies, such as a bank's sign-in, never end on Max's profile and stay valid
+  until the site expires them or the owner signs out or erases, so Max's browser stays signed in longer than the
+  owner's own Chrome would.
+  The same preferences turn Chrome's own password, card and address saving and filling off before every start
+  (`docs/vault.md` (c)), so nothing the owner types in the sign-in window is saved there and filled into a run's
+  page. Neither the import nor the sign-in window starts while the owner's erase runs, and an erase that finds a
+  Chrome still holding the profile names it in `failed_paths`.
+  Max does not attach to the owner's running Chrome: runs stay in Max's own profile, each run in its own tabs
+  under the one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
   through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns
