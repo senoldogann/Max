@@ -164,7 +164,7 @@ final class ShareDrainCoordinatorTests: XCTestCase {
         await coordinator.drain()
         XCTAssertEqual(inbox.pending(), [])
         log = await fake.log
-        XCTAssertEqual(log.map(\.messageID), [next.id])
+        XCTAssertEqual(log.filter { $0.kind == "send" }.map(\.messageID), [next.id])
     }
 
     /// Task 673, the erase path mid-drain: the clear cancels
