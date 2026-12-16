@@ -150,11 +150,15 @@ public struct PermissionPolicyScreen: View {
     /// policy goes through here.
     func adopt(_ answered: PermissionPolicy) {
         policy = answered
-        NeverAskIndicatorStore.shared.record(answered, endpoint: client.endpoint)
+        NeverAskIndicatorStore.shared.record(answered, client: client)
     }
 
     func load() async {
         guard !isLoading else { return }
+        // This screen's client is the current pairing; binding
+        // first means a replaced client's late answer cannot
+        // verify this one's pill (task 937).
+        NeverAskIndicatorStore.shared.bind(to: client)
         isLoading = true
         defer { isLoading = false }
         refreshAvailability()
@@ -164,7 +168,7 @@ public struct PermissionPolicyScreen: View {
         } catch {
             if !Task.isCancelled {
                 // Unverified until a read answers: pill says checking.
-                NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
+                NeverAskIndicatorStore.shared.recordFailure(client: client)
                 failure = failureText(for: error)
             }
         }
@@ -347,7 +351,7 @@ public struct PermissionPolicyScreen: View {
                 adopt(latest)
                 notice = policyStaleRevisionMessage(locale: locale)
             } else {
-                NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
+                NeverAskIndicatorStore.shared.recordFailure(client: client)
                 notice = failureText(for: error)
             }
             return

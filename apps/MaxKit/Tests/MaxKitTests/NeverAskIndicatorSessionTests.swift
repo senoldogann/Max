@@ -30,7 +30,7 @@ final class NeverAskIndicatorSessionTests: XCTestCase {
         // revision, the pill moves without a refetch.
         session.neverAskStore.record(
             PermissionPolicy(revision: 7, categories: [], neverAsk: true),
-            endpoint: session.client.endpoint
+            client: session.client
         )
         XCTAssertEqual(session.neverAskIndicator, .on)
 
