@@ -33,7 +33,8 @@ from maxd.live import BrowserLiveHub
 from maxd.live.desktop import desktop_hub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, MemoryConsolidation
-from maxd.memory.review_trigger import MemoryReview, memory_review_policy, wire_memory_review
+from maxd.memory.reflection_wiring import MemoryReflection
+from maxd.memory.review_trigger import MemoryReview, memory_policy, wire_memory_review
 from maxd.memory.writer import MemoryWriter
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
@@ -56,6 +57,8 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.memory_history import MemoryHistoryStore
+from maxd.store.memory_proposed import MemoryProposedStore
+from maxd.store.memory_reflection import MemoryReflectionStore
 from maxd.store.memory_review_state import MemoryReviewStateStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
@@ -166,7 +169,7 @@ def _start_memory_maintenance(
     files: MemoryFiles,
     writer: MemoryWriter,
     provider: Provider | None,
-) -> None:
+) -> MemoryReflection | None:
     """Start memory maintenance: keyed review when wired, else the tidy.
 
     With ``memory.writer`` set (the daemon), review passes replace the
@@ -184,7 +187,7 @@ def _start_memory_maintenance(
             writer=writer,
             provider=provider,
             state=MemoryReviewStateStore(settings.database_path),
-            policy=memory_review_policy(PolicyStore(settings.database_path)),
+            policy=memory_policy(PolicyStore(settings.database_path)),
             dispatch=lambda work: launcher.memory_review(lambda run: work()),
             refuse=launcher.refuse_when_closing,
             choice=lambda: settings.claude_choice,
@@ -198,7 +201,13 @@ def _start_memory_maintenance(
         wire_memory_review(memory.writer, review, loop)
         if loop is not None:
             review.changed()
-        return
+        db = settings.database_path
+        return MemoryReflection(
+            files, writer, provider, MemoryReflectionStore(db), MemoryProposedStore(db),
+            MemoryHistoryStore(db), policy=memory_policy(PolicyStore(db)),
+            dispatch=lambda work: launcher.memory_reflection(lambda run: work()),
+            refuse=launcher.refuse_when_closing, mode=settings.memory_reflection_mode,
+            choice=lambda: settings.claude_choice)  # fmt: skip
     # The tidy endpoint is removed (task 546); this legacy start path
     # is test-only until the next removal slice, and its fake
     # providers call the restricted registry in-process, so the URL
@@ -220,7 +229,7 @@ def _start_memory_maintenance(
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return
+        return None
     try:
         memory.state.changed(len(files.snapshot("memory").data))
     except OSError:
@@ -350,8 +359,11 @@ def _build_parts(
         system_zone,
         system_locale,
     )
-    if memory is not None:
+    reflection = (
         _start_memory_maintenance(settings, launcher, memory, files, memory_writer, provider)
+        if memory is not None
+        else None
+    )
     mcps = (mcp,) if mcp is not None else ()
     return EngineParts(
         live_hub,
@@ -389,6 +401,7 @@ def _build_parts(
         browser.reset,
         shell_tools.kill_all_jobs if shell_tools is not None else None,
         memory.state.changed if memory is not None and memory.writer is None else None,
+        reflection.run_forever if reflection is not None else None,
     )
 
 
@@ -423,7 +436,8 @@ def _build_surfaces(
                 settings.database_path,
                 VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS),
             ),
-            background_loops(settings, mcp, parts.launcher),
+            background_loops(settings, mcp, parts.launcher)
+            + ((("memory-reflection", parts.reflection_loop),) if parts.reflection_loop else ()),
             esc_enabled=mcp is not None and not settings.test_mode,
         ),
     )
