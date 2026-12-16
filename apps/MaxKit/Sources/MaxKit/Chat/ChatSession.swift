@@ -49,10 +49,12 @@ public final class ChatSession {
     /// The shared Never ask indicator state (task 933), which the
     /// Permissions screen also writes; tests replace it with their
     /// own store. See `ChatSessionNeverAsk.swift`.
-    var neverAskStore: NeverAskIndicatorStore
+    var neverAskStore: NeverAskIndicatorStore {
+        didSet { neverAskStore.bind(to: client) }
+    }
     /// What the composer's pill shows for this session's engine.
     public var neverAskIndicator: NeverAskIndicator {
-        neverAskStore.indicator(forEndpoint: client.endpoint)
+        neverAskStore.indicator(for: client)
     }
     /// When the policy was last fetched for the pill, so the
     /// watch poll refetches only when it is due.
@@ -378,7 +380,12 @@ public final class ChatSession {
         lastReached: LastReachedStore?
     ) {
         self.client = client
-        self.neverAskStore = .shared
+        let neverAskStore = NeverAskIndicatorStore.shared
+        self.neverAskStore = neverAskStore
+        // A session on a replaced client (re-pair, new local
+        // token) starts the pill unverified; the same client
+        // again keeps its reading (task 937).
+        neverAskStore.bind(to: client)
         self.cardImages = CardImageLoader(client: client)
         self.attachmentLoader = AttachmentLoader(client: client)
         self.dictation = dictation

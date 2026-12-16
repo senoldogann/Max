@@ -144,6 +144,16 @@ public actor MaxClient {
     /// (`ConnectionKey`). Reads only a constant, so it is nonisolated.
     public nonisolated var endpoint: String { baseURL.absoluteString }
 
+    /// The pairing this client speaks for, as a hash of endpoint
+    /// and token (the token itself is never stored): a re-pair or
+    /// a replaced local token is a new generation even at the
+    /// same endpoint, and state verified through the old pairing
+    /// must not carry over, while another client instance for
+    /// the same pairing (the Mac settings pane builds its own)
+    /// shares it (task 937). Reads only a constant, so it is
+    /// nonisolated.
+    public nonisolated let connectionGeneration: String
+
     /// Maximum number of times in a row the event stream is (re)opened
     /// without a new event arriving; a connection that delivered one
     /// starts the count again.
@@ -177,6 +187,9 @@ public actor MaxClient {
     ) {
         self.baseURL = baseURL
         self.deviceToken = deviceToken
+        self.connectionGeneration = SHA256.hash(
+            data: Data("\(baseURL.absoluteString)\0\(deviceToken)".utf8)
+        ).map { String(format: "%02x", $0) }.joined()
         self.session = session
         self.diagnostics = diagnostics
         self.eventBackoffSleep = eventBackoffSleep

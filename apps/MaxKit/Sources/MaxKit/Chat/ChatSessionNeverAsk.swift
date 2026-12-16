@@ -13,12 +13,11 @@ extension ChatSession {
     /// checking; cancellation records nothing.
     func refreshNeverAsk(force: Bool = false, now: Date = .now) async {
         guard !isDiscarded, let engineInfo else { return }
-        let endpoint = client.endpoint
         guard engineInfo.supports(.neverAsk) else {
-            neverAskStore.recordSupport(false, endpoint: endpoint)
+            neverAskStore.recordSupport(false, client: client)
             return
         }
-        neverAskStore.recordSupport(true, endpoint: endpoint)
+        neverAskStore.recordSupport(true, client: client)
         guard force || neverAskRefreshDue(
             lastAttempt: neverAskLastAttempt, now: now,
             interval: neverAskPillRefreshInterval
@@ -33,9 +32,9 @@ extension ChatSession {
             }
             if !isDiscarded {
                 if let fetched {
-                    neverAskStore.record(fetched, endpoint: endpoint)
+                    neverAskStore.record(fetched, client: client)
                 } else {
-                    neverAskStore.recordFailure(endpoint: endpoint)
+                    neverAskStore.recordFailure(client: client)
                 }
             }
             guard neverAskGate.finish() else { return }
