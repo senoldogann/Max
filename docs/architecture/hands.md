@@ -1,9 +1,9 @@
 # Hands: shell, files and apps (planned)
 
 Everything on this page is **planned** (tasks 316 and 322), except app opening (task 323), the shell tools (task
-321, engine-side), conversation taint for its current sources and memory writes (task 319) and the `run_commands`
-category (task 320), which have landed. The shell uses the shared conversation taint and Run commands
-policy (task 687).
+321, engine-side), conversation taint for its current sources and memory writes (task 319), the `run_commands`
+category (task 320) and `apple_script` (task 324), which have landed. The shell uses the shared conversation taint
+and Run commands policy (task 687).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -460,6 +460,11 @@ tries on macOS 26 (task 314).
 **Gate.** Opening an app is `desktop_control`, gated on the resolved bundle ID. Max's own apps are refused.
 
 ## `apple_script` (task 324, landed)
+
+One tool runs AppleScript or JavaScript for Automation through `/usr/bin/osascript`, ported from Dot
+(github.com/senoldogann/Dot at f220a1e, `src/dotagent/tools/apple.py` and `src/dotagent/desktop/script.py`) and
+adapted to Max's gate. The prompt prefers it for Notes, Reminders, Mail, Music, Finder and System Events;
+Calendar stays on EventKit (`calendar_events`), which reads without driving the app.
 
 - **Gate.** A script is arbitrary code that can also send and delete, so the call falls under `run_commands`
   (primary), `send` and `delete` together: a Block on any of them refuses it with no card, an explicit Ask
