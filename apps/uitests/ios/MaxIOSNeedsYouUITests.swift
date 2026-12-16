@@ -2,7 +2,7 @@ import XCTest
 
 /// iOS Needs you flow (task 334) against a real local maxd: the drawer's first
 /// row opens the list sheet, and the sheet settles on the engine's answer —
-/// rows, the empty caption, or the older-engine line — never an error.
+/// rows, the empty state, or the older-engine line — never an error.
 final class MaxIOSNeedsYouUITests: XCTestCase {
 
     private enum ID {

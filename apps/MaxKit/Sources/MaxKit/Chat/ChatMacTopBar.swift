@@ -3,21 +3,28 @@ import SwiftUI
 #if os(macOS)
     /// The Mac chat column's clear top bar (task 682), carrying the
     /// mascot at its centre at the size chosen in Appearance settings
-    /// (task 854) — the iPhone header's place, inspector open or
-    /// closed. The bar grows to the chosen size and holds it in both
-    /// inspector states, so toggling the panel or the mascot changing
-    /// state never moves the transcript; the mascot is a picture, not
-    /// a control, and the shared `AvatarView` is the one player for
-    /// the state.
+    /// (task 854) — the iPhone header's place — while the inspector
+    /// is closed. While the inspector is open the mascot sits in its
+    /// header (task 897) and the bar keeps only the pills' height,
+    /// so the transcript is never covered and no empty band stands
+    /// where the mascot was. The mascot is a picture, not a control,
+    /// and the shared `AvatarView` is the one player for the state.
     struct ChatMacTopBar: ViewModifier {
         let session: ChatSession
-        let showsMascot: Bool
+        /// Where the large mascot is; the bar reserves the mascot's
+        /// height only while it is in the chat (the empty chat's
+        /// middle or this bar's centre).
+        let placement: ChatMascotPlacement?
         @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
         /// The bar's height: the pills' 48 pt, or the chosen mascot
-        /// size when that is larger (56 to 112 pt).
+        /// size when that is larger (56 to 112 pt) and the mascot is
+        /// in the chat.
         private var barHeight: CGFloat {
-            max(48, appearance.tokens.avatarDiameter)
+            guard placement == .chatHeader || placement == .emptyChat else {
+                return 48
+            }
+            return max(48, appearance.tokens.avatarDiameter)
         }
 
         func body(content: Content) -> some View {
@@ -34,8 +41,9 @@ import SwiftUI
                         .allowsHitTesting(false)
                 }
                 .overlay(alignment: .top) {
-                    if showsMascot {
+                    if placement == .chatHeader {
                         ChatHeaderMascot(session: session)
+                            .transition(.opacity)
                     }
                 }
         }

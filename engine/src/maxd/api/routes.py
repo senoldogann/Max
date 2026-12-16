@@ -286,6 +286,7 @@ def _live(w: RouteWiring) -> None:
             parts.desktop,
             parts.owner_control,
             parts.launcher.is_active,
+            parts.presence,
         )
 
 
