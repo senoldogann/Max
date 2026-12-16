@@ -218,6 +218,7 @@ def _end_textedit(pid: int) -> None:
         sleep(0.05)
 
 
+@pytest.mark.mac_tcc
 def test_textedit_look_type_and_read(tmp_path: Path) -> None:
     marker = "max" + tmp_path.name[-10:]
     document = tmp_path / "max-desktop-test.txt"
