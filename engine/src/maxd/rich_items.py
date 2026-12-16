@@ -17,6 +17,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from maxd.response_model import ResponseModel
+from maxd.rich_office import OfficeFileItem
 
 #: The version of the envelope shape. It changes only when a field meaning
 #: changes; a new item type or an optional field does not bump it.
@@ -213,7 +214,13 @@ class MailReplyItem(ResponseModel):
 #: Every item type a message may carry. A new type joins this union, and its
 #: ``type`` literal is what the app and the OpenAPI schema discriminate on.
 MessageItem = Annotated[
-    CardsItem | QuestionItem | PageItem | MailDraftItem | MailReplyItem | MessageDraftItem,
+    CardsItem
+    | QuestionItem
+    | PageItem
+    | MailDraftItem
+    | MailReplyItem
+    | MessageDraftItem
+    | OfficeFileItem,
     Field(discriminator="type"),
 ]
 
