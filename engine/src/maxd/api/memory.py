@@ -4,11 +4,12 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory import IDENTITY_MAX_BYTES, MEMORY_BUDGET_BYTES, MemoryFiles
@@ -20,6 +21,7 @@ from maxd.memory.files import (
 )
 from maxd.memory.writer import MemoryWriter
 from maxd.response_model import ResponseModel
+from maxd.store.memory_passes import memory_passes_last_24h
 
 _LOG = logging.getLogger(__name__)
 _MAX_DOCUMENT_BYTES = 64 * 1024
@@ -50,9 +52,22 @@ class MemoryChangeOut(ResponseModel):
     created_at: datetime
 
 
+class MemoryPassCountOut(ResponseModel):
+    """Runs of one memory pass kind in one status, last 24 hours."""
+
+    kind: str
+    status: str
+    count: int
+
+
 class MemoryChangesOut(ResponseModel):
     changes: list[MemoryChangeOut]
     next_before: int | None
+    #: Memory passes in the last 24 h (task 836): reflection and
+    #: review run counts grouped by kind and status, so a silent pass
+    #: is visible. The engine always sends it; the schema default only
+    #: keeps an app built against an older engine compatible.
+    passes_last_24h: list[MemoryPassCountOut] = Field(default_factory=list)
 
 
 class EditMemoryDocument(BaseModel):
@@ -92,6 +107,7 @@ def register_memory(
     files: MemoryFiles,
     writer: MemoryWriter,
     on_memory_saved: Callable[[int], None] | None,
+    database_path: Path,
 ) -> None:
     # The one writer the app built over the real database path; a
     # second writer on a hard-coded file name would split history.
@@ -119,11 +135,16 @@ def register_memory(
         response.headers.update(_PRIVATE)
         try:
             changes, next_before = writer.recent_changes(limit, before)
+            passes = memory_passes_last_24h(database_path, datetime.now(UTC))
         except sqlite3.Error as error:
             raise HTTPException(500, "The changes could not be read.", headers=_PRIVATE) from error
         return MemoryChangesOut(
             changes=[MemoryChangeOut.model_validate(change) for change in changes],
             next_before=next_before,
+            passes_last_24h=[
+                MemoryPassCountOut(kind=one.kind, status=one.status, count=one.count)
+                for one in passes
+            ],
         )
 
     @router.put("/v1/memory/{file}")
