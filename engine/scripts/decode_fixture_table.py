@@ -178,6 +178,13 @@ ROUTES: tuple[Route, ...] = (
         "json",
     ),
     _route("policy-challenge", "POST", "/v1/policy/challenges", "PolicyChallenge", "json"),
+    _route(
+        "policy-site-rule",
+        "DELETE",
+        "/v1/policy/site-rules/{scheme}/{host}",
+        "PermissionPolicy",
+        "json",
+    ),
     _route("proof-key", "PUT", "/v1/devices/self/proof-key", "Void", "void"),
     _route("pairing-create", "POST", "/v1/pairing", "PairingCode", "json"),
     _route("pairing-pending", "GET", "/v1/pairing/pending", "[PendingDevice]", "json"),
@@ -391,6 +398,7 @@ _TITLE_KEYS = (
     "calendar_create_event",
     "calendar_create_reminder",
     "schedule_create",
+    "web_fetch_send",
     "generic",
 )
 
@@ -594,4 +602,5 @@ POLICY_ERROR_CODES: tuple[str, ...] = (
     "unknown_category",
     "unknown_choice",
     "precondition_required",
+    "unknown_site_rule",
 )

@@ -225,7 +225,8 @@ def test_always_allow_this_site_answers_later_web_asks_only(tmp_path: Path) -> N
         with connect(fixture.settings.database_path) as connection:
             connection.execute("UPDATE permission_policy SET web_browsing = 'ask' WHERE id = 1")
             connection.commit()
-        assert fixture.policy.remove_site_rule(_RULE)
+        removed = fixture.policy.remove_site_rule(_RULE, fixture.policy.read().revision)
+        assert removed is not None and removed.site_rules == ()
         _, allowed = await _ask(fixture, "browser_navigate", _NAVIGATE, True, proof=private)
         assert allowed and fixture.policy.site_rules() == ()
 

@@ -229,7 +229,12 @@ TAINTED_CARD_REFUSAL = (
 
 #: Tools that ask the owner while the conversation is tainted, in every
 #: approval mode: an injected page must not write itself into memory, a
-#: goal or a schedule (a schedule prompt is a standing instruction).
+#: goal or a schedule (a schedule prompt is a standing instruction), and
+#: it must not carry data out in a ``web_fetch`` address, whose path and
+#: query the called server reads whole (task 358; the gate classifies a
+#: tainted fetch as a send). For ``web_fetch`` the taint that counts is
+#: the one from before the call: the fetch's own mark, landed before its
+#: handler runs, must not make a clean conversation's first fetch ask.
 #: Generic desktop input can change state even when its label does not
 #: describe the effect. Ask for the input without interpreting app UI.
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
@@ -241,6 +246,7 @@ _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
         "goal_create",
         "goal_update_progress",
         "schedule_create",
+        "web_fetch",
         "desktop_act",
         "browser_extension_remove",
     }
@@ -253,6 +259,22 @@ def taints_conversation(tool: str) -> bool:
     An unknown tool counts as untrusted.
     """
     return TOOL_TRUST.get(tool, "untrusted") == "untrusted"
+
+
+def effective_taint(run: "RunContext", tool: str) -> bool:
+    """The taint the gate judges ``tool`` by.
+
+    ``web_fetch`` is judged by the taint from before its own call: the
+    wrapper marks before the handler runs, and that mark must not make
+    a clean conversation's first fetch a send (task 358). Outside a
+    wrapped call there is no snapshot and the latch decides, as it does
+    for every other tool.
+    """
+    if tool == "web_fetch":
+        before = run.taint.tainted_before_call()
+        if before is not None:
+            return before
+    return run.taint.is_set()
 
 
 def asks_when_tainted(tool: str, tainted: bool) -> bool:
