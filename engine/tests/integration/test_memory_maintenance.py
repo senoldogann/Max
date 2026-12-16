@@ -635,3 +635,50 @@ def test_a_finished_tidy_leaves_no_in_flight_value(tmp_path: Path, ending: str) 
         assert consolidation.rewrite("late") is not None
 
     asyncio.run(scenario())
+
+
+def test_an_oversized_owner_save_schedules_the_tidy(tmp_path: Path) -> None:
+    """Task 779: an owner PUT over budget starts the tidy by itself;
+    nothing calls changed() by hand."""
+
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        provider = WaitingProvider()
+        setup = _Setup(tmp_path, provider)
+        token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=setup.app), base_url="http://max"
+        ) as client:
+            before = await client.get("/v1/memory/memory", headers=headers)
+            assert before.status_code == 200
+            saved = await client.put(
+                "/v1/memory/memory",
+                headers=headers,
+                json={"content": "a" * 17001, "base_sha256": before.json()["sha256"]},
+            )
+            assert saved.status_code == 200
+            assert saved.json()["bytes"] > MEMORY_BUDGET_BYTES
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                await provider.started.wait()
+            assert len(setup.app.state.run_tasks) == 1
+            provider.finish.set()
+            await asyncio.gather(*setup.app.state.run_tasks)
+
+    asyncio.run(scenario())
+
+
+def test_an_oversized_memory_at_startup_schedules_the_tidy(tmp_path: Path) -> None:
+    """Task 779: reconstruction over budget rechecks without a write."""
+
+    async def scenario() -> None:
+        (tmp_path / "MEMORY.md").write_text("a" * 17001 + "\n", encoding="utf-8")
+        provider = WaitingProvider()
+        setup = _Setup(tmp_path, provider)
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await provider.started.wait()
+        assert len(setup.app.state.run_tasks) == 1
+        provider.finish.set()
+        await asyncio.gather(*setup.app.state.run_tasks)
+
+    asyncio.run(scenario())

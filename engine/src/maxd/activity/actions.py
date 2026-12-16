@@ -69,6 +69,13 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "desktop_look": "used_mac",
     "desktop_point": "used_mac",
     "desktop_search": "used_mac",
+    # Files are the owner's Mac too; the apps need no new words for them (task 322).
+    "file_edit": "used_mac",
+    "file_list": "used_mac",
+    "file_read": "used_mac",
+    "file_trash": "used_mac",
+    "file_undo": "used_mac",
+    "file_write": "used_mac",
     "fill_secret": "browsed_web",
     # Looking up a tool description is not an owner-visible action.
     "find_help": "replied",

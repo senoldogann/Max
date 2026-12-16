@@ -177,6 +177,14 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "browser_viewport",
         "browser_tabs",
         "browser_wait_text",
+        # Task 322: the file tools are deferred like the shell tools; the
+        # model finds them through ToolSearch when a task names a file.
+        "file_read",
+        "file_list",
+        "file_write",
+        "file_edit",
+        "file_trash",
+        "file_undo",
     }
 
 
