@@ -7,9 +7,16 @@ struct ComposerMascotCompanion: View {
     let draftLength: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var positionFraction: Double = 0.22
     @State private var facingRight = true
     @State private var isPausedOnRim = false
+
+    private struct BehaviorKey: Equatable {
+        let mode: ComposerMascotMode
+        let reduceMotion: Bool
+        let isActive: Bool
+    }
 
     private let patrolSize: CGFloat = 42
     private let peekSize: CGFloat = 46
@@ -23,19 +30,26 @@ struct ComposerMascotCompanion: View {
                 .scaleEffect(x: (mode == .patrolling && !isPausedOnRim && !facingRight) ? -1 : 1, y: 1)
                 .offset(x: xOffset, y: verticalOffset)
                 .opacity(mode == .hidden ? 0 : 1)
-                .animation(.spring(response: 0.42, dampingFraction: 0.78), value: mode)
-                .animation(.easeInOut(duration: 0.28), value: isPausedOnRim)
+                .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.78), value: mode)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: isPausedOnRim)
         }
         .frame(height: 52)
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .accessibilityIdentifier("composer-mascot-companion")
-        .task(id: mode) { await runModeBehavior() }
+        .task(id: BehaviorKey(mode: mode, reduceMotion: reduceMotion, isActive: scenePhase == .active)) {
+            await runModeBehavior()
+        }
         .onChange(of: draftLength) { _, newLength in
-            guard mode == .peeking, !reduceMotion else { return }
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
-                positionFraction = composerPeekFraction(draftLength: newLength)
+            guard mode == .peeking else { return }
+            let target = composerPeekFraction(draftLength: newLength)
+            if reduceMotion {
+                positionFraction = target
+            } else {
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
+                    positionFraction = target
+                }
             }
         }
     }
@@ -73,12 +87,17 @@ struct ComposerMascotCompanion: View {
             isPausedOnRim = false
         case .peeking:
             isPausedOnRim = true
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) {
-                positionFraction = composerPeekFraction(draftLength: draftLength)
+            let target = composerPeekFraction(draftLength: draftLength)
+            if reduceMotion {
+                positionFraction = target
+            } else {
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) {
+                    positionFraction = target
+                }
             }
         case .patrolling:
-            guard !reduceMotion else { isPausedOnRim = true; return }
-            while !Task.isCancelled && mode == .patrolling {
+            guard !reduceMotion, scenePhase == .active else { isPausedOnRim = true; return }
+            while !Task.isCancelled && mode == .patrolling && !reduceMotion && scenePhase == .active {
                 let leg = nextComposerPatrolLeg(
                     from: positionFraction,
                     unitSamplePosition: Double.random(in: 0...1),
