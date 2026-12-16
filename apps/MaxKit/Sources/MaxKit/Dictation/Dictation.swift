@@ -99,10 +99,11 @@ extension DictationError: LocalizedError {
 /// recognizer. Push-to-talk: `start(locale:)` begins recording, `stop()` ends it and
 /// returns the final transcript.
 ///
-/// One dictation at a time: `phase` is the only state, and only `start` and `stop` move
-/// it. `start` runs only from idle and claims the phase before its first suspension;
-/// `stop` runs only from recording and claims it before its first. So while either runs,
-/// a second call does nothing and nothing else writes the phase. The transcript math
+/// One dictation at a time: `phase` is the only state, and only `start`, `stop` and
+/// `cancel` move it. `start` runs only from idle and claims the phase before its first
+/// suspension; `stop` runs only from recording and claims it before its first. So while
+/// either runs, a second call does nothing; a `cancel` in flight makes the running call
+/// abandon at its next await instead of writing the phase. The transcript math
 /// lives in the pure functions above; the microphone and the recognizer sit behind
 /// `DictationCapturing`.
 @MainActor
@@ -116,6 +117,10 @@ public final class Dictation {
 
     private var finalizedText = ""
     private var volatileText = ""
+    /// Bumped by `cancel()`: a start or finish still in flight from before
+    /// the cancel sees a stale generation when its await returns and
+    /// abandons instead of adopting a capture or writing the phase.
+    private var generation = 0
     private let capturing: any DictationCapturing
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "Dictation")
 
@@ -140,16 +145,49 @@ public final class Dictation {
     public func start(locale: Locale) async throws {
         guard case .idle = phase else { return }
         phase = .starting
+        let startGeneration = generation
         do {
             guard await capturing.requestMicrophone() else { throw DictationError.microphoneDenied }
-            try await installModel(locale: locale)
+            try checkNotCancelled(startGeneration)
+            try await installModel(locale: locale, generation: startGeneration)
             let session = try await capturing.beginCapture(locale: locale)
+            guard startGeneration == generation else {
+                // Cancelled while the microphone was starting: the capture
+                // that just began stops again instead of recording into a
+                // session nobody owns (task 728).
+                session.cancel()
+                throw CancellationError()
+            }
             adopt(session)
         } catch {
-            phase = .idle
+            if startGeneration == generation { phase = .idle }
             if error is CancellationError { throw error }
             throw (error as? DictationError) ?? DictationError.startFailed(error.localizedDescription)
         }
+    }
+
+    /// Stops dictation at once, whatever phase it is in: a recording's
+    /// capture is cancelled, and a start or finish still in flight
+    /// abandons when its await returns. The transcript so far stays, so
+    /// the draft the partials already mirrored keeps its words. The chat
+    /// session calls this when it is discarded, so a replaced session
+    /// never keeps the microphone (task 728).
+    public func cancel() {
+        generation += 1
+        onPartialTranscript = nil
+        switch phase {
+        case .recording(let capture), .finishing(let capture):
+            capture.session.cancel()
+            capture.resultsTask.cancel()
+        case .idle, .starting, .downloading:
+            break
+        }
+        phase = .idle
+    }
+
+    /// Throws `CancellationError` when `cancel()` ran since `generation`.
+    private func checkNotCancelled(_ startGeneration: Int) throws {
+        guard startGeneration == generation else { throw CancellationError() }
     }
 
     /// Stops recording and returns the final transcript, without sending anything.
@@ -159,7 +197,8 @@ public final class Dictation {
     /// to idle even when the recognizer would never end them.
     public func stop() async throws -> String {
         guard case .recording(let capture) = phase else { return "" }
-        phase = .finishing
+        phase = .finishing(capture)
+        let stopGeneration = generation
         var finalizationError: Error?
         do {
             try await capture.session.finish()
@@ -169,6 +208,10 @@ public final class Dictation {
             logger.error("Dictation finalization failed: \(error, privacy: .public)")
         }
         await capture.resultsTask.value
+        // Cancelled mid-finish: the phase is already idle and the draft
+        // keeps the words the partials mirrored, so nothing is written
+        // back here.
+        try checkNotCancelled(stopGeneration)
         phase = .idle
         if let finalizationError {
             throw DictationError.stopFailed(finalizationError.localizedDescription)
@@ -178,10 +221,12 @@ public final class Dictation {
 
     /// Starts the locale's model download when it is not installed, and reports the
     /// downloading state while it runs.
-    private func installModel(locale: Locale) async throws {
+    private func installModel(locale: Locale, generation startGeneration: Int) async throws {
         guard !(await capturing.isModelInstalled(locale: locale)) else { return }
+        try checkNotCancelled(startGeneration)
         phase = .downloading
         try await capturing.installModel(locale: locale)
+        try checkNotCancelled(startGeneration)
     }
 
     /// Makes the started capture the recording, with a fresh transcript.

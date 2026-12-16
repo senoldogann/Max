@@ -325,10 +325,12 @@ action), the dictation model row, and one filled pill to continue; the welcome w
 launcher keep their behavior, only the dress changes.
 
 The connection screens are a spinner with "Starting Max…" until the first connect answers,
-then "Max is not running" or "Max needs an update" as a `MaxStateView` with "Try again",
-centered in the detail column. The offline chat keeps the cached transcript and composer,
-with the status pill showing the disconnected state and its Reconnect action; no toolbar
-appears.
+then "Max is not running" or "Max needs an update" as a `MaxStateView` with a filled "Try again"
+pill, centered in the detail column. The sleeping-mascot avatar sits above the title on the not-running screen only
+(task 665); needs-update keeps the shared state's icon. The offline chat keeps the cached
+transcript and composer, with the status pill showing the disconnected state and its Reconnect
+action; no toolbar appears. The screen tour photographs starting, not-running, needs-update
+and the pairing sheet/prompt (the connection screens pinned by the test-mode fixture).
 
 ## Menu bar
 

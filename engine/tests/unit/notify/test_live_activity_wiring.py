@@ -6,6 +6,7 @@ Sweep/tick tests: test_live_activity_wiring_sweep.py (layer 8).
 import asyncio
 from collections.abc import Awaitable, Callable
 
+import pytest
 from test_live_activity_delivery import FakeSender, FakeStore
 
 from maxd.notify.live_activity_delivery import LiveActivityDelivery
@@ -143,3 +144,12 @@ def test_late_update_token_gets_orphan_end_within_grace() -> None:
         assert not wiring.needs_pump()  # grace over; sweep owns any later row
 
     asyncio.run(scenario())
+
+
+def test_an_eligible_run_without_a_conversation_is_refused_loudly() -> None:
+    """Found by basedpyright after main made ``Run.conversation_id`` nullable."""
+    wiring, _, _, _, _ = make()
+    run = Run("run-x", None, "running", "2026-12-15T00:00:00Z", None)
+    with pytest.raises(ValueError, match="run-x"):
+        wiring.spawned(run, "chat", True)
+    assert not wiring.is_desired("run-x")
