@@ -23,7 +23,8 @@ Part of [Max design language](../design.md).
     `circle-alert` (failed and interrupted runs, `destructive` dot); the glyph itself is monochrome.
     On the Mac, Activity is its own rail icon (`list`).
   - Feed rows: `clock` in `textPrimary` with a status dot (green done, destructive failed, amber
-    interrupted, none for an unknown status). Ideas rows follow Activity: every kind the engine names
+    interrupted, none for an unknown status). Ideas can show an emoji as content, not chrome. Without an emoji,
+    Ideas rows follow Activity: every kind the engine names
     draws its own glyph, `message-circle` in `textSecondary` with no dot for a chat idea and `clock-3` in
     `textPrimary` with a `statusBlue` dot for a schedule idea; a kind this build does not know draws
     `ellipsis` in `textSecondary` with no dot. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
