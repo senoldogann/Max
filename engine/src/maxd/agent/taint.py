@@ -78,6 +78,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # A video's captions (task 331): the video owner's words.
     "watch_video": "untrusted",
     "desktop_look": "untrusted",
+    "desktop_clipboard_read": "untrusted",
+    "desktop_clipboard_write": "trusted",
     # It returns the app's view after its steps, the same text as a look.
     "desktop_act": "untrusted",
     # Element names from the app's own view, like a look (task 354).
@@ -226,6 +228,7 @@ TAINTED_CARD_REFUSAL = (
 #: describe the effect. Ask for the input without interpreting app UI.
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
     {
+        "desktop_clipboard_write",
         "memory_append",
         "memory_edit",
         "memory_write",

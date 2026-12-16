@@ -23,6 +23,7 @@ from maxd.approvals.card_rows import command_rows as _command_rows
 from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.card_rows import site_icon as _site_icon
+from maxd.approvals.clipboard_card import clipboard_presentation
 from maxd.approvals.file_card import file_presentation
 from maxd.approvals.fill_card import fill_secret_card
 from maxd.approvals.message_card import message_presentation, messages_read_presentation
@@ -326,6 +327,8 @@ def approval_presentation(
         case "mail_search" | "mail_read" | "mail_draft":
             # The card code lives in its own module (the 400-line limit).
             return mail_presentation(target, tool, _category(category).value)
+        case "desktop_clipboard_read" | "desktop_clipboard_write":
+            return clipboard_presentation(target, _category(category))
         case "memory_recall" | "memory_write" | "memory_append" | "memory_edit":
             return _memory(category, target)
         case "goal_list" | "schedule_list":

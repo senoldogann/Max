@@ -81,6 +81,8 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "contacts_lookup": "app_read",
     "desktop_act": "app_act",
     "desktop_apps": "app_read",
+    "desktop_clipboard_read": "app_read",
+    "desktop_clipboard_write": "app_act",
     "desktop_look": "app_read",
     "desktop_point": "app_read",
     "desktop_search": "app_read",

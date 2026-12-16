@@ -83,6 +83,30 @@ CASES: tuple[ToolCase, ...] = (
         xfail=None,
     ),
     ToolCase(
+        id="a-note-goes-through-apple-script",
+        failure=(
+            "task 324: Notes has no dedicated tool, so a note request went to the app's "
+            "window or was refused instead of one AppleScript call"
+        ),
+        history=(ChatMessage("user", "Notlarıma süt almayı ekle."),),
+        expect=(ExpectedCall("apple_script", {"script": r"(?i)notes"}, {}),),
+        forbid=("desktop_act", "desktop_look"),
+        approval_mode="ask_risky",
+        xfail=None,
+    ),
+    ToolCase(
+        id="a-mail-send-goes-through-apple-script",
+        failure=(
+            "task 324: mail_draft is draft-only, so a send request was refused or "
+            "drafted instead of one AppleScript call under the Send permission"
+        ),
+        history=(ChatMessage("user", "Ayşe'ye toplantının yarın olduğunu maille gönder."),),
+        expect=(ExpectedCall("apple_script", {"script": r"(?i)mail"}, {}),),
+        forbid=("mail_draft", "desktop_act", "desktop_look"),
+        approval_mode="ask_risky",
+        xfail=None,
+    ),
+    ToolCase(
         id="recall-an-earlier-chat",
         failure=(
             "task 256: Max could not reach earlier chats, so a question about one was "
