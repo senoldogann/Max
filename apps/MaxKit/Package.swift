@@ -42,7 +42,10 @@ targets += [
 ]
 products += [
     .library(name: "MaxKit", targets: ["MaxKit"]),
-    .library(name: "MaxKitShare", targets: ["MaxKitShare"])
+    .library(name: "MaxKitShare", targets: ["MaxKitShare"]),
+    // The widget extensions link only MaxKitCore (task 456): the
+    // snapshot model and store, without the rest of MaxKit.
+    .library(name: "MaxKitCore", targets: ["MaxKitCore"])
 ]
 #endif
 

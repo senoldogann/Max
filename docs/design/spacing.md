@@ -30,3 +30,12 @@ Part of [Max design language](../design.md).
   tall, `namePill` labels, 20 pt side padding, dimmed while pressed or disabled. Two side by side are equal width.
 - Row icon column: 24 pt icon in a 40 pt column; in the drawer a 32 pt column with an 8 pt gap, so every label
   starts 56 pt from the left edge. Leading list avatars are 56 pt circles.
+
+## Widgets and system-hosted surfaces
+
+System-hosted surfaces (Home and Lock Screen widgets, Notification Center widgets, Control Center controls)
+use the system's own Liquid Glass: widgets through `containerBackground`, controls through the system
+material, never a painted imitation.
+That is the one exception to "never use glass for bubbles or cards" above; in-app cards stay opaque. Widget
+text sits on a scrim at 4.5:1 or better against a bright or busy wallpaper, and with Reduce Transparency the
+surface falls back to the opaque card color. Widgets show fixed state words and counts only, never task text.
