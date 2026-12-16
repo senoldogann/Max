@@ -44,14 +44,6 @@ def cited_source_urls(reply: str) -> list[str]:
     return found
 
 
-async def _https(url: str) -> bool:
-    try:
-        parts = urlsplit(url)
-    except ValueError:
-        return False
-    return parts.scheme == "https" and bool(parts.netloc) and "@" not in parts.netloc
-
-
 class FeedPictures:
     """Resolves one feed post's picture through the card picture path."""
 
@@ -62,14 +54,10 @@ class FeedPictures:
     def on_this_mac(cls, settings: Settings) -> "FeedPictures":
         return cls(CardPictures.on_this_mac(settings))
 
-    async def for_sources(
-        self, pages: Sequence[str], authorize: FetchAuthorizer | None = None
-    ) -> str | None:
-        image: CardImage | None = await self._pictures.for_feed_sources(
-            pages, _https if authorize is None else authorize
-        )
+    async def for_sources(self, pages: Sequence[str], authorize: FetchAuthorizer) -> str | None:
+        image: CardImage | None = await self._pictures.for_feed_sources(pages, authorize)
         return image.id if image is not None else None
 
-    async def for_reply(self, reply: str, authorize: FetchAuthorizer | None = None) -> str | None:
+    async def for_reply(self, reply: str, authorize: FetchAuthorizer) -> str | None:
         pages = cited_source_urls(reply)
         return None if not pages else await self.for_sources(pages, authorize)

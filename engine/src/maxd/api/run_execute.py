@@ -17,6 +17,7 @@ from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
 from maxd.api.go_run import GoTools
 from maxd.api.run_crash import FinalWriteFailed
+from maxd.api.run_feed_picture import store_feed_picture
 from maxd.api.run_go_plan import tool_lease, valid_go_plan
 from maxd.api.run_step_sink import step_sink
 from maxd.api.run_stream import RunOutcome, stream_run
@@ -29,7 +30,6 @@ from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.ideas.store import IdeaStoreError
 from maxd.live.handoff import OwnerControl
-from maxd.media.feed_picture import FeedPictures
 from maxd.providers.base import Done, Error, Provider, ProviderPrompt, ToolCall
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.rich_items import stored_reply
@@ -39,7 +39,6 @@ from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.conversation_taint import ConversationMissingError, ConversationTaintStore
-from maxd.store.feed import is_feed_item_run, set_feed_picture
 from maxd.store.goals import ScheduleStore
 
 if TYPE_CHECKING:
@@ -237,6 +236,8 @@ async def _stream_with_lease(
                     approval_waiting=lambda: broker.waiting(run.run_id),
                     silence_limit=SILENCE_LIMIT_SECONDS,
                 )
+                # Inside the lease: the gate judges the fetches while the run is live.
+                await store_feed_picture(settings, broker, plan, run, outcome)
                 return outcome, attempt
     except TimeoutError:
         if not deadline.expired():
@@ -426,20 +427,6 @@ async def _commit_shielded(
         raise FinalWriteFailed(f"final write failed: {type(error).__name__}") from error
 
 
-async def _feed_picture(settings: Settings, run_id: str, reply: str) -> None:
-    """Store the feed item's picture from its cited links; never fail the run."""
-    if not reply:
-        return
-    try:
-        if not await asyncio.to_thread(is_feed_item_run, settings.database_path, run_id):
-            return
-        picture = await FeedPictures.on_this_mac(settings).for_reply(reply)
-        if picture is not None:
-            await asyncio.to_thread(set_feed_picture, settings.database_path, run_id, picture)
-    except Exception:
-        logger.warning("feed_picture_failed", extra={"run_id": run_id}, exc_info=True)
-
-
 async def _commit_outcome(
     settings: Settings,
     record: Run,
@@ -456,8 +443,6 @@ async def _commit_outcome(
     database_path = settings.database_path
     if finish_private_reply is not None and isinstance(outcome.event, Done):
         outcome = await _finish_private_reply(record.id, outcome, finish_private_reply)
-    if isinstance(outcome.event, Done) and outcome.reply:
-        await _feed_picture(settings, record.id, outcome.reply)
     reply, items_json, items_schema = stored_reply(outcome.reply, outcome.items)
     finalized = await asyncio.to_thread(
         finalize,

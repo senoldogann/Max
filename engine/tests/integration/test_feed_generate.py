@@ -12,11 +12,20 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.mcp_server import LocalMcp
+from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import create_app
+from maxd.api.app import create_app_with_approvals
 from maxd.api.settings import RestartSignal
+from maxd.approvals.broker import ApprovalBroker
+from maxd.browser.driver import BrowserConfig
+from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.net.fetch import FetchAuthorizer
 from maxd.providers.base import Done, TextDelta
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
+from maxd.store.approvals import ApprovalStore
 from support.run_resume import TurnProvider, headers, wait_for
 from support.run_stop import TryEndGate
 from support.waits import HANG_GUARD_SECONDS
@@ -30,6 +39,23 @@ def _client(
 ) -> Generator[tuple[Settings, httpx.Client, FastAPI]]:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, provider)
+    token = DeviceTokenStore(settings.database_path).create_device_token("test")
+    with cast(httpx.Client, TestClient(app, headers=headers(token))) as client:
+        yield settings, client, app
+
+
+@contextmanager
+def _client_with_tools(
+    tmp_path: Path, provider: TurnProvider
+) -> Generator[tuple[Settings, httpx.Client, FastAPI]]:
+    """An app whose runs hold tool access: a feed picture is fetched only under a gate."""
+    settings = Settings(data_dir=tmp_path)
+    broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
+    browser = BrowserService(
+        BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+    )
+    mcp = LocalMcp(browser, ToolRegistry(()), RunTokens())
+    app = create_app_with_approvals(settings, provider, mcp, broker)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     with cast(httpx.Client, TestClient(app, headers=headers(token))) as client:
         yield settings, client, app
@@ -88,12 +114,12 @@ def test_generate_stores_picture_from_cited_reply(
         def on_this_mac(cls, _settings: Settings) -> "_Pictures":
             return cls()
 
-        async def for_reply(self, reply: str) -> str | None:
+        async def for_reply(self, reply: str, _authorize: FetchAuthorizer) -> str | None:
             seen.append(reply)
             return "media-1"
 
-    monkeypatch.setattr("maxd.api.run_execute.FeedPictures", _Pictures)
-    with _client(tmp_path, provider) as (settings, client, _app):
+    monkeypatch.setattr("maxd.api.run_feed_picture.FeedPictures", _Pictures)
+    with _client_with_tools(tmp_path, provider) as (settings, client, _app):
         _set_prompt(client)
         run_id = client.post("/v1/feed/generate").json()["run_id"]
         runs = RunStore(settings.database_path)
