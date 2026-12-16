@@ -96,6 +96,8 @@ class PushNotifier:
         self._blocked: str | None = None
         self._desktop_blocked: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
+        #: Store reads run in a thread; this lock (FIFO) keeps pushes in the order they were queued.
+        self._read_order = asyncio.Lock()
         self._soul_runs: deque[str] = deque(maxlen=SOUL_RUNS_REMEMBERED)
 
     async def approval_needed(self, approval: Approval) -> None:
@@ -342,7 +344,8 @@ class PushNotifier:
         # a store error stays inside this task and never becomes an unretrieved
         # task exception.
         try:
-            enabled, badge, targets = await asyncio.to_thread(self._push_state, kind)
+            async with self._read_order:
+                enabled, badge, targets = await asyncio.to_thread(self._push_state, kind)
             if not enabled:
                 logger.info("push_suppressed", extra={"kind": kind})
                 return

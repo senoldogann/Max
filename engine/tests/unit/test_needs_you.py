@@ -6,8 +6,11 @@ store's own rows, so the state that ends a wait is the state the owner's
 answer or a new message writes.
 """
 
+import sqlite3
 from contextlib import closing
 from pathlib import Path
+
+import pytest
 
 from maxd.approvals.types import ApprovalRequest
 from maxd.needs_you import NeedsYou, NeedsYouItem, needs_you_count, read_needs_you
@@ -150,7 +153,7 @@ def test_many_blocked_chats_do_not_open_a_connection_each(
     def counting(*args: object, **kwargs: object) -> sqlite3.Connection:
         nonlocal connections
         connections += 1
-        return real_connect(*args, **kwargs)  # type: ignore[arg-type]
+        return real_connect(*args, **kwargs)  # type: ignore[arg-type]  # forwards sqlite3.connect's own arguments unchanged
 
     monkeypatch.setattr(sqlite3, "connect", counting)
     needs = read_needs_you(path)
