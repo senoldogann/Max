@@ -23,7 +23,7 @@ Note column.
 | Attach to the owner's already open Chrome over `DevToolsActivePort` (Chrome 144+) | `attach.py` | absent | searched `DevToolsActivePort`, `remote-debugging-port` | Max never attaches; `browser.md` says so. |
 | Switch a running session between own Chrome and the owner's Chrome | `modes.py` | absent | searched `mode`, `attach` in `browser/` | No mode setting exists. |
 | Two sessions, one per mode, made on first use | `pool.py` | absent | `browser/service.py` | One browser service, one session. |
-| Several profiles, one in use, an Incognito one, per-profile zoom | `profiles.py` | absent | `browser/profile/layout.py` | One profile directory per data folder. |
+| Several profiles, one in use, an Incognito one, per-profile zoom | `profiles.py` | present | `browser/profiles.py` | Task 556; the choice and zoom persist in `browser-profiles.json`. |
 | Profile lock so two holders never share the user data directory | `profile_lock.py` | present | `browser/driver/launch.py`, `shutdown.py` | One profile lock; stated in `browser.md`. |
 | Copy a personal Chrome's cookies and local storage into Max's profile | `chrome_import.py` | partly | `browser/profile/import_cookies.py` | Max copies cookies only, never local storage (`docs/vault.md` (c)). |
 | Keychain marker: mock or system key, so a profile is read with the key it was written with | `keychain.py` | partly | `browser/driver/launch.py` | Max always uses the system key; there is no marker file. |

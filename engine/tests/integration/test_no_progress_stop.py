@@ -150,7 +150,7 @@ def test_a_no_progress_stop_ends_a_silent_chat_run_at_once(
     assert getattr(stop, "run_id", None) == run_id
     assert payload["kind"] == "run_finished"
     assert alert(payload) == {
-        "body-loc-key": "Stopped: Max kept repeating the same step without getting further."
+        "loc-key": "Stopped: Max kept repeating the same step without getting further."
     }
     assert "fixture_click" not in json.dumps(payload)
 
@@ -175,7 +175,7 @@ def test_a_no_progress_stop_counts_and_pushes_a_scheduled_run(tmp_path: Path) ->
     [schedule] = fixture.schedules.list(None)
     assert schedule.consecutive_failures == 1
     assert payload["kind"] == "run_failed"
-    assert alert(payload)["body-loc-key"] == "This scheduled run failed."
+    assert alert(payload)["loc-key"] == "This scheduled run failed."
 
 
 def test_close_drains_a_finished_progress_stop_before_its_callback(
