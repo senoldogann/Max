@@ -91,7 +91,7 @@ private struct ApprovalHistoryRow: View {
                 }
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(presentation.statusColor.color)
+                        .fill(presentation.statusDot.color)
                         .frame(width: 6, height: 6)
                         .accessibilityHidden(true)
                     MaxTheme.verbatim(
