@@ -79,6 +79,9 @@ class RunActivity:
     _call_agents: dict[str, tuple[int, int, str | None]] = field(
         default_factory=dict[str, tuple[int, int, str | None]]
     )
+    _call_timings: dict[str, tuple[int | None, int | None]] = field(
+        default_factory=dict[str, tuple[int | None, int | None]]
+    )
     #: Calls waiting for the stream to name their agent, each woken on its
     #: own loop when a call is named or the stream ends (review 529 r3).
     _call_waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = field(
@@ -168,6 +171,20 @@ class RunActivity:
         with self._lock:
             self._call_agents[call_id] = (agent, depth, agent_type)
         self._wake_call_waiters()
+
+    def note_call_timing(self, call_id: str, model_gap_ms: int | None, ttft_ms: int | None) -> None:
+        """Remember the stream's clocks for one provider call (task 690)."""
+        if model_gap_ms is None and ttft_ms is None:
+            return
+        with self._lock:
+            self._call_timings[call_id] = (model_gap_ms, ttft_ms)
+
+    def call_timing(self, call_id: str | None) -> tuple[int | None, int | None]:
+        """The (model gap, first token) clocks noted for ``call_id``, if any."""
+        if call_id is None:
+            return None, None
+        with self._lock:
+            return self._call_timings.get(call_id, (None, None))
 
     def close_stream(self) -> None:
         """Mark the run's stream ended: a call it has not named by now never will be."""

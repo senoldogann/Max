@@ -1,9 +1,9 @@
 # Hands: shell, files and apps (planned)
 
 Everything on this page is **planned** (tasks 316 and 322), except app opening (task 323), the shell tools (task
-321, engine-side), conversation taint for its current sources and memory writes (task 319) and the `run_commands`
-category (task 320) and a tainted `web_fetch` asking as a send (task 358), which have landed. The shell uses the
-shared conversation taint and Run commands policy (task 687).
+321, engine-side), conversation taint for its current sources and memory writes (task 319), the `run_commands`
+category (task 320), `apple_script` (task 324) and a tainted `web_fetch` asking as a send (task 358), which have
+landed. The shell uses the shared conversation taint and Run commands policy (task 687).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -401,6 +401,10 @@ and uses the no-network sandbox. After a controlled stop the helper must reap it
 killing the helper alone reports unverified child cleanup. General command launch and model-facing I/O
 remain out of scope until device-side isolation, output masking, and whole-session cleanup are proven.
 
+A separate unregistered output adapter converts terminal bytes to inert text. It drops terminal control
+sequences across reads, masks supplied known secrets before clipping the head/tail window, then uses the
+existing untrusted-output fence. It does not expose a live terminal or identify unknown secrets.
+
 ## File tools (task 322)
 
 The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file_trash`.
@@ -466,6 +470,11 @@ tries on macOS 26 (task 314).
 **Gate.** Opening an app is `desktop_control`, gated on the resolved bundle ID. Max's own apps are refused.
 
 ## `apple_script` (task 324, landed)
+
+One tool runs AppleScript or JavaScript for Automation through `/usr/bin/osascript`, ported from Dot
+(github.com/senoldogann/Dot at f220a1e, `src/dotagent/tools/apple.py` and `src/dotagent/desktop/script.py`) and
+adapted to Max's gate. The prompt prefers it for Notes, Reminders, Mail, Music, Finder and System Events;
+Calendar stays on EventKit (`calendar_events`), which reads without driving the app.
 
 - **Gate.** A script is arbitrary code that can also send and delete, so the call falls under `run_commands`
   (primary), `send` and `delete` together: a Block on any of them refuses it with no card, an explicit Ask
