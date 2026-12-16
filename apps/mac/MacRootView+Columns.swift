@@ -119,6 +119,7 @@ extension MacRootView {
                     onSearch: toggleCommandPalette,
                     onNewChat: startNewChat,
                     onAvatarEditName: openMemoryPanel,
+                    onAvatarApprovals: openApprovalsSegment,
                     onToggleInspector: toggleInspector,
                     onNeedsYou: openNeedsYou,
                     onStopEverything: stopEverythingAction,
@@ -299,12 +300,20 @@ extension MacRootView {
     /// closed (task 854): the middle of an empty chat or the top
     /// centre of one with messages. The rail mascot stands down, so
     /// it never shows twice.
-    private func chatColumn(session: ChatSession) -> ChatScreen {
+    private func chatColumn(session: ChatSession) -> some View {
         let placement = chatMascotPlacement(
             isChatShown: selection == .chat,
             showsEmptyChat: session.showsEmptyChat
         )
+        // The Mac chat has no title header (one place per thing), so
+        // the column itself carries which chat is open: UI tests read
+        // `chat-title-<id>` to prove Return opened the chosen chat
+        // (task 856).
         return ChatScreen(session: session, mascotPlacement: placement)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(
+                session.openConversationID.map { "chat-title-\($0)" } ?? "chat-title"
+            )
     }
 
     /// The live chat: no toolbar of its own, the root frame's floating

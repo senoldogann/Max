@@ -2,7 +2,9 @@ import SwiftUI
 
 /// The menu a tap on Max's avatar opens — the iPhone header avatar,
 /// the Mac rail avatar — the same on both: open Soul and Memory, and
-/// pick the disc behind the avatar.
+/// pick the disc behind the avatar. While approvals wait, the host
+/// may also offer them here: the Mac rail avatar carries their badge,
+/// so the menu it opens must reach them (task 854).
 ///
 /// The background choices write the same per-device
 /// `AppearanceSettingsStore` value Settings → Appearance writes, so the
@@ -24,6 +26,10 @@ public struct AvatarMenu<Content: View>: View {
     /// nil where there is no profile to open (the Mac rail avatar,
     /// whose Soul and Memory item opens the inspector instead).
     let onOpenProfile: (() -> Void)?
+    /// Opens the host's approvals; the host passes it only while
+    /// approvals are pending, so the item shows only then (the Mac
+    /// rail avatar, whose badge counts them). Nil elsewhere.
+    let onOpenApprovals: (() -> Void)?
     @ViewBuilder let label: () -> Content
 
     @Environment(AppearanceSettingsStore.self) private var store: AppearanceSettingsStore?
@@ -31,15 +37,27 @@ public struct AvatarMenu<Content: View>: View {
     public init(
         onEditName: @escaping () -> Void,
         onOpenProfile: (() -> Void)? = nil,
+        onOpenApprovals: (() -> Void)? = nil,
         @ViewBuilder label: @escaping () -> Content
     ) {
         self.onEditName = onEditName
         self.onOpenProfile = onOpenProfile
+        self.onOpenApprovals = onOpenApprovals
         self.label = label
     }
 
     public var body: some View {
         Menu {
+            if let onOpenApprovals {
+                Button(action: onOpenApprovals) {
+                    Label {
+                        Text(localized("Approvals", table: "Navigation"))
+                    } icon: {
+                        MaxIcon.shieldCheck.image
+                    }
+                }
+                .accessibilityIdentifier("avatar-menu-approvals")
+            }
             Button(action: onEditName) {
                 Label {
                     Text(localized("Soul and Memory", table: "Shared"))
