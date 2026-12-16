@@ -254,6 +254,7 @@ ROUTES: tuple[Route, ...] = (
 #: a route MaxKit starts calling must move into ROUTES, and the
 #: table test fails until it does.
 NOT_CALLED: dict[tuple[str, str], str] = {
+    ("GET", "/v1/memory-changes"): "no MaxKit call site reads recent changes yet (task 545)",
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
@@ -285,6 +286,12 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
     ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
     ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
+    ("POST", "/v1/schedules/{schedule_id}/run"): (
+        "no MaxKit call site runs a schedule now yet (task 541)"
+    ),
+    ("GET", "/v1/schedules/{schedule_id}/runs"): (
+        "no MaxKit call site reads a schedule's run history yet (task 541)"
+    ),
     ("GET", "/v1/browser/profiles"): "no MaxKit call site lists browser profiles yet",
     ("POST", "/v1/browser/profiles"): "no MaxKit call site adds a browser profile yet",
     ("PUT", "/v1/browser/profiles/in-use"): (
@@ -482,7 +489,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("goals", "[].status", ("tracking", "active", "done")),
     _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),
-    _slot("memory", ".file", ("soul", "memory")),
+    _slot("memory", ".file", ("soul", "memory", "identity")),
     _slot("browser-teach", ".phase", ("recording", "review", "unsupported")),
     _slot(
         "browser-teach",
@@ -513,6 +520,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
     _slot("permissions", ".full_disk_access", ("granted", "denied")),
+    _slot("permissions", ".esc_stop", ("ready", "needs_input_monitoring", "unavailable")),
     _slot("permissions", ".automation[].status", ("granted", "denied", "not_asked")),
     _slot("policy", ".categories[].id", _CATEGORIES),
     _slot("policy", ".categories[].choice", ("inherit", "allow", "ask", "block")),

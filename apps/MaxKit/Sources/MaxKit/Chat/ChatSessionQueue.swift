@@ -244,9 +244,18 @@ extension ChatSession {
         else { return }
         // Newer chips present: it stays in review, files and all.
         guard !post.hasAttachments || pendingAttachments.isEmpty else { return }
+        restoreReviewedPost(post)
+    }
+
+    /// Puts a post that waits for review back into the composer exactly
+    /// as it was sent: text, reply target, attachment chips and skill
+    /// issue. The target is the post's own, cleared when it had none, so
+    /// a resend repeats the original request and keeps its id instead of
+    /// minting a fresh one that could duplicate a run maxd already
+    /// committed behind an answer the client could not read.
+    func restoreReviewedPost(_ post: PendingChatSend) {
         restoreDraft(post.text, dictated: post.dictated)
-        // The same target goes back on the chip, so a resend keeps its id.
-        if let target = post.replyTarget { replyTarget = target }
+        replyTarget = post.replyTarget
         retryPost = post
         restoreAttachmentChips(from: post)
         if let issue = post.skillIssue { skillIssue = issue }

@@ -8,13 +8,14 @@ seam. Answers never contain it.
 """
 
 import logging
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from maxd.api.auth import require_device_token
 from maxd.approvals.types import DecidedCredentialKind
+from maxd.json_types import JsonObject
 from maxd.response_model import ResponseModel
 from maxd.schedules.models import ProofBody
 from maxd.secret_requests.broker import SecretBroker
@@ -91,6 +92,13 @@ async def _save_body(request: Request) -> SecretSaveBody:
     raise HTTPException(status_code=422, detail="A secret value is required.")
 
 
+def _save_body_schema() -> JsonObject:
+    """The save body using root component refs, not local ``$defs``."""
+    schema = SecretSaveBody.model_json_schema(ref_template="#/components/schemas/{model}")
+    schema.pop("$defs", None)
+    return cast(JsonObject, schema)
+
+
 def register_secret_requests(router: APIRouter, broker: SecretBroker) -> None:
     @router.get("/v1/secret-requests")
     def list_secret_requests(
@@ -106,7 +114,7 @@ def register_secret_requests(router: APIRouter, broker: SecretBroker) -> None:
         openapi_extra={
             "requestBody": {
                 "required": True,
-                "content": {"application/json": {"schema": SecretSaveBody.model_json_schema()}},
+                "content": {"application/json": {"schema": _save_body_schema()}},
             }
         },
         responses={
