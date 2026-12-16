@@ -1,4 +1,4 @@
--- user_version 55
+-- user_version 56
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -344,6 +344,14 @@ CREATE TABLE goals (
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
 
+-- table idea_push_settings on idea_push_settings
+CREATE TABLE idea_push_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER CHECK (enabled IN (0, 1)),
+    responded_at TEXT,
+    unanswered_at TEXT
+);
+
 -- table idea_pushes on idea_pushes
 CREATE TABLE idea_pushes (
     idea_id TEXT PRIMARY KEY NOT NULL,
@@ -356,7 +364,7 @@ CREATE TABLE idea_pushes (
     apns_status INTEGER CHECK (apns_status BETWEEN 100 AND 599),
     reason TEXT NOT NULL CHECK (reason IN ('new', 'quiet_hours', 'zone_unavailable',
         'apns_off', 'idea_gone', 'daily_limit', 'claimed', 'accepted', 'failed', 'unknown'))
-);
+, claimed_at TEXT, accepted_at TEXT);
 
 -- table keyed_migrations on keyed_migrations
 CREATE TABLE keyed_migrations (id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;

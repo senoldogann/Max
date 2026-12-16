@@ -303,3 +303,25 @@ def test_an_alert_token_of_another_topic_is_kept_and_warned(
     [record] = [record for record in caplog.records if record.msg == "push_rejected"]
     assert record.levelno == logging.WARNING
     assert cast("dict[str, object]", vars(record))["reason"] == "DeviceTokenNotForTopic"
+
+
+def test_strict_sender_does_not_retry_an_ambiguous_read(key_pem: str) -> None:
+    """Task 211: a timeout after posting must not duplicate a daily idea alert."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        raise httpx.ReadTimeout("fake APNs response lost", request=request)
+
+    async def run() -> None:
+        sender = _sender(handler, key_pem, [], [1000.0])
+        try:
+            assert await sender.send_strict(_DEVICE, "sandbox", _PLAIN, _PAYLOAD) == (
+                "unknown",
+                None,
+            )
+            assert len(seen) == 1
+        finally:
+            await sender.aclose()
+
+    asyncio.run(run())
