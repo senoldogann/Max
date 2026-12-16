@@ -82,3 +82,18 @@ public func privacyBytesText(_ bytes: Int) -> String {
         ? String(Int(rounded)) : String(format: "%.1f", rounded)
     return "\(number) \(units[unit])"
 }
+
+/// What the privacy page does once an erase answers. A complete erase
+/// finishes at once (`onErased`: the phone unpairs, the Mac clears its
+/// chat cache). A partial erase warns first and finishes only after the
+/// owner acknowledges the warning, because finishing dismisses the very
+/// screen that names the paths that could not be removed.
+public enum PrivacyEraseFollowUp: Equatable {
+    case finish
+    case warnThenFinish(failedPaths: [String])
+}
+
+/// The follow-up for one erase report's `failed_paths`, in report order.
+public func privacyEraseFollowUp(failedPaths: [String]) -> PrivacyEraseFollowUp {
+    failedPaths.isEmpty ? .finish : .warnThenFinish(failedPaths: failedPaths)
+}
