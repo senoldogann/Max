@@ -231,7 +231,7 @@ final class LibraryExportTests: XCTestCase {
             await viewerExport.share(
                 releasePlayback: { lease.release() }, clear: {}, dismiss: {})
         }
-        try await answer(requests, status: 200, body: "fresh-video")
+        try await answer(requests, id: Self.videoItem.id, status: 200, body: "fresh-video")
         await share.value
         let staged = try XCTUnwrap(exporter.stagedURL)
         XCTAssertEqual(try String(contentsOf: staged, encoding: .utf8), "fresh-video")
@@ -246,7 +246,8 @@ final class LibraryExportTests: XCTestCase {
             await viewerExport.share(
                 releasePlayback: { playing.release() }, clear: {}, dismiss: { refused = true })
         }
-        try await answer(requests, status: 404, body: #"{\"detail\":\"not found\"}"#)
+        try await answer(
+            requests, id: Self.videoItem.id, status: 404, body: #"{"detail":"not found"}"#)
         await reshared.value
         XCTAssertTrue(refused, "a deleted video exported from the viewer")
         XCTAssertNil(exporter.stagedURL)
@@ -323,7 +324,11 @@ final class LibraryExportTests: XCTestCase {
     }
     private func answer(_ requests: HeldRequests,
                         status: Int, body: String) async throws {
-        let key = "GET /v1/attachments/\(Self.item.id)"
+        try await answer(requests, id: Self.item.id, status: status, body: body)
+    }
+    private func answer(_ requests: HeldRequests, id: String,
+                        status: Int, body: String) async throws {
+        let key = "GET /v1/attachments/\(id)"
         guard let request = await requests.next(key) else {
             XCTFail("no \(key) arrived")
             throw ExportTestFailure.missingRequest
@@ -338,8 +343,10 @@ final class LibraryExportTests: XCTestCase {
             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         return try XCTUnwrap(context.makeImage())
     }
+    /// A UUID, as the engine issues: the video download refuses any
+    /// other id before it sends a request.
     private static let videoItem = LibraryEntry(
-        id: "att-1", kind: .media, source: .you, name: "clip.mp4",
+        id: "6f1c2d3e-0000-4000-8000-000000000001", kind: .media, source: .you, name: "clip.mp4",
         contentType: "video/mp4", size: 10,
         createdAt: Date(timeIntervalSince1970: 0), conversationID: "chat-1"
     )
