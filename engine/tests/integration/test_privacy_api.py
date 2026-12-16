@@ -300,6 +300,23 @@ def test_erase_removes_a_sub_goal_before_its_parent(tmp_path: Path) -> None:
     assert _rows(settings, "goals") == 0
 
 
+@pytest.mark.parametrize("depth", [3, 4])
+def test_erase_removes_a_goal_tree_of_any_depth(tmp_path: Path, depth: int) -> None:
+    """Found by dot's audit of main d7a237a5 (task 733): with a grandchild
+    goal the erase deleted every sub-goal in one statement, hit the RESTRICT
+    reference from the grandchild and failed with all goals left."""
+    client, settings, headers = _app(tmp_path)
+    goals = GoalStore(settings.database_path)
+    parent_id = goals.create(GoalSpec(title="Kitap", category="kişisel")).id
+    for level in range(1, depth):
+        spec = GoalSpec(title=f"Seviye {level}", category="kişisel", parent_id=parent_id)
+        parent_id = goals.create(spec).id
+    assert _rows(settings, "goals") == depth
+    with client:
+        _erased(client, headers)
+    assert _rows(settings, "goals") == 0
+
+
 def test_erase_removes_what_runs_and_the_installer_left_on_disk(tmp_path: Path) -> None:
     """Attachments, run files, the workspace, browser state and an old store go too."""
     settings = _app(tmp_path)[1]
