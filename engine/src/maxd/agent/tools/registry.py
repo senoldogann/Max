@@ -6,6 +6,7 @@ from typing import Literal
 
 from maxd.agent.run_context import RunContext
 from maxd.step_refused import StepRefusal
+from maxd.tool_steps import ToolStepError
 
 type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
 type JsonObject = dict[str, JsonValue]
@@ -44,6 +45,9 @@ class ToolResult:
     #: review): a background job still running, a text code not arrived
     #: yet. The progress watchdog never counts such a result as a repeat.
     pending: bool = False
+    #: A bounded cause for a failed call, recorded on its step and diagnostics;
+    #: never sent to the model and never the query or other free text.
+    error_code: ToolStepError | None = None
 
 
 class ToolRegistry:
