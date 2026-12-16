@@ -34,8 +34,9 @@ type AdmitOutcome = Literal["created", "replayed", "queued"]
 """How an admitted message resolved to a run."""
 type RequestMethod = Literal["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 """The HTTP methods the engine answers."""
-type GateOutcome = Literal["allowed", "asked", "refused"]
-"""What one approval check decided."""
+type GateOutcome = Literal["allowed", "asked", "refused", "never_ask"]
+"""What one approval check decided; ``never_ask`` is an allow only the
+mode gave (task 830), never the owner's."""
 type StepOutcome = Literal["ok", "error"]
 """How one tool call ended."""
 type GateReason = Literal[

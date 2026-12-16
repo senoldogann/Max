@@ -5,7 +5,11 @@ Part of [Max architecture: agent and approvals](../agent.md).
 - **Approval gate:** two modes per conversation and per schedule, under the owner's
   permission policy (see [Permissions](../../permissions.md)). The gate reads the policy on
   every check: an explicit Ask or Block applies in every mode, Full Auto included,
-  while Inherit follows the mode. Block refuses without asking; Ask pauses for a
+  while Inherit follows the mode. The one exception to every "asks in every mode" rule on this page
+  and in the docs it links is [Never ask](../../never-ask.md) (task 830, the owner's decision): while it
+  is on, every ask (policy Ask, Ask Risky, taint asks, the always-ask paths, schedule asks) runs as Allow
+  with no card, and pending cards resolve as allowed. Block still refuses, the hard refusals stay, and an
+  owner Deny or an expired card earlier in a run still refuses the rest of that run. Block refuses without asking; Ask pauses for a
   decision. Each check, and the per-step `live` re-check inside a multi-step act,
   reads the policy and the run state in one statement on one connection, off the
   event loop, so a locked database waits in a thread instead of holding the loop.
@@ -21,7 +25,7 @@ Part of [Max architecture: agent and approvals](../agent.md).
   would sit behind that same function, consulted only on unknown; it is not built because a
   provider call per click breaks the 200 ms p50 gated-call budget, and if it ever is, its failure
   must keep the unknown verdict, never fall back to allowing. The agent's `schedule_create` and
-  `schedule_delete` ask on a card in every mode (task 326; see [Schedules](../schedules.md)): a schedule
+  `schedule_delete` ask on a card in every mode, except while Never ask is on ([never-ask.md](../../never-ask.md)) (task 326; see [Schedules](../schedules.md)): a schedule
   runs the agent unattended later, and until conversation taint (task 319) and the `run_commands`
   category (task 320) land every chat counts as tainted. Create sits under System settings and delete
   under Delete, so a Block on either refuses without a card; `schedule_list` never asks.
