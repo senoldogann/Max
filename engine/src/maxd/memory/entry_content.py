@@ -52,7 +52,9 @@ _TASK_WORD = re.compile(
     r"\b(?:deadline|due|remind|submit|teslim)\b|\bhatırlat\w*|\bson\s+gün\b",
     re.IGNORECASE,
 )
-_TAG_LIKE = re.compile(r"[<\uff1c\ufe64\u2329\u3008\u27e8]\s*/?\s*(?:soul|memory)\b", re.IGNORECASE)
+_TAG_LIKE = re.compile(
+    r"[<\uff1c\ufe64\u2329\u3008\u27e8]\s*/?\s*(?:identity|soul|memory)\b", re.IGNORECASE
+)
 _FULL_URL = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 _BARE_HOST = re.compile(
     r"(?<![\w@.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\."

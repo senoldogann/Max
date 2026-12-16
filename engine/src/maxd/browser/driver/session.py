@@ -43,6 +43,7 @@ from maxd.browser.driver.types import (
     Step,
 )
 from maxd.browser.failures import closed_page_result
+from maxd.browser.profiles import ProfileError, empty_profile_folder, prepare_profile_folder
 from maxd.browser.watch import TabWatch
 from maxd.browser.watch.console import ConsoleEntry
 from maxd.browser.watch.extract import extract_records, field_spec
@@ -150,6 +151,9 @@ class ChromeSession(RunTabs):
         if self._context is not None and self._browser_up():
             return
         await self._close()
+        # Empty Incognito and write the zoom before Chrome starts on
+        # the profile in use (task 556).
+        await asyncio.to_thread(self._prepare_profile)
         playwright, context = await launch_context(self._config)
         await self._ledger.close_left(context)
         startup = next((page for page in context.pages if not page.is_closed()), None)
@@ -202,6 +206,18 @@ class ChromeSession(RunTabs):
             _LOG.warning("browser_ledger_forget_failed", extra={"error": str(error)})
         await self._cursor.clear()
         await close_context_and_driver(context, playwright, cdp)
+        if context is not None and self._config.incognito:
+            # Incognito keeps nothing: what that Chrome kept goes (task 556).
+            await asyncio.to_thread(empty_profile_folder, self._config.profile_dir)
+
+    def _prepare_profile(self) -> None:
+        """Empty Incognito and write the zoom before Chrome starts (task 556)."""
+        try:
+            prepare_profile_folder(
+                self._config.profile_dir, self._config.zoom_percent, self._config.incognito
+            )
+        except ProfileError as error:
+            raise BrowserDriverError(str(error)) from error
 
     async def _open_browser_cdp(self) -> CDPSession:
         """The browser CDP session for ``Extensions``, made once; never locks (start holds it)."""

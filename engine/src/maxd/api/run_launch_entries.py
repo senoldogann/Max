@@ -13,12 +13,14 @@ from maxd.api.run_feed import FeedOutcome, FeedRuns
 from maxd.api.run_private import PrivateRuns
 from maxd.api.run_reflection import MemoryBackgroundRuns, ReflectionWork
 from maxd.api.run_scheduled import ScheduledRuns
-from maxd.api.scheduled_queue import HookCall
+from maxd.api.run_stop_all import StopAll
+from maxd.api.scheduled_queue import HookCall, RunNowCall
 from maxd.api.text_job import TextJob
 from maxd.erase_gate import EraseGate
 from maxd.reply_to import ReplyTarget
 from maxd.schedules.due import DueSlot
 from maxd.store.chat_queue import SkillInvocation
+from maxd.turn_location import TurnLocation
 
 
 class LauncherEntries:
@@ -30,6 +32,7 @@ class LauncherEntries:
     _schedules: ScheduledRuns
     _feed: FeedRuns
     erase_gate: EraseGate
+    stops: StopAll
 
     def refuse_when_closing(self) -> None:
         """Refuse new work while closing or erasing; the launcher's own."""
@@ -63,10 +66,11 @@ class LauncherEntries:
         skill: SkillInvocation | None = None,
         literal: bool = False,
         reply_to: ReplyTarget | None = None,
+        location: TurnLocation | None = None,
     ) -> str | None:
         self.refuse_when_closing()
         return self._chats.interactive(
-            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to
+            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to, location
         )
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
@@ -80,8 +84,12 @@ class LauncherEntries:
         return self._chats.resume_run(run_id)
 
     def scheduled(self, due: DueSlot) -> None:
-        """Fire one due slot (see ``ScheduledRuns.offer``); none fires during an erase."""
-        if not self.erase_gate.up:
+        """Fire one due slot (see ``ScheduledRuns.offer``); none fires during an erase.
+
+        A slot stop everything failed to skip never fires: its offer
+        retries the skip instead (``StopAll.held_skip``, task 785).
+        """
+        if not self.erase_gate.up and not self.stops.held_skip(due):
             self._schedules.offer(due)
 
     def generate_feed(self) -> tuple[FeedOutcome, str | None]:
@@ -93,3 +101,8 @@ class LauncherEntries:
         """Queue an admitted hook call (see ``ScheduledRuns.hook``); refused while closing."""
         self.refuse_when_closing()
         return self._schedules.hook(schedule_id, payload)
+
+    def run_now(self, schedule_id: str) -> RunNowCall:
+        """Queue an owner Run now (see ``ScheduledRuns.run_now``); refused while closing."""
+        self.refuse_when_closing()
+        return self._schedules.run_now(schedule_id)

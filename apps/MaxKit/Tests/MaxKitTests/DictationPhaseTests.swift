@@ -115,6 +115,81 @@ final class DictationPhaseTests: XCTestCase {
         XCTAssertEqual(session.draft, "note: buy milk")
     }
 
+    /// Found by dot's audit (task 728, item 4): discarding the session
+    /// while the microphone request was held let the start finish into a
+    /// recording nobody owned. The held start abandons instead.
+    func testDiscardWhileMicrophoneHeldStartsNoCapture() async {
+        let capturing = FakeDictationCapturing()
+        let session = makeSession(capturing: capturing)
+        let tap = Task { await session.toggleDictation() }
+        await signal(capturing.firstMicrophoneRequest)
+
+        session.stopWatching()
+        capturing.answerFirstMicrophoneRequest(granted: true)
+        await tap.value
+
+        XCTAssertEqual(capturing.captures.count, 0)
+        XCTAssertEqual(session.dictation.state, .idle)
+        XCTAssertNil(session.dictationError)
+    }
+
+    /// Task 728, item 4: discarding the session mid-recording cancels
+    /// the capture, so the replaced session never keeps the microphone;
+    /// the words already mirrored into the draft stay.
+    func testDiscardWhileRecordingCancelsCapture() async throws {
+        let capturing = FakeDictationCapturing()
+        let session = makeSession(capturing: capturing)
+        session.setDraft("note:")
+        let tap = Task { await session.toggleDictation() }
+        await signal(capturing.firstMicrophoneRequest)
+        capturing.answerFirstMicrophoneRequest(granted: true)
+        await tap.value
+        let capture = try XCTUnwrap(capturing.captures.first)
+        capture.recognize(DictationPiece(text: "buy milk", isFinal: true))
+        await waitForDraft(session, "note: buy milk")
+
+        session.stopWatching()
+
+        XCTAssertEqual(capture.cancelCount, 1)
+        XCTAssertEqual(session.dictation.state, .idle)
+        XCTAssertEqual(session.draft, "note: buy milk")
+        XCTAssertNil(session.dictationError)
+    }
+
+    /// Task 728, item 4: discarding the session while a finish is held
+    /// cancels the capture too, and the finish writes nothing back.
+    func testDiscardWhileFinishingCancelsCapture() async throws {
+        let capturing = FakeDictationCapturing()
+        let session = makeSession(capturing: capturing)
+        session.setDraft("note:")
+        let tapToStart = Task { await session.toggleDictation() }
+        await signal(capturing.firstMicrophoneRequest)
+        capturing.answerFirstMicrophoneRequest(granted: true)
+        await tapToStart.value
+        let capture = try XCTUnwrap(capturing.captures.first)
+        capture.recognize(DictationPiece(text: "buy milk", isFinal: true))
+        await waitForDraft(session, "note: buy milk")
+
+        let tapToStop = Task { await session.toggleDictation() }
+        await signal(capture.firstFinish)
+        session.stopWatching()
+        XCTAssertEqual(capture.cancelCount, 1)
+        capture.endFirstFinish()
+        await tapToStop.value
+
+        XCTAssertEqual(session.dictation.state, .idle)
+        XCTAssertEqual(session.draft, "note: buy milk")
+        XCTAssertNil(session.dictationError)
+    }
+
+    /// Yields until the partials have mirrored `expected` into the draft.
+    private func waitForDraft(_ session: ChatSession, _ expected: String) async {
+        for _ in 0..<200 where session.draft != expected {
+            await Task.yield()
+        }
+        XCTAssertEqual(session.draft, expected)
+    }
+
     /// Waits for the fake's next signal.
     private func signal(_ stream: AsyncStream<Void>) async {
         for await _ in stream { return }

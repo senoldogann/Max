@@ -143,16 +143,9 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// Sends a decision made from a notification's Allow or Deny action,
     /// through the live connection or, when the app has none yet (a
     /// background launch from the action), one made from the stored
-    /// pairing. `DeviceProofFlow.live` decides
-    /// through `deciding(...)`, so an allow from a device with a proof
-    /// key asks for Face ID when maxd answers 403 `needs_device_proof`
-    /// and a deny never does. The queue sits on top of that send: an
-    /// allow is never queued without its foreground proof — a failed or
-    /// cancelled proof, or a 403 `needs_device_key` (this phone has no
-    /// key while another device has one), leaves the approval pending,
-    /// drops any queued entry and opens Approvals, where allowing again
-    /// shows the hint. Only a decision that could not reach maxd (the
-    /// Mac unreachable, no pairing to build a client from) or was
+    /// pairing. Approving is bearer-only (task 717): no proof, no signing
+    /// and no Face ID prompt. Only a decision that could not reach maxd
+    /// (the Mac unreachable, no pairing to build a client from) or was
     /// refused with a 426 update screen is queued in `UserDefaults` for
     /// the next usable connection, so it survives this process; the
     /// failure notice `approvalDecisionFailureNotice(for:)` decides
@@ -179,15 +172,6 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                 enqueue(decision)
                 await postOrClear(attempt.notice, approvalID: id)
             }
-        } catch let failure as DeviceProofFailure {
-            // The approval stays pending: Face ID was cancelled or the key
-            // is unusable. Never queue an allow without its proof; open
-            // Approvals so the owner can decide there.
-            decisionQueue.remove(approvalID: id)
-            logger.warning(
-                "allowing approval \(id, privacy: .public) from a push needs a proof that failed: \(String(describing: failure), privacy: .public)"
-            )
-            open(.approvals)
         } catch {
             // No client could be built from the stored pairing: queue
             // the answer for the next usable connection instead of
@@ -225,12 +209,9 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// entries leave the queue, an entry that still cannot reach maxd
     /// stays queued without blocking the others (its notice was posted
     /// when it queued, so a flush does not repost it), and expired
-    /// entries drop unsent with their notices. A queued allow that
-    /// needs a device proof asks for Face ID here, in the foreground
-    /// connection that called `start`, naming what it approves; a
-    /// failed proof drops the entry and posts the failure notice,
-    /// rather than prompting again on every connection. A 409 is final
-    /// and silent, and takes the queued entry's stale notice down.
+    /// entries drop unsent with their notices. Approving is bearer-only
+    /// (task 717), so a queued allow never signs or prompts here. A 409
+    /// is final and silent, and takes the queued entry's stale notice down.
     func flushQueuedDecisions(client: MaxClient) async {
         guard !isFlushingQueuedDecisions else { return }
         isFlushingQueuedDecisions = true
@@ -247,15 +228,8 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                     break
                 }
                 return attempt.outcome
-            } catch let failure as DeviceProofFailure {
-                logger.warning(
-                    "queued allow for approval \(decision.approvalID, privacy: .public) needs a proof that failed: \(String(describing: failure), privacy: .public)"
-                )
-                await post(.couldNotSend, approvalID: decision.approvalID)
-                return .refused
             } catch {
-                // `send` throws only the proof failure above; anything
-                // else is unexpected, so it is logged, the owner keeps a
+                // Anything unexpected is logged, the owner keeps a
                 // notice, and the entry stays for the next connection.
                 logger.error(
                     "flushing queued approval \(decision.approvalID, privacy: .public) failed unexpectedly: \(error.localizedDescription, privacy: .public)"
@@ -276,18 +250,15 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         let notice: ApprovalDecisionFailureNotice?
     }
 
-    /// One send attempt through main's device-proof flow: delivered, or
-    /// the queue outcome and notice its failure means. Throws only
-    /// `DeviceProofFailure`, which the caller handles in the foreground
-    /// and never queues. An answer from a notification action gets a
-    /// timeout inside the background time iOS gives it (task 532), so a
-    /// silent network fails the POST and the notice is posted before
-    /// the app is suspended.
+    /// One send attempt by bearer alone (task 717): delivered, or the
+    /// queue outcome and notice its failure means. An answer from a
+    /// notification action gets a timeout inside the background time iOS
+    /// gives it (task 532), so a silent network fails the POST and the
+    /// notice is posted before the app is suspended.
     private func send(
         _ decision: QueuedApprovalDecision, with client: MaxClient,
         origin: ApprovalDecisionOrigin
     ) async throws -> SendAttempt {
-        let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         let timeout = approvalDecisionTimeout(origin: origin)
         do {
             // An allow goes out only when the approval offers it; a
@@ -299,20 +270,10 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                 guard try await allowIsOffered(id: decision.approvalID, client: client)
                 else { return SendAttempt(outcome: .refused, notice: nil) }
             }
-            _ = try await flow.deciding(
-                approvalID: decision.approvalID,
-                allow: decision.allow,
-                reason: approvalDecisionReason(summary: decision.summary),
-                send: { proof in
-                    try await client.decideApproval(
-                        id: decision.approvalID, allow: decision.allow, proof: proof,
-                        timeout: timeout
-                    )
-                }
+            _ = try await decideApprovalByBearer(
+                client: client, id: decision.approvalID, allow: decision.allow, timeout: timeout
             )
             return SendAttempt(outcome: .delivered, notice: nil)
-        } catch let failure as DeviceProofFailure {
-            throw failure
         } catch {
             logger.warning(
                 "deciding approval \(decision.approvalID, privacy: .public) from a push failed: \(error.localizedDescription, privacy: .public)"

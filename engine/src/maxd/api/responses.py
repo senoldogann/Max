@@ -28,6 +28,7 @@ from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
+from maxd.turn_location import TurnLocation
 
 
 class ConversationOut(ResponseModel):
@@ -100,6 +101,27 @@ class MessageAttachmentOut(BaseModel):
     height: int | None
 
 
+class TurnLocationOut(ResponseModel):
+    """The approximate location a turn carried, as the apps read it (task 460).
+
+    A separate model from :class:`maxd.turn_location.TurnLocation`, which a
+    request body reads: a response model is never read from a request.
+    """
+
+    latitude: float
+    longitude: float
+    accuracy_m: float | None
+
+
+def location_out(location: TurnLocation | None) -> TurnLocationOut | None:
+    """The response form of a stored location, or ``None`` for none."""
+    if location is None:
+        return None
+    return TurnLocationOut(
+        latitude=location.latitude, longitude=location.longitude, accuracy_m=location.accuracy_m
+    )
+
+
 class MessageOut(ResponseModel):
     """One message, as returned by the message routes.
 
@@ -142,6 +164,10 @@ class MessageOut(ResponseModel):
     #: The message, card or option this owner message replies to, resolved
     #: (task 641); omitted unless the message is a reply.
     reply_to: ReplyToOut | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The phone's approximate location this turn carried (task 460),
+    #: omitted on every message sent without one, so an old app reads
+    #: the same bytes. Behind the `turn_location` version feature.
+    location: TurnLocationOut | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedRun(BaseModel):
@@ -209,6 +235,9 @@ class VersionOut(ResponseModel):
     is true, so a Mac that sends no pushes says so instead of asking. The
     engine always sends it; the field carries a schema default only so that
     adding it is compatible with an app built against an engine without it.
+    ``identity_file`` is the same shape: true when this engine serves
+    IDENTITY.md beside SOUL.md and MEMORY.md, so a newer app never asks an
+    older engine for a document it does not have (task 540).
     ``features`` names the optional route families this engine has, so an app
     reaches one of those routes only when its name is listed and hides the
     action on a Mac that has not updated; an engine that predates it omits it.
@@ -224,6 +253,7 @@ class VersionOut(ResponseModel):
     engine_build: str | None
     chat_queue: bool
     push_available: bool = False
+    identity_file: bool = False
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     attachment_limits: AttachmentLimitsOut | None = None
     goal_hierarchy: bool = True
@@ -233,6 +263,10 @@ class VersionOut(ResponseModel):
     #: The decision POST takes ``always_allow_site`` (task 246). An app sends
     #: it only when this is true: an older engine refuses unknown fields.
     always_allow_site: bool = True
+    #: The schedule create takes ``id``, the client's intent id, so a retry
+    #: answers the schedule it made (task 761). An app sends it only when this
+    #: is true: an older engine refuses unknown fields.
+    schedule_create_id: bool = True
 
 
 class HealthOut(BaseModel):
