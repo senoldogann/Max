@@ -84,6 +84,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             "chat_queue": True,
             # No APNs settings in this test, so no pushes from this Mac.
             "push_available": False,
+            "identity_file": True,
             # The optional route families this engine serves; an app hides a
             # feature its engine does not list.
             "features": [
@@ -104,17 +105,22 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "run_artifacts",
                 "permission_request",
                 "library",
+                "memory_changes",
                 "turn_location",
                 "chrome_history",
                 "provider_models",
                 "feed_generate",
+                "schedule_run_now",
                 "needs_you",
+                "live_activity",
             ],
             # The limits the attachments feature enforces, from one place.
             "attachment_limits": attachment_limits().model_dump(),
             "goal_hierarchy": True,
             "reply_to": True,
+            "message_source": True,
             "always_allow_site": True,
+            "schedule_create_id": True,
         }
     finally:
         client.close()
