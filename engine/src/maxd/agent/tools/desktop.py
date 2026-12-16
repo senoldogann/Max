@@ -14,6 +14,7 @@ from maxd.agent.gate.vocabulary import INSTANT_REFUSED_BUNDLE_IDS
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import asks_when_tainted
 from maxd.agent.tools.desktop_approval_pointer import check_with_approval_pointer
+from maxd.agent.tools.desktop_instant import with_front_app
 from maxd.agent.tools.desktop_notes import (
     finish_shielded,
     focus_note,
@@ -169,6 +170,16 @@ class DesktopTools:
             )
 
         return await self._gated_read(run, "desktop_search", request.app, read)
+
+    async def _read_front_window(self, run: RunContext) -> ToolResult:
+        """Read the front app, gated as a look, so an instant chord has this
+        run's own target. The text is dropped here, never returned to the run:
+        an instant run takes no ``desktop_look`` and so no taint (task 691)."""
+
+        async def read(bundle: str) -> str:
+            return await self._desktop.look(bundle, run.run_id, run.activity.redact)
+
+        return await self._gated_read(run, "desktop_look", None, read)
 
     async def _gated_read(
         self,
@@ -390,6 +401,9 @@ class DesktopTools:
                 raise DesktopError(RISKY_BATCH)
             if sum(step.seconds or 0 for step in steps) > 6:
                 raise DesktopError("A desktop batch can wait at most six seconds total.")
+            chord = run.instant and any(step.action == "key_combo" for step in steps)
+            if chord and (unread := await self._read_front_window(run)).is_error:
+                return unread
             targets = await self._targets(run, steps)
             if run.instant:
                 # No instant step in a terminal, script or code editor
@@ -401,6 +415,7 @@ class DesktopTools:
                             "editor or code editor.",
                             hard_denied(target.app),
                         )
+            front_name = (await self._desktop.resolve_open(targets[0].app)).name if chord else None
             approvals = [
                 self._tool_target(target, step) for target, step in zip(targets, steps, strict=True)
             ]
@@ -433,7 +448,8 @@ class DesktopTools:
             # pointer fades at once rather than idling on screen.
             await self._rest_pointer()
             return _failed(error, 0, None)
-        return await self._apply(run, targets, steps, decisions, gate_ms)
+        applied = await self._apply(run, targets, steps, decisions, gate_ms)
+        return applied if front_name is None else with_front_app(applied, front_name)
 
 
 def gate_target(target: Target, step: Step) -> ToolTarget:

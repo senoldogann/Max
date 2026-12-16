@@ -9,10 +9,11 @@ with the provider call id in the MCP ``_meta``. Gate, taint, tool steps
 and refusals are therefore exactly the CLI call's; nothing here calls
 native input directly.
 
-A chord first looks at the live front app in this same run and acts
-only on what that look named: Max itself, a terminal, a script editor
-and a code editor are refused before any act, and the reply names the
-app. A click, fill or scroll (task 697) does the same look, then a
+A chord takes no ``desktop_look`` of its own: the act reads the front
+window internally and refuses Max itself, a terminal, a script editor and
+a code editor, and its result leads with the front application's
+localized name, which the reply uses. A click, fill or scroll (task 697)
+does a look, then a
 ``desktop_search`` over the full window in this run, and acts only on
 the one element ``resolve.match_ax`` names uniquely. A miss there is
 the one fallback: no instant step has run yet, so the message goes to
@@ -35,6 +36,7 @@ from mcp.types import CallToolResult, TextContent
 from maxd.agent.gate.vocabulary import INSTANT_REFUSED_BUNDLE_IDS
 from maxd.agent.instant.grammar import InstantIntent
 from maxd.agent.instant.resolve import Candidate, match_ax, parse_search, query_parts, scroll_area
+from maxd.agent.tools.desktop_instant import front_app_name
 from maxd.agent.tools.mcp_server import PROVIDER_CALL_ID_META
 from maxd.desktop.types import MAX_BUNDLE_IDS
 from maxd.model_choice import ModelChoice
@@ -121,7 +123,7 @@ class InstantProvider:
         to_model = False
         try:
             app = self._intent.text
-            if self._intent.keys is not None or self._intent.kind in _ELEMENT_KINDS:
+            if self._intent.kind in _ELEMENT_KINDS:
                 call_id = f"instant-{uuid4().hex[:12]}-look"
                 yield ToolCall(call_id, "desktop_look", json.dumps({}))
                 pending = call_id
@@ -164,6 +166,13 @@ class InstantProvider:
                 yield ToolResult(call_id, text, bool(result.is_error))
                 if result.is_error:
                     reply = self._reply(_FAILED, reason=text)
+                elif self._intent.keys is not None:
+                    chord_app = front_app_name(text)
+                    reply = (
+                        self._reply(_REPLIES[self._intent.kind], app=chord_app)
+                        if chord_app is not None
+                        else self._reply(_FAILED, reason="the front app is unknown")
+                    )
                 elif candidate is not None:
                     reply = self._reply(_ELEMENT_REPLIES[self._intent.kind],
                                         element=candidate.name, role=candidate.role,
