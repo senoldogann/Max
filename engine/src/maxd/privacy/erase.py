@@ -49,7 +49,8 @@ logger = logging.getLogger(__name__)
 #: INSERT OR IGNORE (1, NULL, NULL) on read/reserve rather than assume the
 #: row the migration seeded survives an erase. A fetched card picture's row
 #: (``media``, task 626) points at nothing and holds the address's hash, so it
-#: goes too.
+#: goes too. The workspace paths a tainted chat wrote (``tainted_files``, task
+#: 322) point at nothing and name the owner's files, so they go too.
 ERASE_TABLES: tuple[str, ...] = (
     "idea_pushes",
     "chrome_history",
@@ -84,6 +85,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "schedules",
     "goals",
     "feed_state",
+    "tainted_files",
 )
 #: Every table the erase keeps, with the reason. A migration that adds a
 #: table fails the classification test until the table is named here or in
@@ -210,8 +212,9 @@ def _delete_rows(connection: sqlite3.Connection) -> int:
     removed = 0
     for table in ERASE_TABLES:
         if table == "goals":
-            # A parent goal is RESTRICTed by its sub-goals, so they go first.
-            removed += connection.execute("DELETE FROM goals WHERE parent_id IS NOT NULL").rowcount
+            # parent_id is ON DELETE RESTRICT at every depth, so the links go
+            # first and the whole tree then leaves in one statement (task 733).
+            _ = connection.execute("UPDATE goals SET parent_id = NULL WHERE parent_id IS NOT NULL")
         removed += connection.execute(f"DELETE FROM {table}").rowcount
     return removed
 

@@ -1,4 +1,4 @@
--- user_version 54
+-- user_version 56
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -224,6 +224,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- index sqlite_autoindex_vault_pending_ops_1 on vault_pending_ops
 -- (implicit);
 
+-- index tainted_files_inode on tainted_files
+CREATE INDEX tainted_files_inode ON tainted_files(inode);
+
 -- index vault_entries_host_kind on vault_entries
 CREATE INDEX vault_entries_host_kind ON vault_entries(host, kind);
 
@@ -275,7 +278,8 @@ CREATE TABLE "attachments" (
     height INTEGER CHECK (height IS NULL OR height > 0),
     page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
     created_at TEXT NOT NULL,
-    run_id TEXT,
+    run_id TEXT, claim_position INTEGER
+    CHECK (claim_position IS NULL OR claim_position >= 0),
     CHECK ((kind = 'image') = (width IS NOT NULL)),
     CHECK ((kind = 'image') = (height IS NOT NULL)),
     CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
@@ -714,6 +718,15 @@ CREATE TABLE skill_revisions (
 
 -- table sqlite_sequence on sqlite_sequence
 CREATE TABLE sqlite_sequence(name,seq);
+
+-- table tainted_files on tainted_files
+CREATE TABLE tainted_files (
+        device INTEGER NOT NULL,
+        inode INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        marked_at TEXT NOT NULL,
+        PRIMARY KEY (device, inode)
+    ) WITHOUT ROWID;
 
 -- table vault_entries on vault_entries
 CREATE TABLE vault_entries (
