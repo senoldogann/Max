@@ -326,3 +326,40 @@ def test_the_script_is_one_expression(script: str) -> None:
     assert script.startswith("((")
     assert script.endswith(")")
     assert _state_of(script)["host"] == HOST
+
+
+def test_forgetting_a_tab_whose_attach_is_under_way_leaves_no_layer() -> None:
+    """dot's audit (task 724, finding 3): the tab closed while its
+    cursor attach was still under way, and the late attach recreated
+    the layer for a tab that no longer exists."""
+
+    class _SlowContext:
+        def __init__(self, cdp: _FakeCDP) -> None:
+            self._cdp = cdp
+            self.entered = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def new_cdp_session(self, page: Page) -> CDPSession:
+            self.entered.set()
+            await self.release.wait()
+            return cast(CDPSession, self._cdp)
+
+    async def run() -> None:
+        cdp = _FakeCDP()
+        page = _page(cdp)
+        context = _SlowContext(cdp)
+        cast(_FakePage, page).context = cast(_FakeContext, context)
+        cursor = PageCursor()
+        cursor.track_later(page)
+        await context.entered.wait()
+        await cursor.forget(page)
+        context.release.set()
+        # Let the cancelled attach settle; it must not insert a layer.
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert cursor._layers == {}  # pyright: ignore[reportPrivateUsage]
+        assert cursor._pending == {}  # pyright: ignore[reportPrivateUsage]
+        await cursor.move(page, 5.0, 5.0, "click")
+        assert cdp.calls == []
+
+    asyncio.run(run())
