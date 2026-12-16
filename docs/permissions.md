@@ -234,11 +234,10 @@ loosening, exactly like loosening a category: it always needs a device proof, th
 signed content binds the exact rule (`pending` to
 `allowed+site_rule:{scheme}://{host}`), a plain-Allow signature never creates one,
 and a keyless device cannot create one at all — there is no bearer path, the local
-device included. Until the apps ship the card option together with the Permissions
-list/remove surface, creation is feature-gated off in the engine
+device included. The card option ships together with the Permissions list/remove
+surface, so no rule the owner cannot see or remove can be created
 (`always_allow_site` on `GET /v1/version` names the offer; the card's optional
-`always_allow_site` field carries the exact `scheme://host`), so no rule the owner
-cannot see or remove can be created. Stored rules ride `GET /v1/policy` as the
+`always_allow_site` field carries the exact `scheme://host`). Stored rules ride `GET /v1/policy` as the
 additive optional `site_rules` list (`{scheme, host}`, API stays 3, empty when
 absent), removed by `DELETE /v1/policy/site-rules/{scheme}/{host}` under the
 category PATCH `If-Match` rule, answering the whole policy; unknown is 404

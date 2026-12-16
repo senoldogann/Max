@@ -19,12 +19,11 @@ import idna
 from maxd.local_network import is_local_url
 
 SITE_RULE_CATEGORY = "web_browsing"
-#: The ``GET /v1/version`` feature naming this offer (task 246). The
-#: engine lists it and sends the optional offer field, but creation
-#: stays gated off until the apps ship the card option together with
-#: the Permissions list/remove surface: no unseen rule can be created
-#: before the owner can see and remove it. Flip with that UI slice.
-ALWAYS_ALLOW_SITE_ENABLED = False
+#: The ``GET /v1/version`` feature naming this offer (task 246).
+#: Creation is live: the card option ships together with the
+#: Permissions list/remove surface, so no rule the owner cannot see
+#: or remove can be created.
+ALWAYS_ALLOW_SITE_ENABLED = True
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 #: Allowlist, never a denylist: a new tool is not offered a rule until

@@ -66,8 +66,13 @@ struct ApprovalsInspector: View {
                         isDeciding: session.decidingIDs.contains(approval.id),
                         density: .mac,
                         isHighlighted: approval.id == highlightedApprovalID
-                    ) { allow, scope in
-                        Task { await session.decide(id: approval.id, allow: allow, scope: scope) }
+                    ) { decision in
+                        Task {
+                            await session.decide(
+                                id: approval.id, allow: decision.allow, scope: decision.scope,
+                                alwaysAllowSite: decision.alwaysAllowSite
+                            )
+                        }
                     }
                     .id(approval.id)
                 }

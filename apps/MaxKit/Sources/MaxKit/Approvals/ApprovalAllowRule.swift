@@ -1,5 +1,24 @@
 import Foundation
 
+/// The owner's answer on an approval card. `alwaysAllowSite` allows
+/// this once and stores the per-site Web rule the card offered (task
+/// 246); it is only offered when the card carries the exact
+/// `scheme://host`, and the engine revalidates that offer at decide
+/// time, so choosing it on a card without one stores nothing.
+/// `allowForRun` is the run grant (task 392): it sends the `run` scope,
+/// and every other answer leaves the scope to `approvalDecisionScope`
+/// (this step only where the card offered one, nothing otherwise).
+public enum ApprovalCardDecision: Equatable, Sendable {
+    case allow
+    case allowForRun
+    case alwaysAllowSite
+    case deny
+
+    public var allow: Bool { self != .deny }
+    public var alwaysAllowSite: Bool { self == .alwaysAllowSite }
+    public var scope: ApprovalScope? { self == .allowForRun ? .run : nil }
+}
+
 /// Whether an approval covering these categories may be allowed from this
 /// build: false when the primary category or any covered category is one
 /// this build does not know. Such an approval offers Deny only, on every

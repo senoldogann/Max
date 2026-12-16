@@ -26,17 +26,21 @@ struct SoulAndMemorySegment: View {
     /// A tapped soul_changed push asked for SOUL.md itself, so the shared
     /// viewer opens once the reload lands (task 276).
     private let opensSOULFile: Bool
+    /// The connected client, nil while offline: the recent changes list is
+    /// read-only and server-backed, so it shows only with a connection.
+    private let client: MaxClient?
     /// One tap opens one viewer: a reload later, or a scene change, does not
     /// open it again over what the owner is reading.
     @State private var openedAnnouncedSOUL = false
 
     init(
         documents: MemoryDocumentsSession, identity: MemoryDocumentSession,
-        opensSOULFile: Bool = false
+        opensSOULFile: Bool = false, client: MaxClient?
     ) {
         self.documents = documents
         self.identity = identity
         self.opensSOULFile = opensSOULFile
+        self.client = client
     }
 
     /// The name IDENTITY.md carries, or the seeded name while it loads
@@ -67,6 +71,11 @@ struct SoulAndMemorySegment: View {
                         icon: .alert, title: localized("Couldn’t load Soul and Memory", table: "Shared"),
                         failure: failureText, action: retry
                     )
+                }
+                if let client {
+                    // Keyed by the client so a reconnect loads on the new one.
+                    RecentMemoryChangesView(client: client)
+                        .id(ObjectIdentifier(client))
                 }
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)

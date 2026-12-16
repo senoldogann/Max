@@ -18,11 +18,13 @@ struct MemoryInspector: View {
     private var memory: MemoryDocumentSession { documents.memory }
     @State private var identity: MemoryDocumentSession
     @State private var viewing: MemoryDocumentSession?
+    private let client: MaxClient
     @State private var renaming = false
     @State private var renameDraft = ""
 
     init(documents: MemoryDocumentsSession, client: MaxClient) {
         self.documents = documents
+        self.client = client
         _identity = State(initialValue: MemoryDocumentSession(file: .identity, client: client))
     }
 
@@ -42,6 +44,7 @@ struct MemoryInspector: View {
                         failure: failureText, action: retry
                     )
                 }
+                RecentMemoryChangesView(client: client)
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
