@@ -202,6 +202,20 @@ final class DecodeFixturesTests: XCTestCase {
         let enabled: Bool
     }
 
+    /// Mirrored because this file also compiles against older apps with no
+    /// provider model list (task 629).
+    private struct ProviderModelMirror: Decodable {
+        let id: String
+        let displayName: String
+        let efforts: [String]
+        let hint: String
+
+        enum CodingKeys: String, CodingKey {
+            case id, efforts, hint
+            case displayName = "display_name"
+        }
+    }
+
     private struct SchedulerHoldMirror: Decodable {
         let paused: Bool
         let updatedAt: String?
@@ -544,6 +558,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "InstantCommands": _ = try decoder.decode(InstantCommands.self, from: data)
         case "ScheduleRunStart": _ = try decoder.decode(ScheduleRunStart.self, from: data)
         case "[ScheduleRun]": _ = try decoder.decode([ScheduleRun].self, from: data)
+        case "[ProviderModel]": _ = try decoder.decode([ProviderModelMirror].self, from: data)
         case "TurnLocationSetting":
             _ = try decoder.decode(TurnLocationSettingMirror.self, from: data)
         case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)

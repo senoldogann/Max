@@ -562,6 +562,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case scheduleHomeChat = "schedule_home_chat"
     /// Optional Claude model and effort writes on the local Mac.
     case claudeModelChoice = "claude_model_choice"
+    /// Provider model lists: `GET /v1/providers/{id}/models`, behind the
+    /// Claude model picker (task 629). An engine before it lists no
+    /// `provider_models`, so the pane keeps its text field.
+    case providerModels = "provider_models"
     /// Importing the owner's Chrome sign-ins and opening an ordinary
     /// sign-in window: the `v1/browser/import-chrome` and
     /// `v1/browser/sign-in-window` routes.
