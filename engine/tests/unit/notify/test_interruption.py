@@ -38,6 +38,6 @@ def test_an_unknown_chat_does_not_fall_back_to_the_run_or_preview() -> None:
     for payload in (
         payloads.approval_payload("a", "Approval", "browser_submit_form", "run", None, ("send",)),
         payloads.secret_payload("request", "example.invalid"),
-        payloads.soul_changed_payload("run"),
+        payloads.standing_changed_payload("soul", "run"),
     ):
         assert "thread-id" not in cast(JsonObject, payload["aps"])

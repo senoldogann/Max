@@ -1,17 +1,24 @@
 import MaxKit
 import SwiftUI
 
-/// The inspector's Soul and Memory panel: the iPhone's two compact cards, the shared MaxKit
-/// `MemoryCardView`, stacked in the narrow column. A card opens the shared editor in a sheet on the
-/// same session, so a save updates the card behind it. A load that fails dims the cards and offers
-/// a retry under them, as the iPhone profile does.
+/// The inspector's Identity, Soul and Memory panel: the three compact cards, the shared MaxKit
+/// `MemoryCardView` the iPhone profile shows for Soul and Memory, stacked in the narrow column.
+/// A card opens the shared editor in a sheet on the same session, so a save updates the card
+/// behind it. A load that fails dims the cards and offers a retry under them, as the iPhone
+/// profile does; an engine without IDENTITY.md yet does not count as a failure.
+/// Above the cards, the assistant's name from IDENTITY.md with the same rename
+/// pencil as the iPhone profile, on the same MaxKit rename (review-423).
 struct MemoryInspector: View {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var identity: MemoryDocumentSession
     @State private var soul: MemoryDocumentSession
     @State private var memory: MemoryDocumentSession
     @State private var viewing: MemoryDocumentSession?
+    @State private var renaming = false
+    @State private var renameDraft = ""
 
     init(client: MaxClient) {
+        _identity = State(initialValue: MemoryDocumentSession(file: .identity, client: client))
         _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
         _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
     }
@@ -19,7 +26,9 @@ struct MemoryInspector: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                nameRow
                 VStack(spacing: 12) {
+                    card(session: identity)
                     card(session: soul)
                     card(session: memory)
                 }
@@ -34,16 +43,23 @@ struct MemoryInspector: View {
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
         }
-        .task { await loadBoth() }
+        .task { await loadAll() }
         .onChange(of: scenePhase) { _, phase in
             // A run may have changed SOUL.md while Max was not the
             // active app, the change the phone's soul_changed push
-            // announced: reload it when the app becomes active, unless
-            // a draft is being edited, whose text a load would replace.
-            // The iPhone segment reloads the same way.
-            if phase == .active, !soul.editing {
-                Task { await soul.load() }
+            // announced, or IDENTITY.md through an approved change: reload
+            // each when the app becomes active, unless a draft is being
+            // edited, whose text a load would replace. The iPhone segment
+            // reloads the same way (review-423).
+            guard phase == .active else { return }
+            for session in [identity, soul] where !session.editing {
+                Task { await session.load() }
             }
+        }
+        .alert(String(localized: "Rename"), isPresented: $renaming) {
+            TextField(String(localized: "Name"), text: $renameDraft)
+            Button(String(localized: "Cancel"), role: .cancel) {}
+            Button(String(localized: "Save")) { saveRename() }
         }
         .sheet(item: $viewing) { session in
             MemoryDocumentSheet(session: session)
@@ -51,25 +67,75 @@ struct MemoryInspector: View {
         }
     }
 
-    private func loadBoth() async {
+    /// The name IDENTITY.md carries, or the seeded name while it loads or
+    /// when its Name line is blank, as the iPhone profile shows it.
+    private var assistantName: String {
+        identity.document.flatMap { identityName(content: $0.content) } ?? "Max"
+    }
+
+    /// The name, its rename pencil and, under them, why a rename did not land.
+    private var nameRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                MaxTheme.verbatim(assistantName, style: .rowTitle)
+                    .lineLimit(1)
+                Button {
+                    renameDraft = assistantName
+                    renaming = true
+                } label: {
+                    MaxIcon.pencil.image
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 14, height: 14)
+                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // Off while a conflict is unresolved, as on the iPhone.
+                .disabled(!identity.renameEnabled)
+                .help(String(localized: "Rename"))
+                .accessibilityLabel(String(localized: "Rename"))
+                .accessibilityIdentifier("inspector-identity-rename")
+                Spacer(minLength: 0)
+            }
+            IdentityNameNotice(session: identity)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A rename that does not land says why under the name; a conflict is
+    /// retried once on the reloaded file (`MemoryDocumentSession.rename`).
+    private func saveRename() {
+        let name = renameDraft
+        Task { await identity.rename(to: name) }
+    }
+
+    private func loadAll() async {
+        async let identityLoad: Void = identity.load()
         async let soulLoad: Void = soul.load()
         async let memoryLoad: Void = memory.load()
-        _ = await (soulLoad, memoryLoad)
+        _ = await (identityLoad, soulLoad, memoryLoad)
+    }
+
+    /// The first real load failure's reason, in the owner's words; an engine too old to serve
+    /// IDENTITY.md is not one, so its notice never hides another file's error (review-423).
+    private var failure: String? {
+        memoryLoadFailure([identity, soul, memory].map { $0.loadState })
     }
 
     /// True when a file has nothing to show and its last load failed.
-    private var loadFailed: Bool {
-        [soul, memory].contains { $0.document == nil && $0.issue != nil && !$0.working }
-    }
+    private var loadFailed: Bool { failure != nil }
 
-    /// The first failed file's reason, in the owner's words.
-    private var failureText: String {
-        [soul, memory].compactMap { $0.document == nil ? $0.issue : nil }.first ?? ""
-    }
+    private var failureText: String { failure ?? "" }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: soul.working || memory.working) {
-            Task { await loadBoth() }
+        MaxStateAction(
+            title: localized("Try again", table: "Shared"),
+            isRunning: identity.working || soul.working || memory.working
+        ) {
+            Task { await loadAll() }
         }
     }
 

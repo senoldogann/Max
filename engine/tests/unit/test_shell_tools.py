@@ -8,6 +8,7 @@ integration tests the lead runs.
 """
 
 import asyncio
+import os
 import sqlite3
 import stat
 from pathlib import Path
@@ -30,6 +31,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
+from support.waits import HANG_GUARD_SECONDS
 
 _RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
@@ -157,16 +159,31 @@ def test_a_synchronous_run_times_out_and_is_killed(tmp_path: Path) -> None:
 
 def test_background_job_polls_and_kills(tmp_path: Path) -> None:
     tools = _tools(tmp_path, FullAutoGate(), None, tainted=False)
+    os.mkfifo(tmp_path / "hold-job", 0o600)
 
     async def scenario() -> tuple[str, str, str]:
         registry = tools.registry()
         started = await registry.call(
-            _RUN, "shell_run", {"command": "echo started; sleep 5", "background": True}
+            _RUN,
+            "shell_run",
+            {
+                "command": "echo started; cat hold-job",
+                "cwd": str(tmp_path),
+                "background": True,
+            },
         )
+        assert started.pending or "[running as job" in started.text
         job_id = started.text.split("job ")[1].split(";")[0]
-        await asyncio.sleep(0.3)
-        polled = await registry.call(_RUN, "shell_poll", {"job_id": job_id})
-        killed = await registry.call(_RUN, "shell_kill", {"job_id": job_id})
+        try:
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                while True:
+                    polled = await registry.call(_RUN, "shell_poll", {"job_id": job_id})
+                    assert polled.pending, polled.text
+                    if "\nstarted\n" in polled.text:
+                        break
+                    await asyncio.sleep(0.01)
+        finally:
+            killed = await registry.call(_RUN, "shell_kill", {"job_id": job_id})
         return started.text, polled.text, killed.text
 
     started, polled, killed = asyncio.run(scenario())

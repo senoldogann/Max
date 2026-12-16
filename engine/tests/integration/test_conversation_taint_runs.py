@@ -9,7 +9,6 @@ run start still feeds a scheduled run's failure streak and push.
 import asyncio
 import sqlite3
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -37,7 +36,6 @@ from maxd.providers.base import (
 )
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
-from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, Run, RunStore
 from maxd.store.approvals import ApprovalStore
@@ -45,10 +43,10 @@ from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.run_lifecycle import DUE as _DUE
+from support.run_lifecycle import NOW as _NOW
+from support.run_lifecycle import due_clock
 from support.waits import HANG_GUARD_SECONDS
-
-_NOW = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
-_DUE = datetime(2026, 12, 12, 9, 5, tzinfo=UTC)
 
 
 def _limits() -> RunLimits:
@@ -116,7 +114,7 @@ def test_a_tainted_conversation_asks_in_a_real_second_run(tmp_path: Path) -> Non
             RunToolAccess("http://127.0.0.1:1/mcp", tokens),
             broker,
             _limits(),
-            SystemClock().now,
+            due_clock(),
             None,
             disabled_keep_awake(),
         )
@@ -185,7 +183,7 @@ def test_a_store_failure_on_the_stream_mark_fails_the_run_closed(
             None,
             broker,
             _limits(),
-            SystemClock().now,
+            due_clock(),
             None,
             disabled_keep_awake(),
         )
@@ -245,7 +243,7 @@ def test_an_unreadable_taint_flag_counts_and_pushes_for_a_schedule(
             None,
             broker,
             _limits(),
-            SystemClock().now,
+            due_clock(),
             None,
             disabled_keep_awake(),
         )
@@ -266,6 +264,7 @@ def test_an_unreadable_taint_flag_counts_and_pushes_for_a_schedule(
         # The same path as every other failed scheduled run: the streak
         # moved and the push went out with it.
         [code, streak] = notifier.ended[0]
+        assert len(notifier.ended) == 1
         assert code == "unavailable"
         assert streak == 1
         stored = schedules.get(schedule.id)
