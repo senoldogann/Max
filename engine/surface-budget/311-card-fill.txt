@@ -1,0 +1,1 @@
++51 task 311: fill_secret and vault_list descriptions tell the model that a card fill asks as a payment and that vault_list shows cards with brand and last four digits.
