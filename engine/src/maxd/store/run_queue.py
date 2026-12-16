@@ -16,6 +16,7 @@ from maxd.store.db import connect
 from maxd.store.runs import Run, RunKind
 from maxd.store.schedule_home import resolve_home
 from maxd.store.schedule_insert import schedule_from_row
+from maxd.store.start_policy import bind_start_policy
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +81,7 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
         if conversation_id is None or mode is None:
             return None
         run = _insert_message_and_run(db, message, conversation_id, mode, schedule_id, stamp)
-    return run
+        return bind_start_policy(db, run)
 
 
 def _claim_schedule(db: sqlite3.Connection, due: DueSlot, stamp: str) -> str | None:

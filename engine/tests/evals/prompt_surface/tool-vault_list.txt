@@ -1,6 +1,6 @@
 {
   "name": "vault_list",
-  "description": "List the saved entries for the site in the run's tab (logins, address, personal info): ref, kind, label, host, username hint only, never a value. Use the ref with fill_secret.",
+  "description": "List the saved entries for the site in the run's tab (logins, cards, address, personal info): ref, kind, label, host, username hint, card brand/last4, never a value. Use the ref with fill_secret.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {},
