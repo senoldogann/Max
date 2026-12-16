@@ -63,7 +63,12 @@ Part of [Max design language](../design.md).
   phone and a right click on the Mac open the message menu: "Reply" first, then "Edit" and "Ask again"
   on the owner's message, "Ask again" on a reply; on the Mac ⌘R replies to the most recent message,
   as in Mail, and the menu shows the shortcut. VoiceOver has "Reply" and "Go to original" as custom
-  actions, so the swipe is never the only way in.
+  actions, so the swipe is never the only way in. The same actions also sit as plain icons
+  with no background in a row under the message, left-aligned with a reply's text (under the
+  owner bubble's trailing edge): reply, copy, and `…` for the rest (task 796). The row is
+  always in the layout, only faded, so revealing it never shifts the text; on the Mac hover
+  or keyboard focus reveals it, on the phone a tap on the message does, and VoiceOver
+  reaches the buttons either way.
   Edit moves the message's text into the composer, which says "Editing your message" in a `surfaceMuted` row
   above it, with a "Cancel" capsule that gives the composer back; sending replaces the message and Max answers
   it again.

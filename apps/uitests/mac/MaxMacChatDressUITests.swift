@@ -24,11 +24,12 @@ final class MaxMacChatDressUITests: XCTestCase {
         XCTAssertTrue(parts.firstMatch.waitForExistence(timeout: 10), "reply bubble did not appear")
         let reply = parts.element(boundBy: parts.count - 1)
 
-        // Hovering the bubble shows its actions beside it.
+        // Hovering the bubble shows its actions under it (task 796).
         reply.hover()
-        // Every message carries its own copy button (in an overlay beside
-        // the bubble, not inside the part, so it cannot be scoped to it);
-        // the hovered reply is the newest message, so its copy is the last.
+        // Every message carries its own copy button (in the row under
+        // the bubble, not inside the part, so it cannot be scoped to
+        // it); the hovered reply is the newest message, so its copy
+        // is the last.
         let copies = app.buttons.matching(identifier: "chat-message-hover-copy")
         XCTAssertTrue(copies.firstMatch.waitForExistence(timeout: 5), "hover copy did not appear")
         let copy = copies.element(boundBy: copies.count - 1)
@@ -38,15 +39,28 @@ final class MaxMacChatDressUITests: XCTestCase {
             XCTWaiter.wait(for: [hittable], timeout: 5), .completed,
             "hover copy never became hittable after hovering the reply")
 
-        // The ellipsis menu stands beside copy, holding the rest. A SwiftUI
-        // borderless-button Menu is a menu button on macOS, not a button.
+        // The row sits under the reply's text, left-aligned with it,
+        // and revealing it shifted nothing: the reply kept its place.
+        XCTAssertGreaterThanOrEqual(
+            copy.frame.minY, reply.frame.maxY - 1,
+            "hover copy is not under the reply text")
+        XCTAssertEqual(
+            copy.frame.minX, reply.frame.minX, accuracy: 2,
+            "hover copy is not left-aligned with the reply text")
+
+        // The ellipsis menu stands beside copy in the same row, holding
+        // the rest. A SwiftUI borderless-button Menu is a menu button
+        // on macOS, not a button.
         let menus = app.menuButtons.matching(identifier: "chat-message-hover-menu")
         XCTAssertTrue(
             menus.firstMatch.waitForExistence(timeout: 5),
-            "hover ellipsis menu missing beside copy")
+            "hover ellipsis menu missing beside copy in the row")
         XCTAssertTrue(
             menus.element(boundBy: menus.count - 1).isHittable,
             "the hovered reply's ellipsis menu is not shown")
+        XCTAssertEqual(
+            menus.element(boundBy: menus.count - 1).frame.minY, copy.frame.minY,
+            accuracy: 2, "hover ellipsis menu is not in the row under the reply")
 
         NSPasteboard.general.clearContents()
         copy.click()
