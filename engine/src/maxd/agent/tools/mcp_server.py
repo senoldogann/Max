@@ -33,7 +33,6 @@ from maxd.store.reply_quotes import steered_prompt_texts
 logger = logging.getLogger(__name__)
 
 MCP_PATH = "/mcp"
-MEMORY_MCP_PATH = "/mcp/memory-tidy"
 _RUN_STATE = "max_run_context"
 #: The ``_meta`` key Claude Code puts the call's ``tool_use`` id under.
 PROVIDER_CALL_ID_META = "claudecode/toolUseId"
@@ -203,8 +202,8 @@ class LocalMcp:
     ) -> None:
         """``steering_database`` is the store owner steering claims from
         (task 340): the chat endpoint passes it, so a queued owner message
-        joins the running run at its next tool boundary. The memory-tidy
-        endpoint passes nothing and can never steer."""
+        joins the running run at its next tool boundary; without it a
+        run can never steer."""
         self.scheduled_actions = scheduled_actions
         self.browser = browser
         self.tokens = tokens
