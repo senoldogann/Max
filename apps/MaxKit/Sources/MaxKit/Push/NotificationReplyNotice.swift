@@ -59,7 +59,7 @@ public struct NotificationReplyNotice: Equatable, Sendable {
                 )
             )
         case .notSent:
-            let excerpt = Self.excerpt(of: reply.text)
+            let excerpt = markdownPreview(Self.excerpt(of: reply.text))
             return String(
                 localized: LocalizedStringResource(
                     "Max couldn’t send “\(excerpt)”. Open the chat to write it again.", table: "Push",
