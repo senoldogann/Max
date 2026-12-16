@@ -32,16 +32,26 @@ struct PendingChatSend: Codable, Equatable, Sendable {
 
     var slash: PendingSlashSend?
     var skillIssue: SkillDraftIssue?
+    /// The uploaded attachments this send claims, in chip order;
+    /// nil for a plain text send and in a journal written before
+    /// attachments. The bytes are already on maxd under these ids;
+    /// the journal keeps only what the post and the bubble need.
+    var attachments: [PendingChatAttachment]?
     /// The card this message replies to, sent as `reply_to`; a journal
     /// written before replies decodes as nil.
     var replyTarget: ChatReplyTarget? = nil
+    /// The approximate location captured when the owner sent this
+    /// (task 460), so a queued send attaches where it was written, not
+    /// where the queue drains. A journal written before it decodes nil.
+    var location: TurnLocation? = nil
 
     func repeats(
-        conversationID: String, text: String, slash: PendingSlashSend?, replyTo: ReplyToIn? = nil
+        conversationID: String, text: String, slash: PendingSlashSend?, replyTo: ReplyToIn? = nil,
+        attachments: [PendingChatAttachment]? = nil
     ) -> Bool {
         // The engine answers 409 for the same message id with another target.
         guard self.conversationID == conversationID, self.slash == slash,
-              replyTarget?.reply == replyTo else { return false }
+              replyTarget?.reply == replyTo, self.attachments == attachments else { return false }
         // The engine compares the pinned ID, revision and transmitted words;
         // editor whitespace around those words is not part of the request.
         if case .skill? = slash { return true }
@@ -52,6 +62,24 @@ struct PendingChatSend: Codable, Equatable, Sendable {
     var isRecovered: Bool {
         phase == .review && recoveredFromDeletedChat == true
     }
+
+    /// Whether the entry claims uploaded attachments: it posts
+    /// through the attachment route, never the queued or legacy one.
+    var hasAttachments: Bool {
+        attachments?.isEmpty == false
+    }
+}
+
+/// One uploaded attachment a journal entry claims. The kind is the
+/// engine's raw word, so a kind this build does not know round-trips
+/// unchanged; the id is the lowercase uuid maxd stored it under.
+struct PendingChatAttachment: Codable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let kind: String
+    let byteSize: Int
+    let width: Int?
+    let height: Int?
 }
 
 /// Moves the messages waiting under this endpoint's legacy journal scope
@@ -98,7 +126,7 @@ struct PendingChatStore: Sendable {
             let idText = typed ? String(name.dropFirst("slash-".count)) : name
             guard let id = UUID(uuidString: idText) else { return nil }
             let post = try decoder.decode(PendingChatSend.self, from: Data(contentsOf: file))
-            guard post.id == id, (post.slash != nil) == typed else {
+            guard post.id == id, (post.slash != nil || post.hasAttachments) == typed else {
                 throw CocoaError(.fileReadCorruptFile)
             }
             return post
@@ -112,7 +140,7 @@ struct PendingChatStore: Sendable {
             attributes: [.posixPermissions: 0o700]
         )
         let data = try JSONEncoder().encode(post)
-        var file = url(for: post.id, typed: post.slash != nil)
+        var file = url(for: post.id, typed: post.slash != nil || post.hasAttachments)
         #if os(iOS)
             try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
@@ -136,7 +164,8 @@ struct PendingChatStore: Sendable {
 
     private func url(for id: UUID, typed: Bool) -> URL {
         // Old apps only read bare UUID names. They must never decode a typed
-        // request as legacy text even if they ignore its new JSON keys.
+        // request, or a send claiming attachments, as legacy text even if
+        // they ignore its new JSON keys: the file would go without its files.
         let name = (typed ? "slash-" : "") + id.uuidString
         return directory.appendingPathComponent(name).appendingPathExtension("json")
     }

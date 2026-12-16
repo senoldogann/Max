@@ -30,14 +30,13 @@ func addingRefusedStep(
     return steps + [step]
 }
 
-/// The transcript after a step was refused before any card: the reply
-/// segment before it completes, and the row lands under the last
-/// message, where the step was refused.
+/// The transcript after a step was refused: the row appears immediately
+/// under the last visible message, not under provisional reply text.
 func refusingStep(
     _ event: StepRefusedEvent, in transcript: ChatTranscript
 ) -> ChatTranscript {
-    var next = completingReplySegment(in: transcript)
-    let anchor = next.messages.prefix(replyInsertionIndex(next)).last?.id
+    var next = transcript
+    let anchor = lastVisibleMessageBeforeReply(in: next)
     next.refusedSteps = addingRefusedStep(
         ChatRefusedStep(id: UUID(), refusal: event.refusal, afterMessageID: anchor),
         to: next.refusedSteps
@@ -46,7 +45,7 @@ func refusingStep(
 }
 
 /// One refused step in the chat, drawn like a resolved approval card:
-/// the surface card, the category's icon tile (the shield when the
+/// the surface card, the category's bare icon (the shield when the
 /// refusal carries no category), the step named as its card would
 /// have named it, and the reason in a quiet caption under it, where
 /// a resolved card says "Denied". No buttons: there is nothing to

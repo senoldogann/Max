@@ -201,6 +201,22 @@
         }
       }
     },
+    "Approximate location" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approximate location"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yaklaşık konum"
+          }
+        }
+      }
+    },
     "Can’t reach Max on your Mac. Showing the chat saved %@." : {
       "localizations" : {
         "en" : {
@@ -573,6 +589,16 @@
         }
       }
     },
+    "Starting" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlıyor"
+          }
+        }
+      }
+    },
     "The conversation has an unknown title kind: %@." : {
       "localizations" : {
         "en" : {
@@ -685,6 +711,16 @@
         }
       }
     },
+    "Waiting for you" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seni bekliyor"
+          }
+        }
+      }
+    },
     "Wallet" : {
       "localizations" : {
         "en" : {
@@ -723,6 +759,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max bununla ne yapsın?"
+          }
+        }
+      }
+    },
+    "Working" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışıyor"
           }
         }
       }

@@ -111,6 +111,7 @@ _GATED_REQUEST_FIELDS: dict[str, str] = {
     "PUT /v1/conversations/{conversation_id}/messages/{message_id} request.source": (
         "message_source"
     ),
+    "POST /v1/approvals/{approval_id}/decision request.always_allow_site": "always_allow_site",
 }
 
 

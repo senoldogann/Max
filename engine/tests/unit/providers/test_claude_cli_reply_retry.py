@@ -120,6 +120,61 @@ def test_a_retry_shorter_than_what_went_out_adds_nothing() -> None:
     assert stream.parse(_delta(" ready.")) == []
 
 
+def test_a_final_answer_shorter_than_the_retried_partial_starts_a_new_turn() -> None:
+    """Found by dot's audit of main d7a237a5 (task 783): a retried partial "Count: 120"
+    then a completed "Count: 12" left 120 as the answer."""
+    stream = ReplyStream()
+    events: list[ProviderEvent] = stream.parse(_message_start("retry-1"))
+    events += stream.parse(_delta("Count: 120"))
+    events += stream.parse(_message_start("retry-2"))
+    events += stream.parse(_delta("Count: 12"))
+    events += stream.parse(_assistant_text("Count: 12"))
+    assert events == [TextDelta("Count: 120")]
+    assert stream.parse(_result("Count: 12")) == [
+        TextDelta("\n\nCount: 12", starts_turn=True),
+        Usage(input_tokens=2, output_tokens=3),
+        Done(),
+    ]
+
+
+def test_a_final_answer_trimming_only_trailing_whitespace_adds_nothing() -> None:
+    stream = ReplyStream()
+    assert stream.parse(_message_start("m1")) == []
+    assert stream.parse(_delta("Count: 12\n\n")) == [TextDelta("Count: 12\n\n")]
+    assert stream.parse(_result("Count: 12")) == [Usage(input_tokens=2, output_tokens=3), Done()]
+
+
+def test_a_shorter_final_answer_never_takes_the_partials_leading_whitespace() -> None:
+    """Found by the independent review of #864 (task 783): a partial streamed after a
+    turn break kept its leading blank line, and the final answer inherited it."""
+    stream = ReplyStream()
+    stream.parse(_message_start("retry-1"))
+    stream.parse(_delta("\n\nCount: 120"))
+    assert stream.parse(_result("Count: 12")) == [
+        TextDelta("\n\nCount: 12", starts_turn=True),
+        Usage(input_tokens=2, output_tokens=3),
+        Done(),
+    ]
+
+
+def test_a_blank_final_answer_adds_nothing() -> None:
+    """Found by the independent review of #864 (task 783): a blank result matched every
+    partial as its prefix and started an empty turn."""
+    stream = ReplyStream()
+    stream.parse(_message_start("m1"))
+    stream.parse(_delta("  Count: 120"))
+    assert stream.parse(_result("   ")) == [Usage(input_tokens=2, output_tokens=3), Done()]
+
+
+def test_a_final_answer_differing_only_in_trailing_whitespace_adds_nothing() -> None:
+    """Found by the independent review of #864 (task 783): an equal body with other
+    trailing whitespace was planned as a departure and repeated the answer."""
+    stream = ReplyStream()
+    stream.parse(_message_start("m1"))
+    stream.parse(_delta("Count: 12\n"))
+    assert stream.parse(_result("Count: 12 ")) == [Usage(input_tokens=2, output_tokens=3), Done()]
+
+
 def test_a_diverging_assistant_line_starts_a_new_turn_with_its_whole_text() -> None:
     stream = ReplyStream()
     assert stream.parse(_message_start("message-1")) == []

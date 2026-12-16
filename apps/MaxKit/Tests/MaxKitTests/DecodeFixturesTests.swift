@@ -50,11 +50,11 @@ final class DecodeFixturesTests: XCTestCase {
         let stopped: [String]
     }
 
-    // The secret-card, settings and conversation-change types
-    // arrived after the baseline tag, and this file is copied into
-    // the baseline worktree, so it decodes their fixtures as mirrors
-    // of the wire shape instead of the MaxKit types. MaxKit's own
-    // tests pin the real decoders.
+    // The secret-card, settings, conversation-change and browser
+    // profile types arrived after the baseline tag, and this file is
+    // copied into the baseline worktree, so it decodes their
+    // fixtures as mirrors of the wire shape instead of the MaxKit
+    // types. MaxKit's own tests pin the real decoders.
     private struct SecretRequestMirror: Decodable {
         let id: String
         let runID: String
@@ -144,6 +144,34 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    private struct ChromeImportMirror: Decodable {
+        struct Copied: Decodable {
+            let name: String
+            let byteSize: Int
+
+            enum CodingKeys: String, CodingKey {
+                case name
+                case byteSize = "byte_size"
+            }
+        }
+
+        let sourceProfile: String
+        let readableCookies: Int
+        let copied: [Copied]
+        let stagingLeft: String?
+
+        enum CodingKeys: String, CodingKey {
+            case copied
+            case sourceProfile = "source_profile"
+            case readableCookies = "readable_cookies"
+            case stagingLeft = "staging_left"
+        }
+    }
+
+    private struct SignInWindowMirror: Decodable {
+        let opened: Bool
+    }
+
     // The baseline MaxKit predates Teach. Its phase is closed in the current client.
     private struct BrowserTeachStateMirror: Decodable {
         enum Phase: String, Decodable {
@@ -160,6 +188,12 @@ final class DecodeFixturesTests: XCTestCase {
             case phase, steps, issue, review
             case lessonID = "lesson_id"
         }
+    }
+
+    /// The location opt-in, mirrored here because this file also
+    /// compiles against older apps that have no such model (task 460).
+    private struct TurnLocationSettingMirror: Decodable {
+        let enabled: Bool
     }
 
     private struct SchedulerHoldMirror: Decodable {
@@ -205,8 +239,63 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    private struct ChromeHistoryStatusMirror: Decodable {
+        let consent: Bool
+        let importedCount: Int
+        let importedAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case consent
+            case importedCount = "imported_count"
+            case importedAt = "imported_at"
+        }
+    }
+
+    private struct ChromeHistoryImportMirror: Decodable {
+        let imported: Int
+        let skippedNonWeb: Int
+        let skippedTooOld: Int
+        let skippedOverCap: Int
+        let earliestVisitedAt: String?
+        let latestVisitedAt: String?
+        let importedAt: String
+
+        enum CodingKeys: String, CodingKey {
+            case imported
+            case skippedNonWeb = "skipped_non_web"
+            case skippedTooOld = "skipped_too_old"
+            case skippedOverCap = "skipped_over_cap"
+            case earliestVisitedAt = "earliest_visited_at"
+            case latestVisitedAt = "latest_visited_at"
+            case importedAt = "imported_at"
+        }
+    }
+
     // The run-steps route (task 539) arrived after the baseline tag;
     // its steps decode as MaxKit's own ToolStep, which the tag has.
+    /// The Needs you list (task 334) postdates the baseline tag this
+    /// file is copied into, so it decodes through a mirror of the wire
+    /// shape: count, and one row per waiting item with its snake_case ids.
+    private struct NeedsYouMirror: Decodable {
+        struct Item: Decodable {
+            let id: String
+            let kind: String
+            let runID: String
+            let conversationID: String
+            let title: String
+            let since: String
+
+            enum CodingKeys: String, CodingKey {
+                case id, kind, title, since
+                case runID = "run_id"
+                case conversationID = "conversation_id"
+            }
+        }
+
+        let count: Int
+        let items: [Item]
+    }
+
     private struct RunStepsMirror: Decodable {
         struct Group: Decodable {
             let agent: Int
@@ -409,11 +498,20 @@ final class DecodeFixturesTests: XCTestCase {
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "TurnLocationSetting":
+            _ = try decoder.decode(TurnLocationSettingMirror.self, from: data)
         case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
         case "EraseReport": _ = try decoder.decode(EraseReportMirror.self, from: data)
+        case "ChromeHistoryStatus":
+            _ = try decoder.decode(ChromeHistoryStatusMirror.self, from: data)
+        case "ChromeHistoryImport":
+            _ = try decoder.decode(ChromeHistoryImportMirror.self, from: data)
         case "RunSteps": _ = try decoder.decode(RunStepsMirror.self, from: data)
+        case "ChromeImportResult": _ = try decoder.decode(ChromeImportMirror.self, from: data)
+        case "SignInWindowResult": _ = try decoder.decode(SignInWindowMirror.self, from: data)
         case "[LibraryItem]": _ = try decoder.decode([LibraryItemMirror].self, from: data)
         case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
+        case "NeedsYouList": _ = try decoder.decode(NeedsYouMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }
     }

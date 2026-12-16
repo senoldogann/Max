@@ -12,7 +12,12 @@ from maxd.agent.tools.calendar import MAX_RESULT_CHARS, CalendarTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.calendar import adapter as calendar_adapter
-from maxd.calendar.adapter import CalendarAccessError, CalendarUnavailable, EventKitCalendar
+from maxd.calendar.adapter import (
+    CalendarAccessError,
+    CalendarUnavailable,
+    EventKitCalendar,
+    request_access,
+)
 from maxd.calendar.logic import (
     AuthorizationState,
     CalendarEvent,
@@ -311,6 +316,25 @@ def test_unanswered_prompt_is_not_denied_and_authorization_is_read_once(
         calendar.events(datetime(2026, 12, 12, tzinfo=UTC), datetime(2026, 12, 13, tzinfo=UTC))
     assert reads == ["calendar"]
     assert waits == [85.0]
+
+
+def test_request_access_prompts_only_when_never_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 440: setup asks once; a denied grant is left to Settings."""
+    clock = _Clock()
+    states: list[AuthorizationState] = ["not_asked", "granted", "denied"]
+
+    def fake_authorization(kind: str) -> AuthorizationState:
+        return states.pop(0)
+
+    monkeypatch.setattr(calendar_adapter, "authorization", fake_authorization)
+    monkeypatch.setattr(
+        calendar_adapter, "_eventkit", lambda: _FakeEventKit(_FakeStore(clock, answer=True))
+    )
+    assert request_access("calendar") == "granted"
+    assert request_access("reminders") == "denied"
+    assert states == []
 
 
 def test_refused_prompt_names_the_settings_pane(monkeypatch: pytest.MonkeyPatch) -> None:
