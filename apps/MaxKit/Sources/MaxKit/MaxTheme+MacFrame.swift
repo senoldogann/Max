@@ -16,8 +16,6 @@ extension MaxTheme.Spacing {
     public static let chatColumnWidth: CGFloat = 720
     /// The centered Mac content-page column.
     public static let pageColumnWidth: CGFloat = 900
-    /// The Mac inspector panel.
-    public static let inspectorWidth: CGFloat = 420
     /// The Mac composer's floating pill.
     public static let composerHeight: CGFloat = 64
     /// The chat list panel the "Chats" pill opens.

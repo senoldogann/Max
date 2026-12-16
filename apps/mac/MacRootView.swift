@@ -82,6 +82,11 @@ struct MacRootView: View {
     /// window (`docs/mac-design.md` step 4).
     @SceneStorage("macInspectorPanel") var storedInspectorPanel =
         InspectorPanel.activity.rawValue
+    /// The inspector width this window last showed, remembered per
+    /// window like the segment (task 797); the frame clamps it to the
+    /// window it finds itself in.
+    @SceneStorage("macInspectorWidth") var storedInspectorWidth =
+        MacInspectorWidth.defaultWidth
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var body: some View {

@@ -907,6 +907,22 @@
         }
       }
     },
+    "Drag to resize the panel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag to resize the panel"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paneli boyutlandırmak için sürükleyin"
+          }
+        }
+      }
+    },
     "Engine" : {
       "localizations" : {
         "en" : {
@@ -1215,6 +1231,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max hazırlanıyor…"
+          }
+        }
+      }
+    },
+    "Inspector width" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inspector width"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panel genişliği"
           }
         }
       }
