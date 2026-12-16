@@ -39,7 +39,14 @@ enum ChatTimelineRow: Identifiable, Equatable {
 }
 
 func chatTimelineRows(_ transcript: ChatTranscript) -> [ChatTimelineRow] {
-    let approvals = Dictionary(grouping: transcript.approvals, by: \.afterMessageID)
+    // An allowed approval folds away (task 718): the step itself
+    // still shows in the tool steps and Activity, so the chat keeps
+    // no card for it. Denied and expired approvals stay as one
+    // muted line, so the owner sees why Max stopped.
+    let approvals = Dictionary(
+        grouping: transcript.approvals.filter { $0.status != .allowed },
+        by: \.afterMessageID
+    )
     let secrets = Dictionary(grouping: transcript.secretRequests, by: \.afterMessageID)
     let helps = Dictionary(grouping: transcript.helpRequests, by: \.afterMessageID)
     let steps = Dictionary(grouping: transcript.recoverySteps, by: \.afterMessageID)
@@ -96,7 +103,8 @@ func showsChatTypingIndicator(_ transcript: ChatTranscript) -> Bool {
 /// or failure. The screen fills that space with a spinner while the chat
 /// loads, and with a quiet prompt in a new chat.
 func showsChatEmptyState(_ transcript: ChatTranscript) -> Bool {
-    transcript.messages.isEmpty && transcript.approvals.isEmpty
+    transcript.messages.isEmpty
+        && !transcript.approvals.contains { $0.status != .allowed }
         && transcript.secretRequests.isEmpty && transcript.helpRequests.isEmpty
         && transcript.refusedSteps.isEmpty
         && !transcript.isRunning
