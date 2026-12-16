@@ -9,8 +9,8 @@ Part of [Max design language](../design.md).
   the segment below, never in the header);
   the avatar level with the close and share circles in the top row (on Schedules the right circle is the
   plus that adds a schedule, mirroring the close circle), the name and connection status
-  under it, then a 44 pt capsule segmented bar with 5 icon segments, every glyph in `textPrimary` and the
-  selected one on a 36 pt `surfaceMuted` capsule. Each segment starts 16 pt under the bar. Activity: rows
+  under it, then a 44 pt glass capsule segmented bar with 5 icon segments, every glyph in `textPrimary` and the
+  selected one on a 36 pt `surfaceMuted` capsule inside the glass. Each segment starts 16 pt under the bar. Activity: rows
   under "Today", "Yesterday" and date headers (`rowTitle`), each a 44 pt tinted icon circle (chat:
   `surfaceMuted` with a `textPrimary` glyph; scheduled and failed: their color at 15%), a one-line title
   with the `HH:mm` time trailing, and up to two lines saying which side chat or schedule it came from and
@@ -20,8 +20,9 @@ Part of [Max design language](../design.md).
   the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
   (`userBubble`) capsules, then "Approval history" rows on the background: the connector or app icon
   tile, the localized question, the site or app it touched, the source, and a status dot with "status · time". On the iPhone everything on the background (the switch's caption, the headers, the history rows) starts on the screen margin, flush with the switch card's edge; with nothing waiting and no history the segment shows the shared empty state with `shield-check`. Live view: a Browser
-  and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
-  at its bottom right; Show desktop streams in place, with Stop in the card's title row. A tap on either live
+  and a Desktop card, each a compact `surface` row with its glyph and an "Open browser" / "Show desktop"
+  capsule and an idle status; no empty picture is reserved. Show desktop streams in place, with Stop in the
+  card's title row. A tap on either live
   picture, or the `maximize-2` control in its corner, opens it full screen: the picture on black, the stream's
   name and a close circle at the top, its Live age and the zoom readout at the bottom (the fit hint until the
   owner zooms, then the percent of the frame's own pixels), pinch to zoom, drag to pan, and a double tap between
@@ -44,6 +45,7 @@ Part of [Max design language](../design.md).
   dark mode), monthly with a day, or once with a
   date, plus a time. Never a cron, a time zone, a goal or a desktop switch; a cron made elsewhere shows
   read-only as Custom until another choice replaces it, and a custom cron that can fire more often than once an hour carries the same high-token mark in the editor's notes, with a caption saying it can use a lot of tokens),
-  Soul and Memory (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or
-  speech glyph; white text clears 4.5:1 on every stop; Edit opens SOUL.md's editor directly). The Mac
-  inspector's Memory panel stacks the same two cards, one view shared from MaxKit (`MemoryCardView`).
+  Soul and Memory (two stacked, compact `surface` rows, with a title, subtitle, and updated date. The
+  rose and olive palettes stay in the leading glyph tiles, and the date sits at the trailing edge. Edit opens
+  SOUL.md's editor directly). The
+  Mac inspector's Memory panel uses the same rows, shared from MaxKit (`MemoryCardView`).

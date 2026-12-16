@@ -22,11 +22,19 @@ logger = logging.getLogger("maxd.api.run_launch")
 
 
 class StopAllIncomplete(Exception):
-    """Stop-all stopped every run it could; these runs' stops failed."""
+    """Stop-all stopped every run it could; these runs' stops failed, and
+    these schedules' waiting slots could not be recorded as skipped."""
 
-    def __init__(self, run_ids: tuple[str, ...]) -> None:
-        super().__init__(f"{len(run_ids)} run(s) could not be stopped: {', '.join(run_ids)}")
+    def __init__(self, run_ids: tuple[str, ...], schedule_ids: tuple[str, ...]) -> None:
+        parts = [f"{len(run_ids)} run(s) could not be stopped: {', '.join(run_ids)}"]
+        if schedule_ids:
+            parts.append(
+                f"{len(schedule_ids)} waiting slot(s) could not be skipped: "
+                + ", ".join(schedule_ids)
+            )
+        super().__init__("; ".join(parts))
         self.run_ids = run_ids
+        self.schedule_ids = schedule_ids
 
 
 class StopAll:
@@ -64,6 +72,9 @@ class StopAll:
         #: Chats the last stop everything keeps held; None when its snapshot
         #: read failed, so no held set exists to resume around (task 587).
         self._held: frozenset[str] | None = frozenset()
+        #: Waiting slots whose skip record failed, by schedule id: never
+        #: launched, retried on each offer until consumed (task 785).
+        self._unskipped: dict[str, DueSlot] = {}
         self.tasks: set[asyncio.Task[list[str]]] = set()
 
     @property
@@ -147,6 +158,7 @@ class StopAll:
     async def _stop_all_snapshot(self) -> list[str]:
         stopped: list[str] = []
         failed: list[tuple[Run, Exception]] = []
+        unskipped: tuple[str, ...] = ()
         snapshot_read = False
         self._stopping_all += 1
         self.started += 1
@@ -170,7 +182,7 @@ class StopAll:
                 # Still paused, so no waiting slot can start between
                 # taking them and recording each one as skipped; slots
                 # offered while the stops ran are waiting too by now.
-                self._skip_waiting_scheduled()
+                unskipped = self._skip_waiting_scheduled()
             finally:
                 self._stopping_all -= 1
             # Only a snapshot that was read may resume the queue: a
@@ -181,39 +193,73 @@ class StopAll:
             # failed stop must not resume the chats it kept held
             # (recheck-386-r3).
             if snapshot_read:
-                held = frozenset(run.conversation_id for run, _ in failed)
+                held = frozenset(
+                    run.conversation_id for run, _ in failed if run.conversation_id is not None
+                )
                 self._held = held
                 for conversation_id in held:
                     self._cancel_advance(conversation_id)
                 self._resume_except(held, 1)
             else:
                 self._held = None
-        if failed:
-            raise StopAllIncomplete(tuple(run.id for run, _ in failed)) from failed[0][1]
+        if failed or unskipped:
+            cause = failed[0][1] if failed else None
+            run_ids = tuple(run.id for run, _ in failed)
+            raise StopAllIncomplete(run_ids, unskipped) from cause
         return stopped
 
-    def _skip_waiting_scheduled(self) -> None:
+    def _skip_waiting_scheduled(self) -> tuple[str, ...]:
         """Record every waiting scheduled slot as skipped by the owner.
 
         Each record consumes its slot, so neither the resume after
         stop everything nor the next scheduler tick offers it again.
         One slot failing to record is logged and does not strand the
-        others or the resume.
+        others or the resume; it is held instead (``held_skip``) and
+        its schedule id returned, so the stop reports itself incomplete
+        rather than letting the next offer launch the slot (task 785).
         """
+        unskipped: list[str] = []
         for due in self._take_waiting():
-            try:
-                recorded = record_skipped_schedule(
-                    self._database_path, due, "interrupted", STOPPED_MESSAGE
-                )
-                if not recorded:
-                    recorded = self._record_skip_fresh(due)
-            except Exception:
-                logger.exception("schedule_skip_failed", extra={"schedule_id": due.schedule.id})
-                continue
-            logger.info(
-                "schedule_skipped_stop_all",
-                extra={"schedule_id": due.schedule.id, "recorded": recorded},
+            if not self._try_skip(due):
+                self._unskipped[due.schedule.id] = due
+                unskipped.append(due.schedule.id)
+        return tuple(unskipped)
+
+    def held_skip(self, due: DueSlot) -> bool:
+        """Whether ``due`` is a slot stop everything failed to skip.
+
+        Such a slot never launches: each offer of it retries the skip
+        record, and the hold lifts once a record consumes it. A distinct
+        slot of the same schedule (the next cron slot, a rescheduled
+        one-off) lifts the stale hold and is offered as usual. The hold
+        lives in memory only (task 785).
+        """
+        held = self._unskipped.get(due.schedule.id)
+        if held is None:
+            return False
+        if held.at != due.at:
+            del self._unskipped[due.schedule.id]
+            return False
+        if self._try_skip(due):
+            del self._unskipped[due.schedule.id]
+        return True
+
+    def _try_skip(self, due: DueSlot) -> bool:
+        """Record ``due`` as skipped; False (logged) when the write failed."""
+        try:
+            recorded = record_skipped_schedule(
+                self._database_path, due, "interrupted", STOPPED_MESSAGE
             )
+            if not recorded:
+                recorded = self._record_skip_fresh(due)
+        except Exception:
+            logger.exception("schedule_skip_failed", extra={"schedule_id": due.schedule.id})
+            return False
+        logger.info(
+            "schedule_skipped_stop_all",
+            extra={"schedule_id": due.schedule.id, "recorded": recorded},
+        )
+        return True
 
     def _record_skip_fresh(self, due: DueSlot) -> bool:
         """Record the skip against the schedule as it stands now.

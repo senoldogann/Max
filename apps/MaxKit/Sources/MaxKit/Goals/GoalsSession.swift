@@ -30,6 +30,11 @@ public final class GoalsSession {
     /// dropped instead of overwriting it (task 434).
     @ObservationIgnored private var changeGeneration = 0
 
+    /// Called when a goal this session already held moved to done, so the
+    /// apps can play the avatar's `goal_achieved` reaction once. The rule is
+    /// the pure `goalAchievedReactions`; this is the wire to the avatar.
+    @ObservationIgnored public var onGoalAchieved: (@MainActor () -> Void)?
+
     private let client: MaxClient
 
     public init(client: MaxClient) {
@@ -67,6 +72,7 @@ public final class GoalsSession {
                 isLoading = false
                 return
             }
+            noteGoalAchievements(from: goals, to: fetched)
             goals = fetched
             supportsHierarchy = version?.goalHierarchy == true
             loadedAt = .now
@@ -112,7 +118,9 @@ public final class GoalsSession {
         defer { changing.remove(goal.id) }
         actionFailure = nil
         do {
+            let before = goals
             replace(try await client.updateGoal(id: goal.id, patch))
+            noteGoalAchievements(from: before, to: goals)
         } catch {
             actionFailure = ownerFacingErrorText(for: error)
         }
@@ -159,7 +167,9 @@ public final class GoalsSession {
             progressNote: nil
         )
         do {
+            let before = goals
             replace(try await client.updateGoal(id: goal.id, patch))
+            noteGoalAchievements(from: before, to: goals)
             return true
         } catch {
             editorFailure = ownerFacingErrorText(for: error)
@@ -185,6 +195,13 @@ public final class GoalsSession {
         } catch {
             actionFailure = ownerFacingErrorText(for: error)
             return false
+        }
+    }
+
+    /// Plays the one-shot reaction once for a goal that moved to done here.
+    private func noteGoalAchievements(from old: [Goal], to new: [Goal]) {
+        if !goalAchievedReactions(from: old, to: new).isEmpty {
+            onGoalAchieved?()
         }
     }
 

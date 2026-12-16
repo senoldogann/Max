@@ -512,6 +512,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case scheduleHomeChat = "schedule_home_chat"
     /// Optional Claude model and effort writes on the local Mac.
     case claudeModelChoice = "claude_model_choice"
+    /// Importing the owner's Chrome sign-ins and opening an ordinary
+    /// sign-in window: the `v1/browser/import-chrome` and
+    /// `v1/browser/sign-in-window` routes.
+    case chromeSignInImport = "chrome_sign_in_import"
     /// The owner clicks and types into a held run's page from the live
     /// view: the take-control, finish-step and input messages on the
     /// live socket.
@@ -541,9 +545,18 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case cardMedia = "card_media"
     /// The run sheet's steps: `GET /v1/runs/{id}/steps` (task 539).
     case activityRunSteps = "activity_run_steps"
+    /// Asking for Calendar or Reminders access from Mac setup:
+    /// `POST /v1/permissions/request`, on the Mac listener only (task 440).
+    case permissionRequest = "permission_request"
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// What waits on the owner: `GET /v1/needs-you`, behind the Needs you
+    /// list (task 334).
+    case needsYou = "needs_you"
+    /// The Privacy screen's Chrome history tick and manual import:
+    /// the `…/privacy/chrome-history` routes (task 678).
+    case chromeHistory = "chrome_history"
 }
 
 /// The engine health check.

@@ -27,8 +27,13 @@ final class MaxStatusPoller {
     /// How many approvals wait for the owner: the Dock badge's number.
     private(set) var needsYou = 0
     private(set) var isStopping = false
-    /// The panel's line about the last stop, until the panel closes.
-    private(set) var resultText: String?
+    /// The panel's stop note: written only while the panel is open, so a
+    /// stop that ends after a close and reopen still shows its result and
+    /// one that ends while closed writes nothing (task 492).
+    private(set) var panel = MenuBarPanelState()
+
+    /// The panel's line about the last stop, while the panel is open.
+    var resultText: String? { panel.resultText }
 
     private let approvals: ApprovalNotifier
     private let finishedRuns: RunNotifier
@@ -71,7 +76,8 @@ final class MaxStatusPoller {
     func stopEverything() async {
         guard let client = connectedClient(), !isStopping else { return }
         isStopping = true
-        resultText = nil
+        panel.beginStop()
+        let resultText: String
         do {
             let stopped = try await client.stopAllRuns()
             resultText =
@@ -82,13 +88,19 @@ final class MaxStatusPoller {
             resultText = localEngineErrorText(for: error)
         }
         isStopping = false
+        panel.recordStopResult(resultText)
         await pollOnce()
     }
 
-    /// Forgets the last stop's line when the panel opens, so a stop that
-    /// finished after the last close does not greet the owner here.
-    func clearResult() {
-        resultText = nil
+    /// The panel opened: the stop note starts empty, and a stop that ends
+    /// from now on shows its result, even after a close and reopen.
+    func panelOpened() {
+        panel.open()
+    }
+
+    /// The panel closed: a stop that ends while closed writes nothing.
+    func panelClosed() {
+        panel.close()
     }
 
     /// One poll: publish what maxd says, and hand each part to its notifier.

@@ -230,12 +230,49 @@ class VersionOut(ResponseModel):
     #: The message POST and PUT take ``reply_to`` (task 641). An app sends
     #: it only when this is true: an older engine refuses unknown fields.
     reply_to: bool = True
+    #: The decision POST takes ``always_allow_site`` (task 246). An app sends
+    #: it only when this is true: an older engine refuses unknown fields.
+    always_allow_site: bool = True
 
 
 class HealthOut(BaseModel):
     """The engine health check."""
 
     status: str
+
+
+class CopiedFileOut(ResponseModel):
+    """One file a sign-in import copied: its name and size, never contents."""
+
+    name: str
+    byte_size: int
+
+
+class ChromeImportOut(ResponseModel):
+    """What importing the owner's Chrome sign-ins did.
+
+    ``readable_cookies`` is how many cookies Max's Chrome could read
+    back from the profile after the copy — the check that ends the
+    import. Cookie values are never part of it.
+    """
+
+    source_profile: str
+    readable_cookies: int
+    copied: list[CopiedFileOut]
+    staging_left: str | None = None
+
+
+class SignInWindowOut(ResponseModel):
+    """Whether the sign-in window's Chrome took Max's profile.
+
+    ``opened`` is true only once that Chrome holds the profile; when the
+    bounded wait for its lock runs out, ``opened`` is false and ``reason``
+    names why (``window_hold_timeout``) instead of claiming a window that
+    may never have started (task 555, PR #418 follow-up).
+    """
+
+    opened: bool
+    reason: str | None = None
 
 
 class TextDeltaEvent(BaseModel):
