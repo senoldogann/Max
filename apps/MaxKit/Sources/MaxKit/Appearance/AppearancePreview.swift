@@ -62,10 +62,7 @@ struct AppearancePreview: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-            }
+            .maxGlassSurface(Capsule(), interactive: false)
         }
     }
 
@@ -106,14 +103,13 @@ struct AppearancePreview: View {
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                 .foregroundStyle(Color(pair: store.tokens.onAccent))
                 .frame(width: 36, height: 36)
-                .background(Color(pair: store.tokens.accent), in: Circle())
+                .maxProminentGlassSurface(
+                    Circle(), tint: Color(pair: store.tokens.accent), interactive: false
+                )
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
-        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-        }
+        .maxGlassSurface(Capsule(), interactive: false)
     }
 }

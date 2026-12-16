@@ -61,6 +61,9 @@ public struct LiveBrowserViewer: View {
 
     @Bindable private var model: LiveViewModel
     @State private var zoom = LiveViewerZoom.fit
+    #if os(iOS)
+    @State private var usesTrackpad = true
+    #endif
 
     public init(model: LiveViewModel) {
         self.model = model
@@ -78,6 +81,7 @@ public struct LiveBrowserViewer: View {
                 ?? Self.fallbackFrameSize,
             captureDate: frame?.captureDate,
             isPictureVisible: hasPicture,
+            capturesPageInput: model.canSendInput,
             zoom: $zoom
         ) {
             if let error = model.errorMessage {
@@ -86,6 +90,14 @@ public struct LiveBrowserViewer: View {
                 Image(image, scale: 1, label: Text("Browser", tableName: "Shared", bundle: .module))
                     .resizable()
                     .scaledToFit()
+                    .overlay {
+                        if model.canSendInput, let runID = model.controlRunID {
+                            // Transform the picture and its input together. Native
+                            // local coordinates already account for pan and zoom.
+                            inputCapture(runID: runID)
+                                .id(runID)
+                        }
+                    }
             } else if model.browserState.display == .idle {
                 MaxTheme.text(
                     localized("Max is not using the browser right now", table: "Live"), style: .body,
@@ -99,12 +111,50 @@ public struct LiveBrowserViewer: View {
                 )
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if model.canTakeControl || model.canSendInput || model.controlErrorMessage != nil {
+                VStack(spacing: 8) {
+                    #if os(iOS)
+                    if model.canSendInput {
+                        Toggle(isOn: $usesTrackpad) {
+                            MaxTheme.text(localized("Trackpad", table: "Live"), style: .caption, color: .cardText)
+                        }
+                        .accessibilityIdentifier("live-trackpad-mode")
+                    }
+                    #endif
+                    LiveControlControls(model: model)
+                }
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                .padding(.vertical, 8)
+                .background(Color.black)
+            }
+        }
         .task { await model.start() }
         .onAppear { LiveViewVisibility.shared.viewAppeared() }
         .onDisappear {
             LiveViewVisibility.shared.viewDisappeared()
             Task { await model.stop() }
         }
+    }
+
+    @ViewBuilder
+    private func inputCapture(runID: String) -> some View {
+        #if os(iOS)
+        if usesTrackpad {
+            LiveTrackpadView { send($0, from: runID) }
+        } else {
+            LiveInputCaptureView { send($0, from: runID) }
+        }
+        #else
+        LiveInputCaptureView { send($0, from: runID) }
+        #endif
+    }
+
+    private func send(_ events: [LiveInputEvent], from runID: String) {
+        guard liveCaptureMatchesRun(
+            capturedRunID: runID, currentRunID: model.controlRunID
+        ) else { return }
+        model.sendInput(events)
     }
 
     private var retry: MaxStateAction {

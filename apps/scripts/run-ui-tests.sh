@@ -40,9 +40,9 @@
 # The phase a cancelled job stopped in is the exception: its files are kept as
 # the run left them, without the token search or the size bound.
 #
-# Mac: chat, approvals 120/30, ideas, bubbles, attachments, permissions,
-# pairing, offline, live, recover, stopped. iOS: chat, approvals 120/30,
-# ideas, bubbles, attachments, permissions, recover.
+# Mac: chat, approvals 120/30, waiting approval, ideas, bubbles, attachments,
+# permissions, pairing, offline, live, recover, stopped. iOS: chat, approvals
+# 120/30, ideas, bubbles, attachments, permissions, recover.
 set -eu
 
 apps_dir=$(cd "$(dirname "$0")/.." && pwd)
@@ -399,13 +399,13 @@ run_pairing() {
   unset TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS
 }
 
-# The phase functions live in their own file, the phase recorder in another,
-# what a failed phase keeps in a third, and the start wait in a fourth,
-# sourced here so the helpers above and the dispatch below stay in one place.
+# The phase functions, recorder, failed-phase artifacts, start wait and
+# waiting-approval seed live in their own files, sourced here.
 . "$apps_dir/scripts/ui-test-maxd-wait.sh"
 . "$apps_dir/scripts/ui-test-phases-record.sh"
 . "$apps_dir/scripts/ui-test-failed-artifacts.sh"
 . "$apps_dir/scripts/ui-test-launch-retry.sh"
+. "$apps_dir/scripts/ui-test-seed-waiting.sh"
 . "$apps_dir/scripts/run-ui-tests-phases.sh"
 
 planned_phases=0

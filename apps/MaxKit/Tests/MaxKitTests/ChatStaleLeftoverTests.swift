@@ -141,20 +141,14 @@ final class ChatStaleLeftoverTests: StaleLoadTestCase {
     func testALostEngineDoesNotCacheTheHalfReply() async throws {
         let (session, store) = try makeSession()
         let events = try await openRunning(session, "A", runID: "run-a")
-        events.send(HeldEngine.eventFrame(id: 1, json: #"{"type":"text_delta","text":"half reply"}"#))
-        events.send(
-            HeldEngine.eventFrame(id: 2, json: #"{"type":"tool_call","id":"t1","name":"web_search"}"#)
-        )
-        await until("the half reply shows in A") {
-            session.transcript.messages.map(\.text) == ["from A", "half reply"]
-        }
+        await streamPartialAnswer(events, into: session)
 
         await session.applyConnectionSignal(
             .unreachable, error: URLError(.notConnectedToInternet), saveCache: true
         )
 
         XCTAssertEqual(session.connectionState, .lost)
-        XCTAssertEqual(session.transcript.messages.map(\.text), ["from A", "half reply"])
+        XCTAssertEqual(visibleTexts(session), ["from A", "half reply"])
         try await assertCache(store, holds: "A", texts: ["from A"], after: session)
     }
 
@@ -164,13 +158,7 @@ final class ChatStaleLeftoverTests: StaleLoadTestCase {
     func testADroppedStreamDoesNotCacheTheHalfReply() async throws {
         let (session, store) = try makeSession()
         let events = try await openRunning(session, "A", runID: "run-a")
-        events.send(HeldEngine.eventFrame(id: 1, json: #"{"type":"text_delta","text":"half reply"}"#))
-        events.send(
-            HeldEngine.eventFrame(id: 2, json: #"{"type":"tool_call","id":"t1","name":"web_search"}"#)
-        )
-        await until("the half reply shows in A") {
-            session.transcript.messages.map(\.text) == ["from A", "half reply"]
-        }
+        await streamPartialAnswer(events, into: session)
 
         events.fail(.notConnectedToInternet)
         // One drop is not the end: the client reconnects and resumes from
@@ -184,9 +172,34 @@ final class ChatStaleLeftoverTests: StaleLoadTestCase {
         await until("the chat went lost") { session.connectionState == .lost }
         // The stream's own cache write follows the lost transition's.
         await until("the half reply is still on screen") {
-            session.transcript.messages.map(\.text) == ["from A", "half reply"]
+            visibleTexts(session) == ["from A", "half reply"]
         }
 
         try await assertCache(store, holds: "A", texts: ["from A"], after: session)
+    }
+
+    /// Task 681: a pre-tool sentence is narration; the following candidate
+    /// answer must still survive a lost connection, including buffered text.
+    private func streamPartialAnswer(_ events: HeldRequest, into session: ChatSession) async {
+        for (index, json) in [
+            #"{"type":"text_delta","text":"I will search."}"#,
+            #"{"type":"tool_call","id":"t1","name":"web_search"}"#,
+            #"{"type":"text_delta","text":"half"}"#,
+            #"{"type":"text_delta","text":" reply"}"#,
+        ].enumerated() {
+            events.send(HeldEngine.eventFrame(id: index + 1, json: json))
+        }
+        await until("the actual reply has a buffered second delta") {
+            session.transcript.messages.map(\.text) == ["from A", "half"]
+                && session.pendingReply.text == " reply"
+        }
+        XCTAssertEqual(visibleTexts(session), ["from A"])
+    }
+
+    private func visibleTexts(_ session: ChatSession) -> [String] {
+        chatTimelineRows(session.transcript).compactMap {
+            if case .message(let message) = $0 { return message.text }
+            return nil
+        }
     }
 }

@@ -64,6 +64,10 @@
     "type": "Permissions.fullDiskAccess"
   },
   {
+    "field": "GET /v1/permissions response 200.contacts",
+    "type": "Permissions.contacts"
+  },
+  {
     "field": "GET /v1/schedules response 200[].hook_enabled",
     "type": "Schedule (not read)"
   },
@@ -116,6 +120,10 @@
     "type": "VersionOut (not read)"
   },
   {
+    "field": "GET /v1/version response 200.always_allow_site",
+    "type": "VersionOut (not read)"
+  },
+  {
     "field": "GET /v1/schedules response 200[].created_by",
     "type": "Schedule.createdBy"
   },
@@ -134,5 +142,29 @@
   {
     "field": "PUT /v1/schedules/{schedule_id}/claude response 200.created_by",
     "type": "Schedule.createdBy"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].always_allow_site",
+    "type": "Approval.alwaysAllowSite"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.always_allow_site",
+    "type": "Approval.alwaysAllowSite"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.always_allow_site",
+    "type": "ApprovalRequestedEvent.alwaysAllowSite"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].scope_offered",
+    "type": "Approval (not read)"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.scope_offered",
+    "type": "Approval (not read)"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.scope_offered",
+    "type": "ApprovalRequestedEvent (not read)"
   }
 ]

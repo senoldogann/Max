@@ -211,6 +211,10 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
     public var icon: ApprovalIcon?
     public var details: [ApprovalDetail]
     public var fullText: [ApprovalFullTextRow]
+    /// The "Always allow this site" offer (task 246): the exact
+    /// `scheme://host` a rule would name. Nil from an older engine or
+    /// when the card carries no offer.
+    public var alwaysAllowSite: String?
 
     public init(
         id: String,
@@ -221,7 +225,8 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
         titleArgs: ApprovalTitleArgs = ApprovalTitleArgs(),
         icon: ApprovalIcon? = nil,
         details: [ApprovalDetail] = [],
-        fullText: [ApprovalFullTextRow] = []
+        fullText: [ApprovalFullTextRow] = [],
+        alwaysAllowSite: String? = nil
     ) {
         self.id = id
         self.category = category
@@ -232,6 +237,7 @@ public struct ApprovalRequestedEvent: Equatable, Sendable {
         self.icon = icon
         self.details = details
         self.fullText = fullText
+        self.alwaysAllowSite = alwaysAllowSite
     }
 }
 
@@ -271,6 +277,8 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
     public var details: [ApprovalDetail]?
     /// Verbatim text rows (task 361); nil when the engine sent none.
     public var fullText: [ApprovalFullTextRow]?
+    /// The "Always allow this site" offer, as on ApprovalRequestedEvent.
+    public var alwaysAllowSite: String?
 
     public init(
         id: String,
@@ -291,7 +299,8 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         titleArgs: ApprovalTitleArgs? = nil,
         icon: ApprovalIcon? = nil,
         details: [ApprovalDetail]? = nil,
-        fullText: [ApprovalFullTextRow]? = nil
+        fullText: [ApprovalFullTextRow]? = nil,
+        alwaysAllowSite: String? = nil
     ) {
         self.id = id
         self.runID = runID
@@ -312,6 +321,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         self.icon = icon
         self.details = details
         self.fullText = fullText
+        self.alwaysAllowSite = alwaysAllowSite
     }
 
     enum CodingKeys: String, CodingKey {
@@ -334,6 +344,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         case icon
         case details
         case fullText = "full_text"
+        case alwaysAllowSite = "always_allow_site"
     }
 
     public init(from decoder: Decoder) throws {
@@ -368,6 +379,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         icon = try container.decodeIfPresent(ApprovalIcon.self, forKey: .icon)
         details = try container.decodeIfPresent([ApprovalDetail].self, forKey: .details)
         fullText = try container.decodeIfPresent([ApprovalFullTextRow].self, forKey: .fullText)
+        alwaysAllowSite = try container.decodeIfPresent(String.self, forKey: .alwaysAllowSite)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -391,6 +403,7 @@ public struct Approval: Codable, Equatable, Sendable, Identifiable {
         try container.encodeIfPresent(icon, forKey: .icon)
         try container.encodeIfPresent(details, forKey: .details)
         try container.encodeIfPresent(fullText, forKey: .fullText)
+        try container.encodeIfPresent(alwaysAllowSite, forKey: .alwaysAllowSite)
     }
 }
 

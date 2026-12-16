@@ -1,15 +1,15 @@
 import Foundation
 
-/// How one approval row draws itself: the status words, their color and the
-/// category glyph.
+/// How one approval row draws itself: the status words, the status dot
+/// beside them and the category glyph.
 public struct ApprovalRowPresentation: Equatable, Sendable {
     public var statusText: String
-    public var statusColor: MaxTheme.ColorToken
+    public var statusDot: MaxTheme.ColorToken
     public var icon: MaxIcon
 
-    public init(statusText: String, statusColor: MaxTheme.ColorToken, icon: MaxIcon) {
+    public init(statusText: String, statusDot: MaxTheme.ColorToken, icon: MaxIcon) {
         self.statusText = statusText
-        self.statusColor = statusColor
+        self.statusDot = statusDot
         self.icon = icon
     }
 }
@@ -31,32 +31,32 @@ public func approvalCategoryIcon(_ category: ApprovalCategory) -> MaxIcon {
 }
 
 /// The presentation of one approval row. A pending row is still the owner's
-/// to decide, so it carries the waiting tint; history reads by its outcome.
+/// to decide, so it carries the amber waiting dot; history reads by its outcome.
 /// The glyph is the connector or app kind the engine named, as on the chat
 /// card; an older engine that sent no icon reads by category.
 public func approvalRowPresentation(for approval: Approval) -> ApprovalRowPresentation {
     let statusText: String
-    let statusColor: MaxTheme.ColorToken
+    let statusDot: MaxTheme.ColorToken
     switch approval.status {
     case .pending:
         statusText = String(localized: "Pending", table: "Approvals", bundle: .module)
-        statusColor = .badgeYellow
+        statusDot = .statusAmber
     case .allowed:
         statusText = String(localized: "Allowed", table: "Shared", bundle: .module)
-        statusColor = .statusGreen
+        statusDot = .statusGreen
     case .denied:
         statusText = String(localized: "Denied", table: "Shared", bundle: .module)
-        statusColor = .destructive
+        statusDot = .destructive
     case .expired:
         statusText = String(localized: "Expired", table: "Shared", bundle: .module)
-        statusColor = .textSecondary
+        statusDot = .textSecondary
     case .unknown:
         statusText = String(localized: "Unknown", table: "Shared", bundle: .module)
-        statusColor = .textSecondary
+        statusDot = .textSecondary
     }
     return ApprovalRowPresentation(
         statusText: statusText,
-        statusColor: statusColor,
+        statusDot: statusDot,
         icon: approval.icon.map(approvalIconGlyph)
             ?? approvalCategoryIcon(approval.category)
     )

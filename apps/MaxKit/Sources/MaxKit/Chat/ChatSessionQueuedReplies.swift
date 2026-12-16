@@ -62,13 +62,14 @@ extension ChatSession {
             }
         } catch {
             guard applies(ticket), replyGeneration == generation, !Task.isCancelled else { return }
-            publishPendingReply()
             if language != nil { stopSpeaking() }
             if isConnectionError(error) {
+                revealInterruptedReply()
                 // Let the version watch recover from stored state on reconnect.
                 transcript = losingRunStream(transcript)
                 await applyConnectionSignal(.unreachable, error: error, saveCache: true)
             } else {
+                publishPendingReply()
                 transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
                 // A run maxd no longer has may have gone with its chat: any
                 // 404 here asks the chat's own load, which knows.
@@ -133,6 +134,15 @@ extension ChatSession {
         }
     }
 
+    /// Keep a partial answer readable after a connection loss without
+    /// completing its segment or reintroducing discarded narration.
+    func revealInterruptedReply() {
+        var visible = publishingPendingReply(pendingReply, in: transcript)
+        pendingReply = .empty
+        visible.interruptedReplyID = visible.collectingReplyID
+        if visible != transcript { transcript = visible }
+    }
+
     /// Puts the held-back reply text into the transcript, for a stream that
     /// stopped without an event completing the segment.
     func publishPendingReply() {
@@ -183,6 +193,13 @@ func mergingRefetchedMessages(
         return approval
     }
     next.secretRequests = transcript.secretRequests.map { request in
+        var request = request
+        request.afterMessageID = reanchoredCardAnchor(
+            request.afterMessageID, local: transcript.messages, merged: next.messages
+        )
+        return request
+    }
+    next.helpRequests = transcript.helpRequests.map { request in
         var request = request
         request.afterMessageID = reanchoredCardAnchor(
             request.afterMessageID, local: transcript.messages, merged: next.messages
