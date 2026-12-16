@@ -1,14 +1,17 @@
 """Logging writes redacted JSON lines to the rotated log file."""
 
+import io
 import json
 import logging
 import stat
+import sys
 from pathlib import Path
 from typing import TextIO, cast
 
 import pytest
 
 from maxd.json_logging import configure_logging
+from support.logging_state import restore_logging_state, snapshot_logging
 
 
 def test_logging_writes_redacted_json_to_file(tmp_path: Path) -> None:
@@ -62,33 +65,29 @@ def test_routine_mcp_sdk_lines_stay_out_but_its_warnings_do_not(tmp_path: Path) 
         mcp.setLevel(previous_mcp_level)
 
 
-def test_a_logging_leak_does_not_reach_the_next_test_first(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_a_restore_after_a_logging_leak_keeps_the_next_record_quiet(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """First half of the task-825 regression pair: leak on purpose.
+    """Regression for task 825, in one test so xdist cannot reorder it.
 
-    ``configure_logging`` points a root ``StreamHandler`` at the current
-    ``sys.stdout``. Under ``capsys`` that is a capture stream pytest
-    closes when the test ends; without the conftest restore, the handler
-    stays on root and the next test's first record fails on the closed
-    stream. This test deliberately does not clean up after itself, the
-    way the ``main()`` tests cannot.
+    Found when ``test_request_logs_are_selective_and_safe_on_both_listeners``
+    flaked: a ``main()`` test under ``capsys`` left ``configure_logging``'s
+    root ``StreamHandler`` on a capture stream pytest then closed, and the
+    next test's first record printed ``--- Logging error ---`` to stderr.
+    Here the leaked stream is closed by hand. Without the restore the probe
+    record hits the closed stream; after ``restore_logging_state`` it does not.
     """
+    saved = snapshot_logging()
+    leaked = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", leaked)
     configure_logging(logging.INFO, tmp_path)
-    logging.getLogger("maxd.test").info("probe")
+    leaked.close()
+    logging.getLogger("maxd.test").warning("probe before restore")
+    assert "Logging error" in capsys.readouterr().err
 
-
-def test_a_logging_leak_does_not_reach_the_next_test_second(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """Second half: logging after a leaked handler stays silent.
-
-    Runs after the test above in definition order. Before the conftest
-    restore, the leaked handler made this record print a
-    ``--- Logging error ---`` traceback to stderr.
-    """
-    logging.getLogger("maxd.test").info("probe")
-    assert capsys.readouterr().err == ""
+    restore_logging_state(saved)
+    logging.getLogger("maxd.test").warning("probe after restore")
+    assert "Logging error" not in capsys.readouterr().err
     for handler in logging.getLogger().handlers:
         if isinstance(handler, logging.StreamHandler):
             assert not cast("TextIO", handler.stream).closed
