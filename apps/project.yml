@@ -45,6 +45,10 @@ targets:
       properties:
         aps-environment: development
         com.apple.developer.usernotifications.time-sensitive: true
+        # The share extension's inbox (task 444); the owner enables the
+        # App Group for both app ids, see docs/share-extension.md.
+        com.apple.security.application-groups:
+          - group.dev.senoldogan.max
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max
@@ -71,6 +75,12 @@ targets:
     dependencies:
       - package: MaxKit
         product: MaxKit
+      # The share extension embeds in PlugIns/ (task 444).
+      - target: MaxShareIOS
+        embed: true
+        link: false
+        copy:
+          destination: plugins
       # Embeds in PlugIns; not linked into the app.
       - target: MaxLiveActivity
         embed: true
@@ -162,6 +172,12 @@ targets:
         copy:
           destination: wrapper
           subpath: Contents/Helpers
+      # The share extension embeds in PlugIns/ (task 444).
+      - target: MaxShareMac
+        embed: true
+        link: false
+        copy:
+          destination: plugins
 
   # The C launcher (agent/max_agent.c) launchd runs as the Max LaunchAgent.
   # It starts maxd as its child and waits, so the privacy grants macOS gives
@@ -199,6 +215,54 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         # Embedded in Max.app by the MaxMac target; not installed on its own.
         SKIP_INSTALL: YES
+
+  # The share extensions (task 444): one source folder, one target per
+  # platform. They keep what was shared in the App Group inbox
+  # (`ShareInbox` in MaxKitShare, the only product they link);
+  # the app sends it on its next open.
+  MaxShareIOS:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: share
+        excludes:
+          - Info.plist
+          - MaxShare.entitlements
+          - MaxShareMac.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max.share
+        PRODUCT_NAME: MaxShare
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: share/Info.plist
+        CODE_SIGN_ENTITLEMENTS: share/MaxShare.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: MaxKit
+        product: MaxKitShare
+
+  MaxShareMac:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: share
+        excludes:
+          - Info.plist
+          - MaxShare.entitlements
+          - MaxShareMac.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max.share
+        PRODUCT_NAME: MaxShare
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: share/Info.plist
+        CODE_SIGN_ENTITLEMENTS: share/MaxShareMac.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: MaxKit
+        product: MaxKitShare
 
   # UI tests drive the app against a real local maxd with the scripted
   # provider; see uitests/README.md. They skip without MAX_DATA_DIR.
@@ -277,5 +341,6 @@ schemes:
             - "MaxIconTests/testEveryIconResolvesToAnAsset()"
             - "ReportTests/testReportDecodingRefusesUnknownKeys()"
             - "ReportTests/testSharedFixtureDecodesAndReencodes()"
+        - package: MaxKit/MaxKitShareTests
         # The Foundation-only half of MaxKit, which also runs on Linux (task 651).
         - package: MaxKit/MaxKitCoreTests

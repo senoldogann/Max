@@ -66,7 +66,7 @@ def test_only_twenty_distinct_open_ideas_survive(tmp_path: Path) -> None:
     assert {idea.spec.title for idea in listed} == {f"Idea {n}" for n in range(5, 25)}
     assert not store.reserve(now.date(), False).taken
     already_open = listed[0]
-    store.add([already_open.spec], now, "Europe/Istanbul")
+    assert not store.add([already_open.spec], now, "Europe/Istanbul")
     assert store.list_open() == listed
     assert store.take(already_open.id, ()) == already_open
     assert store.take(already_open.id, ()) is None
