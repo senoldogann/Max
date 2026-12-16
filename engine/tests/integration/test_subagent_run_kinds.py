@@ -8,10 +8,8 @@ provider's ``McpConnection.sub_agents`` is leased from.
 """
 
 import asyncio
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -21,14 +19,12 @@ from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import app as app_module
 from maxd.api import run_launch
-from maxd.api.app import MemoryMaintenance
 from maxd.api.run_launch import RunLauncher
 from maxd.api.run_stream import RunPlan, RunToolAccess
 from maxd.api.text_job import TextJob
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.writer import MemoryWriter
 from maxd.providers.base import Provider
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
@@ -90,27 +86,10 @@ def _chat(settings: Settings, launcher: RunLauncher, text: str) -> str:
 
 
 def _tidy(settings: Settings, launcher: RunLauncher) -> None:
-    """The legacy tidy run through ``app.py``'s own start wiring."""
-    started: list[Callable[[str], object]] = []
-
-    def start_with(start: Callable[[str], object], *_: object) -> None:
-        started.append(start)
-
-    def changed(*_: object) -> None:
-        """The size recheck the PR's startup path calls; this test only needs the tidy start."""
-
-    state = SimpleNamespace(start_with=start_with, changed=changed)
-    memory = SimpleNamespace(tokens=RunTokens(), state=state, writer=None)
-    app_module._start_memory_maintenance(  # pyright: ignore[reportPrivateUsage]
-        settings,
-        launcher,
-        cast(MemoryMaintenance, memory),
-        MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR),
-        cast(MemoryWriter, SimpleNamespace()),
-        None,
-    )
-    [start] = started
-    start("a memory snapshot")
+    """The legacy tidy run through the launcher's own entry (task 546:
+    the app no longer starts it; the entry goes with the module)."""
+    access = RunToolAccess(f"http://127.0.0.1:{settings.port}/mcp/memory-tidy", RunTokens())
+    launcher.consolidate(access, "a memory snapshot")
 
 
 async def _claude_runs(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:

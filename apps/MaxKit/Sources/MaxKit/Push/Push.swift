@@ -226,28 +226,46 @@ private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {
     return .approval(id: id, summary: userInfo["summary"] as? String, titleKey: titleKey)
 }
 
-/// How a push that arrives while the app is in front is presented.
+/// How one notification is presented.
 public enum PushPresentation: Equatable, Sendable {
     /// The usual banner (and list entry and sound).
     case banner
     /// No banner: the push is about the chat already on screen, so the
     /// chat refreshes instead and the reply simply appears in it.
     case refreshOpenChat
+    /// Nothing at all: the owner is already in the app, which shows
+    /// what the push is about (the chat, the activity, the list)
+    /// without being interrupted for it.
+    case quiet
 }
 
-/// The presentation of one push, as a pure function of its kind and the
-/// conversation on screen (nil when no chat is showing). A reply or
-/// run-finished push about the open chat refreshes it instead of
-/// bannering over it (task 229); an approval always banners, because
-/// the owner must act on it, and so does everything else, including a
-/// payload that does not decode.
+/// The presentation of one notification, as a pure function of its
+/// kind, whether the app is in the foreground (the iOS scene is
+/// active, or the Mac app is active), and the conversation on screen
+/// (nil when no chat is showing).
+///
+/// In the background nothing changes: everything banners. In the
+/// foreground only a kind that needs the owner's answer banners (an
+/// approval, a secret card, a run paused for help, and the notices
+/// that the owner's own answer did not land); a finished run
+/// about the open chat refreshes it instead (task 229), and every
+/// other kind, including a payload that does not decode, is quiet
+/// (task 884). The switch is exhaustive, so a new kind must be
+/// decided here rather than inheriting a banner.
 public func pushPresentation(
-    kind: PushKind?, openConversationID: String?
+    kind: PushKind?, appInForeground: Bool, openConversationID: String?
 ) -> PushPresentation {
-    guard case .runFinished(let conversationID, _) = kind,
-        let openConversationID, conversationID == openConversationID
-    else { return .banner }
-    return .refreshOpenChat
+    guard appInForeground else { return .banner }
+    switch kind {
+    case .approval, .secretRequest, .ownerHelp, .approvalDecisionFailed,
+        .approvalDecisionUpdateNeeded, .notificationReplyFailed:
+        return .banner
+    case .runFinished(let conversationID, _):
+        return conversationID == openConversationID ? .refreshOpenChat : .quiet
+    case .runBlocked, .identityChanged, .soulChanged, .runFailed,
+        .dailyIdeas, .scheduleDisabled, nil:
+        return .quiet
+    }
 }
 
 /// Where tapping a notification takes the owner, decided here as a pure

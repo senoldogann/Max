@@ -14,6 +14,7 @@ from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.approvals.file_card import TRUNCATED
 from maxd.approvals.types import Approval
 from maxd.files.categories import WRITE_OUTSIDE
+from maxd.rich_office import OfficeFileItem
 from support.file_tools_fixture import FilePlace
 
 
@@ -159,3 +160,27 @@ def test_a_refused_root_is_never_changed_by_office_file(place: FilePlace) -> Non
     result = place.call(run, "office_file", edit)
     assert result.is_error and "never reads or changes" in result.text, result.text
     assert held.read_bytes() == b"not an office file"
+
+
+def test_a_finished_office_write_presents_its_result_card(place: FilePlace) -> None:
+    """Slice 4 (t3 spec, message 7816): success carries an office_file item;
+    a refused write presents nothing."""
+    run = place.run("full_auto")
+    made = place.call(run, "office_file", _create("plan.docx", "alpha"))
+    assert not made.is_error, made.text
+    edited = place.call(
+        run, "office_file", {"path": "plan.docx", "action": "append", "word": _word("beta")}
+    )
+    assert not edited.is_error, edited.text
+    refused = place.call(run, "office_file", _create("~/.ssh/x.docx", "key"))
+    assert refused.is_error
+    items = run.activity.items()
+    assert [item.type for item in items] == ["office_file", "office_file"]
+    first, second = items
+    assert isinstance(first, OfficeFileItem) and isinstance(second, OfficeFileItem)
+    assert first.name == "plan.docx" and first.format == "docx"
+    assert first.action == "created" and second.action == "appended"
+    assert first.size_bytes and first.size_bytes > 0
+    assert "Word document" in first.summary
+    assert first.fallback.startswith("Created plan.docx")
+    assert first.path.endswith("plan.docx")

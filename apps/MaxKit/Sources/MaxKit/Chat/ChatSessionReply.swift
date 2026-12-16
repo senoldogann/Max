@@ -18,7 +18,7 @@ extension ChatSession {
         else { return false }
         return !message.text.isEmpty || !message.pictures.isEmpty
             || !message.cardLists.isEmpty || !message.questions.isEmpty
-            || !message.mailCards.isEmpty
+            || !message.mailCards.isEmpty || !message.officeFileCards.isEmpty
     }
 
     /// Sets the message the next send replies to, replacing any

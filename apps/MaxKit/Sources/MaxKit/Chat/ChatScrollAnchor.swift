@@ -140,11 +140,15 @@ func chatReadsAtBottom(
 /// the owner's finger, and never while the transcript animates to its end
 /// itself, where a second scroll would cut the glide short. Both are
 /// checked again once the scroll comes to rest (`chatScrollSettlesAtEnd`).
+/// An offset that layout left past the content's end comes back too,
+/// wherever the owner read: the viewport shows no row and no jump circle,
+/// and no scroll phase follows to bring it back (task 881).
 func chatScrollKeepsEndInView(
     from old: ChatScrollMetrics, to new: ChatScrollMetrics, wasAtBottom: Bool, driver: ChatScrollDriver,
     restingMovesMayBeOwner: Bool
 ) -> Bool {
     guard driver == .atRest else { return false }
+    if chatScrollRestsPastEnd(new) { return true }
     let reads = chatReadsAtBottom(
         from: old, to: new, wasAtBottom: wasAtBottom, driver: driver, drag: nil,
         restingMovesMayBeOwner: restingMovesMayBeOwner

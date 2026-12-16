@@ -423,6 +423,8 @@ run_mac_phases() {
     run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
   run_recorded_phase "$phase_results" "$blocker" mac-bubbles \
     run_phase "$apps_dir/uitests/fixtures/long-reply.json" mac_bubbles
+  run_recorded_phase "$phase_results" "$blocker" mac-long-chat \
+    run_phase "$apps_dir/uitests/fixtures/long-chat.json" mac_long_chat
   run_recorded_phase "$phase_results" "$blocker" mac-attachments \
     run_phase "$chat" mac_attachments
   run_recorded_phase "$phase_results" "$blocker" mac-pictures \
@@ -468,6 +470,8 @@ run_ios_phases() {
     run_phase "$apps_dir/uitests/fixtures/ideas.json" ios_ideas
   run_recorded_phase "$phase_results" "$blocker" ios-bubbles \
     run_phase "$apps_dir/uitests/fixtures/long-reply.json" ios_bubbles
+  run_recorded_phase "$phase_results" "$blocker" ios-long-chat \
+    run_phase "$apps_dir/uitests/fixtures/long-chat.json" ios_long_chat
   run_recorded_phase "$phase_results" "$blocker" ios-attachments \
     run_phase "$chat" ios_attachments
   run_recorded_phase "$phase_results" "$blocker" ios-pictures \

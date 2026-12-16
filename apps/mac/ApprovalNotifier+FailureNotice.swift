@@ -21,11 +21,13 @@ extension ApprovalNotifier {
         content.body = notice.body(locale: .current)
         content.sound = .default
         content.categoryIdentifier = Self.failedCategoryID
-        content.userInfo = [
-            Self.approvalIDKey: approvalID,
-            Self.failureTapKey: notice == .couldNotSend
-                ? Self.failureTapApprovals : Self.failureTapUpdate,
-        ]
+        // The notice's own user info carries its kind, the same shape
+        // the iPhone posts, so the presentation rule reads it
+        // (task 884); the tap keys are this app's addition.
+        var userInfo: [AnyHashable: Any] = notice.userInfo(approvalID: approvalID)
+        userInfo[Self.failureTapKey] =
+            notice == .couldNotSend ? Self.failureTapApprovals : Self.failureTapUpdate
+        content.userInfo = userInfo
         let request = UNNotificationRequest(
             identifier: notice.requestIdentifier(approvalID: approvalID),
             content: content,
