@@ -110,7 +110,7 @@ async def _finish_watchdog(launcher: RunLauncher, run_id: str, terminal: TryEndG
     assert not launcher.is_active(run_id)
     assert pending_retries(launcher.settings.database_path) == []
     # Join the watchdog's finalization so the assertions below cannot race its bookkeeping.
-    joined = asyncio.create_task(launcher.stop(run_id))
+    joined = asyncio.create_task(launcher.stop(run_id, reason="owner"))
     await entered()
     terminal.release.set()
     assert await asyncio.wait_for(joined, HANG_GUARD_SECONDS) == "stopped"
@@ -185,7 +185,7 @@ def test_an_ineligible_scheduled_end_never_retries(
             else:
                 terminal.release.set()
                 if ending == "owner_stop":
-                    assert await launcher.stop(run_id) == "stopped"
+                    assert await launcher.stop(run_id, reason="owner") == "stopped"
                     assert run_events(settings, run_id) == [("error", "interrupted")]
                 else:
                     await launcher.stop_for_no_progress(run_id)
