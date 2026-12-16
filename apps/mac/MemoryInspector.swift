@@ -10,17 +10,20 @@ import SwiftUI
 /// pencil as the iPhone profile, on the same MaxKit rename (review-423).
 struct MemoryInspector: View {
     @Environment(\.scenePhase) private var scenePhase
+    /// Owned by the root, not this panel: closing the inspector,
+    /// switching its segment or going offline removes this view, and
+    /// the draft being edited must survive all three (task 728).
+    let documents: MemoryDocumentsSession
+    private var soul: MemoryDocumentSession { documents.soul }
+    private var memory: MemoryDocumentSession { documents.memory }
     @State private var identity: MemoryDocumentSession
-    @State private var soul: MemoryDocumentSession
-    @State private var memory: MemoryDocumentSession
     @State private var viewing: MemoryDocumentSession?
     @State private var renaming = false
     @State private var renameDraft = ""
 
-    init(client: MaxClient) {
+    init(documents: MemoryDocumentsSession, client: MaxClient) {
+        self.documents = documents
         _identity = State(initialValue: MemoryDocumentSession(file: .identity, client: client))
-        _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
-        _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
     }
 
     var body: some View {
