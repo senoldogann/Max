@@ -18,7 +18,6 @@ extension MacRootView {
         // session's last frames; the reconnect must not adopt them.
         heldLive = nil
         dropSessions()
-        chatSearchText = ""
         // The share inbox clears with the erase (task 673), before
         // the reconnect binds a drain that could send its shares
         // into the erased engine. Settings started the same clear;
