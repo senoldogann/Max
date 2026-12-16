@@ -77,6 +77,32 @@ def test_generate_runs_the_prompt_and_the_post_lands_in_the_feed(tmp_path: Path)
         assert item["status"] == "done"
 
 
+def test_generate_stores_picture_from_cited_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = TurnProvider([[TextDelta("Today: https://example.com/a"), Done()]])
+    seen: list[str] = []
+
+    class _Pictures:
+        @classmethod
+        def on_this_mac(cls, _settings: Settings) -> "_Pictures":
+            return cls()
+
+        async def for_reply(self, reply: str) -> str | None:
+            seen.append(reply)
+            return "media-1"
+
+    monkeypatch.setattr("maxd.api.run_execute.FeedPictures", _Pictures)
+    with _client(tmp_path, provider) as (settings, client, _app):
+        _set_prompt(client)
+        run_id = client.post("/v1/feed/generate").json()["run_id"]
+        runs = RunStore(settings.database_path)
+        wait_for(lambda: (r := runs.get_run(run_id)) is not None and r.status == "done", "finish")
+        [item] = client.get("/v1/feed?limit=10").json()
+        assert item["picture_id"] == "media-1"
+        assert seen == ["Today: https://example.com/a"]
+
+
 def test_second_generate_is_refused_while_one_is_running(tmp_path: Path) -> None:
     provider = TurnProvider([None])  # hangs until stopped
     with _client(tmp_path, provider) as (_settings, client, _app):
