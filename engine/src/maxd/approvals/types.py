@@ -62,6 +62,10 @@ type ApprovalOpenRefusal = Literal[
 #: device's proof key, or by its bearer alone on a device with no
 #: proof key. None on rows decided before it was recorded.
 type DecidedCredentialKind = Literal["bearer", "device_proof"]
+#: An approval card's decided kind: the credential kinds above, plus
+#: ``never_ask`` when the mode resolved the card (task 830), never a
+#: phantom owner tap. Secret requests keep the narrower type.
+type ApprovalDecidedKind = Literal["bearer", "device_proof", "never_ask"]
 #: The closed set of glyphs an approval card may carry. The apps map each
 #: kind to their own icon; an unknown kind from a newer engine reads as
 #: generic there, so adding a kind here never breaks an older app.
@@ -206,7 +210,7 @@ class Approval:
     created_at: str
     decided_at: str | None
     decided_by_device: int | None
-    decided_credential_kind: DecidedCredentialKind | None = None
+    decided_credential_kind: ApprovalDecidedKind | None = None
     #: The run's conversation and its display title, and the schedule when
     #: the run came from one, so the apps can say which chat or scheduled
     #: job an approval belongs to. None on rows read before the list

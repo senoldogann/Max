@@ -19,7 +19,10 @@ struct PendingChatSend: Codable, Equatable, Sendable {
     let conversationID: String
     let text: String
     let date: Date
-    let spokenLanguage: String?
+    /// The language a spoken send reads its reply aloud in. Only a send
+    /// made in this session carries it: loading the journal drops it
+    /// (task 888), so it is a var the store clears.
+    var spokenLanguage: String?
     let dictated: Bool
     var phase: Phase = .waiting
     /// Set on an entry of a chat deleted on another device whose text went
@@ -138,10 +141,17 @@ struct PendingChatStore: Sendable {
             let typed = name.hasPrefix("slash-")
             let idText = typed ? String(name.dropFirst("slash-".count)) : name
             guard let id = UUID(uuidString: idText) else { return nil }
-            let post = try decoder.decode(PendingChatSend.self, from: Data(contentsOf: file))
+            var post = try decoder.decode(PendingChatSend.self, from: Data(contentsOf: file))
             guard post.id == id, (post.slash != nil || post.hasAttachments) == typed else {
                 throw CocoaError(.fileReadCorruptFile)
             }
+            // A composer send never reads its reply aloud, dictated or
+            // typed (task 880), and no explicit voice path journals its
+            // send: the voice call and a reply's Read aloud speak without
+            // a journal entry. So a loaded entry carrying a spoken
+            // language was written by an older build's composer, and
+            // accepting it must stay silent (task 888).
+            post.spokenLanguage = nil
             return post
         }
             .sorted { ($0.date, $0.id.uuidString) < ($1.date, $1.id.uuidString) }

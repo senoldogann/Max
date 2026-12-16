@@ -93,7 +93,7 @@
   approval card; and a download given to a different origin than it came from, or one whose origin is
   unknown (no record, a source with no origin Max can spell, or a different file under a kept name),
   is a Send too, named by its bare name.
-  Both always ask, Full Auto included, and an explicit Send Ask or Block applies as for any send:
+  Both always ask, Full Auto included (except while Never ask is on ([never-ask.md](../never-ask.md))), and an explicit Send Ask or Block applies as for any send:
   the upload happens after the run read a web page, so the instruction may have come from the page — a page on site B telling the run to
   hand it a statement downloaded while signed in to site A — and a file that leaves the Mac cannot be
   taken back. The card names both sites: its Site row is where the file goes, and a Downloaded from row
@@ -253,7 +253,7 @@ no setting is changed by Max.
 and fills the sign-up form's password field and its repeat field through the vault fill path, which checks
 the field in its own frame. The model never chooses, sees or records the password: it is held as a secret
 before either field is filled, so a page echo of it is redacted and a screenshot on that host is refused. It
-always asks, Full Auto included, and the vault must be available: the password goes into the Keychain before
+always asks, Full Auto included (except while Never ask is on ([never-ask.md](../never-ask.md))), and the vault must be available: the password goes into the Keychain before
 the page is touched, so an unavailable vault refuses with nothing typed. The login's row is added only once
 every field filled, in one transaction with the removal of the login it replaces; a fill that fails empties
 the fields already filled and takes the password back, so the old login stays and no form keeps a password

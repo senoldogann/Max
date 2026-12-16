@@ -12,21 +12,26 @@ Live view, Soul and Memory) at the right.
 
 - **Window:** no toolbar and no title text; the traffic lights sit in the rail's top area.
   The chat sits in a centered column at most 720 pt wide (`readableColumn()`), the composer's
-  edges level with the bubbles, with a floating "Chats" pill top-left and the status pill
-  top-right. Pages carry their own `screenTitle` until the page frame (step 5) lands.
+  edges level with the bubbles, with no top-left pill (the chat list is the command
+  palette, below) and the status pill top-right. Pages carry their own `screenTitle`
+  until the page frame (step 5) lands.
   Chat dress (step 2): bubbles at radius 18 with 16/12 padding and `macChatBody` text
   (16 pt, 1.45 line height; iOS keeps radius 22 and `body`), the composer a floating
   64 pt Liquid Glass pill, hover actions beside a bubble
   (`reply`, `copy`, and `ellipsis` for the same items the right-click menu holds), and date
   separators centered `caption` in the column.
 - **Rail:** the glyphs, selection tint and shortcuts follow [the Mac rail](../mac-design.md#window-frame-and-icon-rail).
-  Search and the "Chats" pill open
-  the chat list panel: a 340 pt popover with the "Search chats" field (28 pt, `surfaceMuted`,
-  radius 8, clear button), every chat newest first with preview and relative time, the open
-  one selected, and New chat pinned at the foot. A chat row's context menu renames it or
-  deletes it ("Delete chat…"), and ⌫ asks the same only while that row has keyboard focus,
-  never while typing in search or the composer; deleting the open chat opens the newest
-  remaining chat, or a new one. Settings is the one entry at the foot of the rail, below the
+  Search (or ⌘K) opens the command palette, the chat list's one route since task 856
+  removed the "Chats" pill and panel ([Search](../mac-design.md#search)): a floating card
+  centered over the window with a search field, then "Recents" rows (icon, title, gray
+  snippet, time; pinned first, then newest) before typing, or the chats the engine's
+  `query` matched, ranked title first. Recents cap at eight and results at twelve; while
+  the cap hides chats, a "Show all chats" row under the list lifts it in place, reachable
+  with the arrows and `Return` like any row. A row's context menu and VoiceOver actions
+  rename (the inline editor, 1–120 characters), pin and delete (the shared confirmation
+  naming the chat). `↑`/`↓` move, `Return` opens, `Esc` or a click on the scrim closes.
+  Until local matches exist the palette searches chats only and says so in its footer,
+  with no dead rows. Settings is the one entry at the foot of the rail, below the
   destinations: the `settings` glyph at the rail's metrics, opening the Settings window.
 - **Mascot:** the rail keeps its own mascot (capped at 56 pt) in every
   state. The large mascot has one place at a time: the inspector header

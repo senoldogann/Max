@@ -12,9 +12,10 @@ v2 after patch 230 was rejected.
 1. The model never sees a password or card number. The engine fills a vault entry into a field by
    reference (`fill_secret(ref, field)`). The trail records that a secret was filled and its
    length; the model does not even get the length.
-2. Every saved-card payment needs a one-tap owner approval, even in `full_auto`. With SOUL.md
-   writes this is an exception to "full_auto never asks", because a prompt-injected page could
-   otherwise spend.
+2. Every saved-card payment needs a one-tap owner approval, even in `full_auto`, except while Never ask is on ([never-ask.md](never-ask.md)).
+   With SOUL.md writes this is an exception to "full_auto never asks", because a prompt-injected page could
+   otherwise spend. Under Never ask a saved-card payment runs without a card: the owner's accepted risk
+   (2026-12-16).
 3. The vault lives in the macOS Keychain. Import runs only with Chrome closed and only with
    explicit owner consent in the Mac setup.
 

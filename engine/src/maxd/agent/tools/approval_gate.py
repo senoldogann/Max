@@ -19,7 +19,7 @@ from functools import partial
 from time import perf_counter
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.taint import asks_when_tainted, effective_taint
+from maxd.agent.taint import effective_taint
 from maxd.agent.tools.desktop_card import UNSHOWABLE_TEXT, desktop_card_target
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_card import ApprovalCard, build_card
@@ -27,7 +27,6 @@ from maxd.agent.tools.gate_card_binding import card_binding, card_run_outcome, p
 from maxd.agent.tools.gate_categories import (
     action_categories,
     always_asks,
-    applicable_categories,
     blocked_reason,
     blocking_category,
     never_asks,
@@ -35,23 +34,33 @@ from maxd.agent.tools.gate_categories import (
     risk_categories,
 )
 from maxd.agent.tools.gate_clipboard import clipboard_write_live
+from maxd.agent.tools.gate_never_ask import (
+    MODE_OFF_TEXT,
+    mode_live,
+    never_ask_outcome,
+)
 from maxd.agent.tools.gate_outcome import (
+    ENDED_TEXT,
     STEP_REASONS,
     GateOutcome,
     hard_deny_text,
-    unopened_card_outcome,
     write_gate_line,
 )
-from maxd.agent.tools.gate_refusals import LivePair, RunLiveness, live_check, step_refusal
+from maxd.agent.tools.gate_refusals import (
+    LivePair,
+    RunLiveness,
+    live_check,
+    refused_without_card,
+    step_refusal,
+)
+from maxd.agent.tools.gate_risk import risk_asks
 from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
-from maxd.approvals.types import ApprovalOpenRefusal
 from maxd.diagnostics.lines import GateReason
 from maxd.step_refused import RefusalReason, StepRefusal
-from maxd.store.gate_state import GateState, read_gate_state
+from maxd.store.gate_state import GateState, snapshot_gate_state
 from maxd.store.policy import (
     CategoryId,
     EffectiveResult,
-    PolicyCorruptError,
     PolicyStore,
     gate_result,
 )
@@ -59,7 +68,7 @@ from maxd.store.site_rules import SiteRule, site_rule_for
 from maxd.tool_step_targets import record_approval_step, record_cancelled_approval_step
 from maxd.tool_steps import note_step_refusal, utc_now_iso
 
-_ENDED = "This run has ended. The action was not taken."
+_ENDED = ENDED_TEXT
 
 
 class ApprovalGate:
@@ -73,44 +82,18 @@ class ApprovalGate:
         return partial(live_check, self.tokens, lambda run: self._snapshot(run, rule))
 
     def _snapshot(self, run: RunContext, rule: SiteRule | None = None) -> GateState:
-        """The policy and the run state, fresh, in one read.
-
-        Both stores sit on the one engine database, so the read is one
-        statement on one connection. A gate built over two databases
-        (no production wiring does) keeps the separate reads rather
-        than reading the run state from the policy's database.
-        Synchronous: async callers run it in a thread.
-        """
-        if self.policy.database_path == self.broker.store.database_path:
-            return read_gate_state(self.policy.database_path, run.run_id, rule)
-        try:
-            policy = self.policy.read()
-        except PolicyCorruptError:
-            policy = None
-        site_allowed = rule is not None and rule in self.policy.site_rules()
-        return GateState(policy, self.broker.store.is_running(run.run_id), site_allowed)
+        """``snapshot_gate_state`` over this gate's stores."""
+        store = self.broker.store
+        return snapshot_gate_state(
+            self.policy, store.database_path, store.is_running, run.run_id, rule
+        )
 
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
-        """Whether ``check`` would ask because of the target's risk category.
-
-        Reads the policy fresh under the run's mode. Full Auto with Inherit never asks, so its
-        batches run whole, except a tainted ``web_fetch`` (task 358). A Block or an unreadable
-        policy is not an ask: ``check`` refuses that step.
-        """
+        """``risk_asks`` on a fresh policy read under the run's mode."""
         tainted = effective_taint(run, tool)
-        risks = risk_categories(tool, target, tainted)
-        if not risks:
-            return False
-        categories, _ = applicable_categories(tool, target, tainted)
-        try:
-            policy = self.policy.read()
-        except PolicyCorruptError:
-            return False
-        mode = run.approval_mode
-        results = {c: gate_result(c, policy.choice_for(c), mode, tainted) for c in categories}
-        if "block" in results.values():
-            return False
-        return asks_when_tainted(tool, tainted) or any(results.get(risk) == "ask" for risk in risks)
+        # Same snapshot helper as the decision (task 830).
+        policy = self._snapshot(run).policy if risk_categories(tool, target, tainted) else None
+        return risk_asks(policy, run.approval_mode, tool, target, tainted)
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         """The gate's answer, and one sink line for it.
@@ -137,6 +120,7 @@ class ApprovalGate:
                     resolution=answer.resolution if answer is not None else None,
                     request_id=answer.request_id if answer is not None else None,
                     reason="ended",
+                    never_ask=answer.never_ask if answer is not None else False,
                 ),
             )
             raise
@@ -199,8 +183,11 @@ class ApprovalGate:
                 "policy_unreadable",
                 "policy_unreadable",
             )
+        never_ask = state.policy.never_ask
         results: dict[CategoryId, EffectiveResult] = {
-            category: gate_result(category, state.policy.choice_for(category), mode, tainted)
+            category: gate_result(
+                category, state.policy.choice_for(category), mode, tainted, never_ask
+            )
             for category in categories
         }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
@@ -211,6 +198,22 @@ class ApprovalGate:
         )
         if card_outcome is not None:
             return card_outcome
+        if never_ask:
+            # Block refused above; the mode allows the rest (task 830).
+            return await never_ask_outcome(
+                self.broker,
+                self.tokens,
+                self._live_for(rule),
+                run,
+                tool,
+                target,
+                categories,
+                primary,
+                forced,
+                state,
+                state.policy,
+                tainted,
+            )
         if "ask" in results.values() and refuses_instead_of_asking(tool):
             # No card, no step refusal: a card picture fetch goes without and
             # the tool call still succeeds (task 626 review); no reason is set.
@@ -247,7 +250,9 @@ class ApprovalGate:
         card = build_card(
             run, tool, shown, categories, primary, rule, offered, state.policy.revision
         )
-        return await self._ask(run, tool, shown, categories, primary, card, live, live_refusal)
+        return await self._ask(
+            run, tool, shown, categories, primary, card, live, live_refusal, rule, tainted
+        )
 
     async def _ask(
         self,
@@ -259,6 +264,8 @@ class ApprovalGate:
         card: ApprovalCard,
         live: Callable[[], bool],
         live_refusal: Callable[[], StepRefusal | None],
+        rule: SiteRule | None,
+        tainted: bool,
     ) -> GateOutcome:
         started = perf_counter()
         started_at = utc_now_iso()
@@ -276,11 +283,22 @@ class ApprovalGate:
             refusal = answer.refusal if answer.refusal is not None else "not_running"
             if refusal == "not_running":
                 record_approval_step(run, tool, target, None, started_at, started)
-            return await self._refused_without_card(
-                run, tool, target, categories, primary, card.summary, refusal
+            return await refused_without_card(
+                self._snapshot, run, tool, target, categories, primary, card.summary, refusal
             )
         return await self._answered(
-            run, tool, target, categories, card, answer, started_at, started, live, live_refusal
+            run,
+            tool,
+            target,
+            categories,
+            card,
+            answer,
+            started_at,
+            started,
+            live,
+            live_refusal,
+            rule,
+            tainted,
         )
 
     async def _answered(
@@ -295,6 +313,8 @@ class ApprovalGate:
         started: float,
         live: Callable[[], bool],
         live_refusal: Callable[[], StepRefusal | None],
+        rule: SiteRule | None,
+        tainted: bool,
     ) -> GateOutcome:
         """The decision once the owner answered the card."""
         status = answer.resolution
@@ -302,7 +322,9 @@ class ApprovalGate:
         presentation = card.presentation
 
         def outcome(decision: GateDecision, reason: GateReason | None) -> GateOutcome:
-            return GateOutcome(decision, True, status, answer.request_id, reason)
+            return GateOutcome(
+                decision, True, status, answer.request_id, reason, never_ask=answer.never_ask
+            )
 
         try:
             record_approval_step(run, tool, target, status, started_at, started)
@@ -342,6 +364,14 @@ class ApprovalGate:
             return outcome(GateDecision(False, _ENDED), "ended")
         if binding is not None:
             run.activity.approve_card(*binding)
+        if answer.never_ask:
+            # Mode-resolved card: toggle-off before dispatch refuses;
+            # live carries the basis for later steps (task 830).
+            if state.policy is None or not state.policy.never_ask:
+                return outcome(GateDecision(False, MODE_OFF_TEXT), None)
+            live, live_refusal = mode_live(
+                self._live_for(rule), run, tool, categories, categories[0], target, tainted, True
+            )
         # Bound to the offered revision; a change grants nothing (task 392).
         if (
             answer.scope == "run"
@@ -363,37 +393,3 @@ class ApprovalGate:
                 tainted_at_check=False,
             )
         return outcome(GateDecision(True, live=live, live_refusal=live_refusal), None)
-
-    async def _refused_without_card(
-        self,
-        run: RunContext,
-        tool: str,
-        target: ToolTarget,
-        categories: tuple[CategoryId, ...],
-        primary: CategoryId,
-        summary: str,
-        refusal: ApprovalOpenRefusal,
-    ) -> GateOutcome:
-        """The truthful refusal when no card opened (task 424)."""
-        match refusal:
-            case "blocked":
-                # A Block landed between the policy read and the card
-                # opening; the store left no pending card to allow.
-                # One fresh snapshot, off the loop (task 397).
-                state = await asyncio.to_thread(self._snapshot, run)
-                blocking = blocking_category(state, categories, run.approval_mode)
-                reason: RefusalReason = (
-                    "blocked_by_policy" if state.policy is not None else "policy_unreadable"
-                )
-                return GateOutcome(
-                    GateDecision(
-                        False,
-                        blocked_reason(blocking or primary),
-                        step_refusal=step_refusal(reason, run, tool, categories, primary, target),
-                    ),
-                    reason="block",
-                )
-            case "not_running":
-                return GateOutcome(GateDecision(False, _ENDED), reason="ended")
-            case "already_pending" | "earlier_denied" | "earlier_expired":
-                return unopened_card_outcome(refusal, summary)
