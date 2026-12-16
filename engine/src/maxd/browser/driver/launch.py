@@ -1,38 +1,62 @@
 """Launch Chrome on Max's persistent profile: the one launch call ChromeSession makes."""
 
+import asyncio
+
 from playwright.async_api import BrowserContext, Playwright, async_playwright
 
 from maxd.browser.driver.types import BrowserConfig
+from maxd.browser.profile.keychain import (
+    KeychainMode,
+    parse_marker,
+    playwright_defaults_to_drop,
+    read_keychain_mode,
+)
+from maxd.browser.profile.preferences import (
+    HIDE_CRASH_BUBBLE,
+    keep_session_cookies,
+    turn_off_chrome_saving,
+)
 
 
-def ignored_default_args(channel: str | None) -> list[str]:
+def ignored_default_args(channel: str | None, mode: KeychainMode | None = None) -> list[str]:
     """Playwright default switches Max's Chrome must not start with.
 
     ``--enable-automation`` would announce automation, so it is always
-    dropped. Branded Chrome (``channel`` set) also drops Playwright's
-    mock-keychain switches: with them, Chrome encrypts the profile's
-    cookies with a public constant instead of the macOS
-    ``Chrome Safe Storage`` Keychain key, so anyone who can read the
-    profile directory can decrypt them, and cookies copied from the
-    owner's Chrome (encrypted under the real key) cannot be read.
-    The bundled Chromium (``channel`` is None, tests and CI) keeps them,
-    so a test run never creates or reads an item in the login Keychain.
+    dropped. The keychain switches follow the profile's marker
+    (``mode``; inferred from ``channel`` when the profile has none):
+    a ``system`` profile drops Playwright's mock-keychain switches —
+    with them, Chrome encrypts the profile's cookies with a public
+    constant instead of the macOS ``Chrome Safe Storage`` Keychain
+    key, so anyone who can read the profile directory can decrypt
+    them, and cookies copied from the owner's Chrome (encrypted under
+    the real key) cannot be read. A ``mock`` profile keeps them, so
+    the bundled Chromium in tests and CI never creates or reads an
+    item in the login Keychain, and a profile written with the mock
+    key stays readable.
     Playwright's ``--disable-back-forward-cache`` default stays: a history
     move then always brings a response, so the page keeps a known server.
     A restored page would read as local anyway, because a document that
     commits without its response has no known server (review 523 r2).
     """
-    if channel is None:
-        return ["--enable-automation"]
-    return ["--enable-automation", "--use-mock-keychain", "--password-store=basic"]
+    resolved = mode if mode is not None else parse_marker(None, channel)
+    return ["--enable-automation", *playwright_defaults_to_drop(resolved)]
 
 
 async def launch_context(config: BrowserConfig) -> tuple[Playwright, BrowserContext]:
     """Start Playwright and Chrome on the profile; stop Playwright if Chrome fails to start.
 
-    Downloads are accepted into Playwright's own temporary folder; the run's
+    The profile is always read with the keychain its marker records
+    (inferred from the channel when it has none), so an imported or
+    signed-in profile is never opened with the wrong key. Downloads
+    are accepted into Playwright's own temporary folder; the run's
     files adapter copies each one into the run's downloads folder.
     """
+    mode = await asyncio.to_thread(read_keychain_mode, config.profile_dir, config.channel)
+    # Session cookies (imported or signed in) survive the start only
+    # when the last run is said to have crashed (profile/preferences).
+    await asyncio.to_thread(keep_session_cookies, config.profile_dir, create=False)
+    # Nothing the sign-in window may have saved is filled by Chrome itself.
+    await asyncio.to_thread(turn_off_chrome_saving, config.profile_dir)
     playwright = await async_playwright().start()
     # Two explicit calls, so every argument stays typed: the
     # production launch, and the test launch that adds
@@ -59,11 +83,11 @@ async def launch_context(config: BrowserConfig) -> tuple[Playwright, BrowserCont
                 # banner. The bundled Chromium in CI keeps the
                 # default so it starts in a container.
                 chromium_sandbox=config.channel is not None,
-                # Do not announce automation, and use the real
-                # Keychain key instead of Playwright's mock keychain
-                # (see ignored_default_args). No JS or user-agent
-                # change.
-                ignore_default_args=ignored_default_args(config.channel),
+                # Do not announce automation, and read the profile with
+                # the keychain its marker records (see
+                # ignored_default_args). No JS or user-agent change.
+                ignore_default_args=ignored_default_args(config.channel, mode),
+                args=[HIDE_CRASH_BUBBLE],
             )
         else:
             context = await playwright.chromium.launch_persistent_context(
@@ -77,8 +101,8 @@ async def launch_context(config: BrowserConfig) -> tuple[Playwright, BrowserCont
                 accept_downloads=True,
                 ignore_https_errors=config.ignore_https_errors,
                 chromium_sandbox=config.channel is not None,
-                ignore_default_args=ignored_default_args(config.channel),
-                args=[f"--host-resolver-rules={config.host_resolver_rules}"],
+                ignore_default_args=ignored_default_args(config.channel, mode),
+                args=[HIDE_CRASH_BUBBLE, f"--host-resolver-rules={config.host_resolver_rules}"],
             )
     except BaseException:
         await playwright.stop()
