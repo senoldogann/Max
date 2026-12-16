@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Coroutine
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
@@ -16,6 +16,7 @@ from maxd.live.desktop import DesktopLiveHub
 from maxd.live.handoff import OwnerControl
 from maxd.memory import MemoryFiles
 from maxd.memory.writer import MemoryWriter
+from maxd.notify.presence import ClientPresence
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
 from maxd.run_watchers import RunWatchers
@@ -76,3 +77,6 @@ class EngineParts:
     #: The reflection trigger loop, run beside the scheduler in the
     #: lifespan. None when no memory maintenance is wired (tests).
     reflection_loop: Callable[[], Coroutine[object, object, None]] | None = None
+    #: Which clients report themselves in the foreground on the live
+    #: socket; the push notifier reads it (task 884).
+    presence: ClientPresence = field(default_factory=ClientPresence)

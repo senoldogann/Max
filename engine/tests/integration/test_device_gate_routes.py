@@ -269,7 +269,8 @@ def test_live_socket_accepts_only_an_active_device(
         assert reply["type"] == "websocket.send"
         assert json.loads(reply["text"]) == {
             "error": (
-                "expected watch browser, watch desktop, request key frame, stop, control, or input"
+                "expected watch browser, watch desktop, request key frame, "
+                "stop, control, input, or presence"
             )
         }
 
