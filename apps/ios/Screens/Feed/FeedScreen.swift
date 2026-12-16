@@ -92,6 +92,7 @@ struct FeedRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
+        .accessibilityIdentifier("feed-row")
     }
 
     private var accessibilityLabel: String {

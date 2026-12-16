@@ -121,6 +121,9 @@
                     viewer.waitForExistence(timeout: 2),
                     "the \(file) viewer did not open on the first click"
                 )
+                // Edit is offered once in every file's viewer, not in
+                // its more menu as well (task 905).
+                E2EHarness.assertMemoryViewerOffersEditOnce(in: app)
                 let done = app.buttons["memory-viewer-done"].firstMatch
                 XCTAssertTrue(done.waitForExistence(timeout: 5), "no Done in the \(file) viewer")
                 E2EHarness.activate(done)
