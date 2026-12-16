@@ -158,7 +158,10 @@ def _revoke_now(parts: EngineParts) -> Callable[[tuple[int, ...]], None]:
 
 async def _run_erase(settings: Settings, parts: EngineParts) -> EraseResult:
     """Stop, erase and settle; runs under the gate ``_erase`` holds."""
-    unclosed = await _quiet(settings, parts)
+    try:
+        unclosed = await _quiet(settings, parts)
+    finally:
+        await parts.launcher.erase_gate.drain_draft_sends()
     # Off the event loop: the erase does SQLite, VACUUM and file work.
     result = await asyncio.to_thread(
         erase_max, settings, (parts.ideas.store.locked(),), _revoke_now(parts)

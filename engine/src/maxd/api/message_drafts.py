@@ -6,6 +6,8 @@ is touched. Edit changes a pending draft's text; Discard closes it.
 """
 
 import asyncio
+from collections.abc import Callable, Coroutine
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -17,8 +19,11 @@ from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_categories import action_categories, blocked_reason
 from maxd.agent.tools.messages import MAX_SEND_CHARS, MessagesTools
-from maxd.messages.logic import text_refusal
-from maxd.messages.sender import AppleScriptSender
+from maxd.api.not_started import ERASE_IN_PROGRESS, ERASING_MESSAGE
+from maxd.engine_closing import EngineErasing
+from maxd.erase_gate import EraseGate
+from maxd.messages.logic import Recipient, text_refusal
+from maxd.messages.sender import AppleScriptSender, MessageSender
 from maxd.messages.store import ChatDatabase
 from maxd.response_model import ResponseModel
 from maxd.store.conversation_taint import ConversationTaintStore
@@ -112,56 +117,44 @@ async def _admit(
     return draft
 
 
-def register_message_drafts(router: APIRouter, database_path: Path) -> None:
-    """Mount the message draft card actions on the protected router."""
-    store = MessageDraftStore(database_path)
-    tools = MessagesTools(
-        _CardApprovedGate(PolicyStore(database_path)),
-        ChatDatabase(),
-        AppleScriptSender(),
-    )
+@dataclass(slots=True)
+class _DraftSender:
+    """Check the erase gate at dispatch, after the current policy was read."""
 
+    base: MessageSender
+    erase_gate: EraseGate
+    started: bool = field(init=False, default=False)
+
+    async def send(self, recipient: Recipient, text: str) -> None:
+        self.erase_gate.refuse()
+        self.started = True
+        await self.base.send(recipient, text)
+
+
+async def _await_send(job: asyncio.Task[MessageDraftOut], sender: _DraftSender) -> MessageDraftOut:
+    try:
+        return await asyncio.shield(job)
+    except asyncio.CancelledError:
+        # No await between checking entry and cancelling. Once the adapter
+        # owns delivery, let its normal timeout and durable settle run.
+        if not sender.started:
+            job.cancel()
+        while not job.done():
+            try:
+                await asyncio.shield(job)
+            except asyncio.CancelledError:
+                continue
+        _ = await job
+        raise
+
+
+def _register_draft_management(router: APIRouter, store: MessageDraftStore) -> None:
     @router.get("/v1/message-drafts/{draft_id}")
     async def get_message_draft(draft_id: str) -> MessageDraftOut:
         draft = await asyncio.to_thread(store.get, draft_id)
         if draft is None:
             raise HTTPException(status_code=404, detail="message draft not found")
         return _out(draft, draft.status)
-
-    @router.post("/v1/message-drafts/{draft_id}/send")
-    async def send_message_draft(draft_id: str, body: MessageDraftSendBody) -> MessageDraftOut:
-        claim = uuid4().hex
-        admitting = asyncio.create_task(
-            _admit(store, draft_id, "sending", claim=claim, revision=body.revision)
-        )
-        try:
-            draft = await asyncio.shield(admitting)
-        except asyncio.CancelledError:
-            # SQLite may still commit in its worker, but delivery has not started.
-            await admitting
-            await asyncio.to_thread(store.settle, draft_id, claim, "pending")
-            raise
-        outcome: SendOutcome = "delivery_unknown"
-        try:
-            tainted = await asyncio.to_thread(
-                ConversationTaintStore(database_path).is_tainted, draft.conversation_id
-            )
-            run = RunContext(
-                draft.run_id, "full_auto", None, draft.conversation_id, ConversationTaint(tainted)
-            )
-            result = await tools.send(run, {"to": draft.recipient, "text": draft.text})
-            if result.error_code in ("timeout", "other"):
-                raise HTTPException(409, detail={"code": "draft_delivery_unknown"})
-            if result.is_error:
-                outcome = "pending"
-                raise HTTPException(status_code=409, detail=result.text)
-            outcome = "sent"
-        finally:
-            write = asyncio.to_thread(store.settle, draft_id, claim, outcome)
-            settled = await asyncio.shield(write)
-        if not settled:
-            raise HTTPException(409, detail={"code": "draft_delivery_unknown"})
-        return _out(draft, "sent")
 
     @router.put("/v1/message-drafts/{draft_id}")
     async def edit_message_draft(draft_id: str, body: MessageDraftEditBody) -> MessageDraftOut:
@@ -172,3 +165,82 @@ def register_message_drafts(router: APIRouter, database_path: Path) -> None:
     @router.delete("/v1/message-drafts/{draft_id}")
     async def discard_message_draft(draft_id: str) -> MessageDraftOut:
         return _out(await _admit(store, draft_id, "discarded"), "discarded")
+
+
+def _draft_send(
+    store: MessageDraftStore, erase_gate: EraseGate
+) -> Callable[[str, str, _DraftSender], Coroutine[object, object, MessageDraftOut]]:
+    policy_gate = _CardApprovedGate(PolicyStore(store.database_path))
+    reader = ChatDatabase()
+
+    async def send(draft_id: str, revision: str, sender: _DraftSender) -> MessageDraftOut:
+        tools = MessagesTools(policy_gate, reader, sender)
+        erase_gate.refuse()
+        claim = uuid4().hex
+        admitting = asyncio.create_task(
+            _admit(store, draft_id, "sending", claim=claim, revision=revision)
+        )
+        try:
+            draft = await asyncio.shield(admitting)
+        except asyncio.CancelledError:
+            # SQLite may still commit in its worker, but delivery has not started.
+            await admitting
+            await asyncio.to_thread(store.settle, draft_id, claim, "pending")
+            raise
+        except HTTPException:
+            erase_gate.refuse()
+            raise
+        outcome: SendOutcome = "delivery_unknown"
+        try:
+            tainted = await asyncio.to_thread(
+                ConversationTaintStore(store.database_path).is_tainted, draft.conversation_id
+            )
+            run = RunContext(
+                draft.run_id, "full_auto", None, draft.conversation_id, ConversationTaint(tainted)
+            )
+            result = await tools.send(run, {"to": draft.recipient, "text": draft.text})
+            if not sender.started:
+                erase_gate.refuse()
+            if result.error_code in ("timeout", "other"):
+                raise HTTPException(409, detail={"code": "draft_delivery_unknown"})
+            if result.is_error:
+                outcome = "pending"
+                raise HTTPException(status_code=409, detail=result.text)
+            outcome = "sent"
+        except (EngineErasing, asyncio.CancelledError):
+            if not sender.started:
+                outcome = "pending"
+            raise
+        finally:
+            write = asyncio.to_thread(store.settle, draft_id, claim, outcome)
+            settling = asyncio.create_task(write)
+            try:
+                settled = await asyncio.shield(settling)
+            except asyncio.CancelledError:
+                await settling
+                raise
+        if not settled:
+            raise HTTPException(409, detail={"code": "draft_delivery_unknown"})
+        return _out(draft, "sent")
+
+    return send
+
+
+def register_message_drafts(router: APIRouter, database_path: Path, erase_gate: EraseGate) -> None:
+    """Mount the message draft card actions on the protected router."""
+    store = MessageDraftStore(database_path)
+    _register_draft_management(router, store)
+    send = _draft_send(store, erase_gate)
+    dispatcher = AppleScriptSender()
+
+    @router.post("/v1/message-drafts/{draft_id}/send")
+    async def send_message_draft(draft_id: str, body: MessageDraftSendBody) -> MessageDraftOut:
+        try:
+            with erase_gate.draft_send():
+                sender = _DraftSender(dispatcher, erase_gate)
+                sending = asyncio.create_task(send(draft_id, body.revision, sender))
+                return await _await_send(sending, sender)
+        except EngineErasing:
+            raise HTTPException(
+                409, detail={"code": ERASE_IN_PROGRESS, "error": ERASING_MESSAGE}
+            ) from None
