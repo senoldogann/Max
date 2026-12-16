@@ -12,6 +12,9 @@
  * child is responsible for itself and starts with no grants.
  *
  * Usage: MaxShellHelper -- <program> [arguments...]
+ * The explicit --pty mode requires a fresh session with terminal stdio
+ * and only accepts the fixed sandbox executable. It never falls back
+ * to ordinary pipe-backed execution.
  * The child's stdin, stdout, stderr, working directory and environment
  * are this process's, which maxd sets. The helper waits, hands the
  * signals it receives on to the child, and ends as the child ended
@@ -25,6 +28,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -46,12 +50,39 @@ static void hand_on(int signal_number) {
   }
 }
 
+static bool attach_terminal(void) {
+  /* maxd creates a new session and passes the same slave as fd 0/1/2.
+   * Inheriting those fds does not itself make the terminal controlling. */
+  if (getsid(0) != getpid() || !isatty(STDIN_FILENO)
+      || !isatty(STDOUT_FILENO) || !isatty(STDERR_FILENO)) {
+    fprintf(stderr, "MaxShellHelper: PTY mode needs a new session and terminal stdio\n");
+    return false;
+  }
+  if (ioctl(STDIN_FILENO, TIOCSCTTY, 0) < 0
+      || tcgetpgrp(STDIN_FILENO) != getpgrp()) {
+    fprintf(stderr, "MaxShellHelper: cannot attach the controlling terminal\n");
+    return false;
+  }
+  return true;
+}
+
 int main(int argc, char **argv) {
-  if (argc < 3 || strcmp(argv[1], "--") != 0) {
-    fprintf(stderr, "usage: MaxShellHelper -- <program> [arguments...]\n");
+  const bool pty = argc > 1 && strcmp(argv[1], "--pty") == 0;
+  const int separator = pty ? 2 : 1;
+  if (argc <= separator + 1 || strcmp(argv[separator], "--") != 0) {
+    fprintf(stderr, "usage: MaxShellHelper [--pty] -- <program> [arguments...]\n");
     return 64;
   }
-  char **arguments = &argv[2];
+  char **arguments = &argv[separator + 1];
+  if (pty) {
+    if (strcmp(arguments[0], "/usr/bin/sandbox-exec") != 0) {
+      fprintf(stderr, "MaxShellHelper: PTY mode requires the sandbox executable\n");
+      return 64;
+    }
+    if (!attach_terminal()) {
+      return 71;
+    }
+  }
 
   /* Signals are blocked before hand_on is installed, so none is caught
    * and dropped while child is still 0; the child starts with this

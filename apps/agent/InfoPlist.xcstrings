@@ -49,6 +49,22 @@
         }
       }
     },
+    "NSContactsUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max looks up a contact’s phone number or email address when you ask."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, istediğinde bir kişinin telefon numarasını veya e-posta adresini arar."
+          }
+        }
+      }
+    },
     "NSRemindersFullAccessUsageDescription" : {
       "localizations" : {
         "en" : {

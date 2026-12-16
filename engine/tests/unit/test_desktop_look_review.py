@@ -4,7 +4,7 @@ the character cap and fence, expand age and refusals, carried refs."""
 import asyncio
 from time import monotonic
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, Snapshot
@@ -12,7 +12,7 @@ from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 from unit.test_desktop_look import DenseDriver
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def _region_ref(text: str, label: str) -> str:

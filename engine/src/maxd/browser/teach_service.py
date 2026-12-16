@@ -83,6 +83,13 @@ class TeachService:
             review=draft.review_steps,
         )
 
+    def tab_open(self) -> bool:
+        """Whether a lesson tab is open, or a lesson call may be opening or
+        closing one right now: profile work refuses then rather than close
+        Chrome under the lesson (PR #418 review)."""
+        active = self._active
+        return self._lock.locked() or (active is not None and active.tab is not None)
+
     def _selected(self, lesson_id: str) -> _Lesson:
         active = self._active
         if active is None or active.id != lesson_id:

@@ -11,6 +11,9 @@ struct ProfileSheet: View {
 
     let connection: IOSConnection
     let chatSession: ChatSession?
+    /// The segment the root last asked for: the opening one, and the
+    /// one a push tap asks for while the sheet is already up.
+    let initialSegment: ProfileSegmentedBar.Segment
     /// Opens one conversation from an activity row: the sheet closes first, so
     /// the chat comes up on the screen the feed uses too.
     let onOpenConversation: (String) -> Void
@@ -28,6 +31,14 @@ struct ProfileSheet: View {
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
+    /// The top bar's plus asked the Schedules segment for its empty editor.
+    @State private var creatingSchedule = false
+    /// The client the Live view segment last ran on, kept through an
+    /// offline switch so a short engine restart never closes the browser
+    /// sheet or the desktop stream the owner has open.
+    @State private var liveClient: MaxClient?
+    /// What the Live view segment has open, reported by the segment.
+    @State private var liveOpen: LiveOpenSurfaces = []
 
     init(
         connection: IOSConnection,
@@ -40,6 +51,7 @@ struct ProfileSheet: View {
     ) {
         self.connection = connection
         self.chatSession = chatSession
+        self.initialSegment = initialSegment
         self.initialSoulFile = initialSoulFile
         self.onOpenConversation = onOpenConversation
         self.unavailableButton = unavailableButton
@@ -49,6 +61,9 @@ struct ProfileSheet: View {
         _activitySession = State(initialValue: sessions.activity)
         _schedulesSession = State(initialValue: sessions.schedules)
         _approvalsSession = State(initialValue: sessions.approvals)
+        if case .connected(let client, _) = connection {
+            _liveClient = State(initialValue: client)
+        }
     }
 
     /// The sessions for one connection: fresh clients while connected,
@@ -83,6 +98,28 @@ struct ProfileSheet: View {
         activitySession = sessions.activity
         schedulesSession = sessions.schedules
         approvalsSession = sessions.approvals
+        if case .connected(let client, _) = connection {
+            liveClient = client
+        }
+        liveOpen = LiveOfflineHold.surfaces(open: liveOpen, phase: connection.livePhase)
+        if liveOpen.isEmpty, !connection.isConnected {
+            liveClient = nil
+        }
+    }
+
+    /// The client the Live view segment runs on: the current one while
+    /// connected; while offline, the last one, but only when the segment
+    /// has a stream open (`LiveOfflineHold`), so its sheet and streams
+    /// stay and keep retrying until maxd is back. Nil shows why there is
+    /// no connection instead.
+    private var liveSegmentClient: MaxClient? {
+        guard LiveOfflineHold.keepsLiveView(open: liveOpen, phase: connection.livePhase) else {
+            return nil
+        }
+        if case .connected(let client, _) = connection {
+            return client
+        }
+        return liveClient
     }
 
     /// Every segment starts 16 pt under the bar and pads only its sides and
@@ -100,7 +137,15 @@ struct ProfileSheet: View {
         }
         .background(MaxTheme.ColorToken.background.color)
         .onAppear { onVisibleSegment(segment) }
+        // A push tap while the sheet is up asks for another segment by
+        // rewriting the presented item; the sheet's own segment state
+        // follows it here, or the tap landed nowhere (task 433, M98).
+        .onChange(of: initialSegment) { _, segment in select(segment) }
         .onChange(of: connection.key) { _, _ in rebuildSessions() }
+        .onChange(of: segment) { _, segment in
+            // Leaving the segment stops its streams, so nothing is held open.
+            if segment != .liveView { liveOpen = [] }
+        }
     }
 
     private func select(_ segment: ProfileSegmentedBar.Segment) {
@@ -109,8 +154,9 @@ struct ProfileSheet: View {
     }
 
     /// The avatar sits in the same row as the close circle, level with it,
-    /// as in the reference. A clear 44 pt frame balances the close circle
-    /// so the avatar stays centered.
+    /// as in the reference. The trailing 44 pt slot balances the close
+    /// circle so the avatar stays centered; on Schedules it holds the plus
+    /// that adds one, mirroring the close circle (owner, 2026-12-15).
     private var topBar: some View {
         HStack {
             CircleIconButton(icon: .close, label: String(localized: "Close the profile"), diameter: 44) {
@@ -120,6 +166,18 @@ struct ProfileSheet: View {
             Spacer()
             avatar
             Spacer()
+            trailingControl
+        }
+    }
+
+    @ViewBuilder
+    private var trailingControl: some View {
+        if segment == .schedules, schedulesSession != nil {
+            CircleIconButton(icon: .plus, label: SchedulesScreen.createLabel, diameter: 44) {
+                creatingSchedule = true
+            }
+            .accessibilityIdentifier("schedules-create")
+        } else {
             Color.clear.frame(width: 44, height: 44)
         }
     }
@@ -205,6 +263,7 @@ struct ProfileSheet: View {
             if let schedulesSession {
                 SchedulesScreen(
                     embeddedSession: schedulesSession,
+                    createRequest: $creatingSchedule,
                     onOpenConversation: { id in
                         dismiss()
                         onOpenConversation(id)
@@ -220,8 +279,10 @@ struct ProfileSheet: View {
                 unavailable
             }
         case .liveView:
-            if case .connected(let client, _) = connection {
-                LiveViewSegment(client: client)
+            // One branch for connected and offline, so the segment, its
+            // browser sheet and its desktop stream survive the switch.
+            if let client = liveSegmentClient {
+                LiveViewSegment(client: client, phase: connection.livePhase, open: $liveOpen)
             } else {
                 unavailable
             }
@@ -264,6 +325,10 @@ private struct ProfileSheetAvatar: View {
     let chatSession: ChatSession?
 
     var body: some View {
-        AvatarView(state: chatSession?.avatarState ?? .sleeping, size: MaxTheme.Spacing.avatarSize) { _ in }
+        AvatarView(
+            state: chatSession?.avatarState ?? .sleeping, size: MaxTheme.Spacing.avatarSize
+        ) { state in
+            chatSession?.reactionFinished(state)
+        }
     }
 }

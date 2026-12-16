@@ -2,7 +2,7 @@
     import XCTest
 
     /// The screen tour: one screenshot of every Mac page, named after the page,
-    /// so the lead can compare the real app with `docs/design.md` (macOS) and
+    /// so the lead can compare the real app with `docs/design/macos.md` (macOS) and
     /// the Mac mockup without launching it (task 578).
     ///
     /// The tour takes two passes against a real scripted maxd. `chat` walks the
@@ -35,6 +35,13 @@
             static let settingsDevices = "settings-devices"
             static let settingsPermissions = "settings-permissions"
             static let settingsAppearance = "settings-appearance"
+            static let settingsDictation = "settings-dictation"
+            static let settingsAbout = "settings-about"
+            static let settingsEngine = "settings-engine"
+            static let settingsQuickAsk = "settings-quick-ask"
+            static let settingsClaude = "settings-claude"
+            static let settingsReports = "settings-reports"
+            static let settingsSetup = "settings-setup"
             static let menuBar = "menu-bar"
         }
 
@@ -110,7 +117,7 @@
         @MainActor
         private func walkChatPages(in app: XCUIApplication) async throws {
             E2EHarness.assertExists(E2EHarness.ID.composer, in: app)
-            E2EHarness.sendMessageAndAwaitReply(in: app)
+            try E2EHarness.sendMessageAndAwaitReply(in: app)
             capture(Page.chat)
 
             E2EHarness.activate(app.buttons["mac-chats-pill"].firstMatch)
@@ -133,11 +140,14 @@
             capture(Page.memoryInspector)
             closeInspector(app)
 
-            captureDestination("activity", Page.activity, in: app)
-            captureDestination("feed", Page.feed, in: app)
-            captureDestination("ideas", Page.ideas, in: app)
-            captureDestination("goals", Page.goals, in: app)
-            captureDestination("schedules", Page.schedules, in: app)
+            // The framed pages prove themselves by their frame title
+            // before the screenshot, so a page that never loaded
+            // cannot pass as its own picture (steps 5 and 6).
+            captureDestination("activity", Page.activity, title: "activity-page-title", in: app)
+            captureDestination("feed", Page.feed, title: "feed-page-title", in: app)
+            captureDestination("ideas", Page.ideas, title: "ideas-page-title", in: app)
+            captureDestination("goals", Page.goals, title: "goals-page-title", in: app)
+            captureDestination("schedules", Page.schedules, title: "schedules-page-title", in: app)
             // The page's one add control, the plus in its title row (task 596).
             E2EHarness.assertExists("schedules-create", in: app)
 
@@ -150,7 +160,7 @@
         /// screenshot shows.
         @MainActor
         private func captureDestination(
-            _ destination: String, _ page: String, in app: XCUIApplication
+            _ destination: String, _ page: String, title: String, in app: XCUIApplication
         ) {
             E2EHarness.openRailDestination(destination, in: app)
             let row = app.buttons[E2EHarness.ID.rail(destination)].firstMatch
@@ -162,11 +172,14 @@
                 row.isSelected,
                 "the rail icon '\(destination)' is not the selected one"
             )
+            E2EHarness.assertExists(title, in: app)
             capture(page)
         }
 
-        /// Settings is a `Settings` scene: ⌘, opens it, and each section is its
-        /// own row with an identifier.
+        /// Settings is a modal card (step 7): ⌘, opens it over the window,
+        /// each built section is its own row with an identifier, and Esc
+        /// closes it. Privacy and Skills join when the engine lists them,
+        /// so the tour does not require their rows.
         @MainActor
         private func captureSettings(in app: XCUIApplication) {
             app.typeKey(",", modifierFlags: .command)
@@ -174,6 +187,13 @@
                 ("devices", Page.settingsDevices),
                 ("permissions", Page.settingsPermissions),
                 ("appearance", Page.settingsAppearance),
+                ("dictation", Page.settingsDictation),
+                ("about", Page.settingsAbout),
+                ("engine", Page.settingsEngine),
+                ("quickAsk", Page.settingsQuickAsk),
+                ("claude", Page.settingsClaude),
+                ("reports", Page.settingsReports),
+                ("setup", Page.settingsSetup),
             ] {
                 let row = app.descendants(matching: .any)["settings-section-\(section)"]
                     .firstMatch
@@ -184,7 +204,7 @@
                 row.click()
                 capture(page)
             }
-            app.typeKey("w", modifierFlags: .command)
+            app.typeKey(.escape, modifierFlags: [])
         }
 
         /// The menu bar panel: the app's own status item, found by identifier,

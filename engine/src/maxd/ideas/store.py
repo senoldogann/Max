@@ -3,7 +3,7 @@
 import os
 import tempfile
 import threading
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -200,11 +200,20 @@ class IdeaStore:
     def add(
         self, batch: list[IdeaSpec], now: datetime, zone: str, read_at: int | None = None
     ) -> bool:
-        """Publish the new ideas of ``batch``; their crons are in ``zone``.
+        """Publish new ideas; false when none are admitted."""
+        return self._add(batch, now, zone, read_at, None)
 
-        ``read_at`` is the erase generation when the job read the owner's
-        memory and goals: a batch built before an erase is dropped (False).
-        """
+    def add_daily(
+        self, batch: list[IdeaSpec], now: datetime, zone: str, read_at: int | None,
+        stage: Callable[[tuple[str, ...], datetime], None],
+    ) -> bool:  # fmt: skip
+        """Stage a notification for an automatic batch before its atomic replace."""
+        return self._add(batch, now, zone, read_at, stage)
+
+    def _add(
+        self, batch: list[IdeaSpec], now: datetime, zone: str, read_at: int | None,
+        stage: Callable[[tuple[str, ...], datetime], None] | None,
+    ) -> bool:  # fmt: skip
         with self._lock:
             if ERASE_GENERATION.moved_since(read_at):
                 return False
@@ -213,6 +222,10 @@ class IdeaStore:
                 StoredIdea.new(uuid4().hex, now, spec, zone)
                 for spec in fresh_ideas(batch, current.ideas, current.dismissed)
             ]
+            if not fresh:
+                return False
+            if stage is not None:
+                stage(tuple(idea.id for idea in fresh[:MAX_OPEN_IDEAS]), now)
             ideas = (fresh + current.ideas)[:MAX_OPEN_IDEAS]
             self._write(
                 _State(last_attempt=current.last_attempt, ideas=ideas, dismissed=current.dismissed)
@@ -278,8 +291,16 @@ class IdeaStore:
                 )
             return idea
 
-    def restore(self, idea: StoredIdea, retired: tuple[IdeaSpec, ...]) -> None:
+    def restore(
+        self, idea: StoredIdea, retired: tuple[IdeaSpec, ...], read_at: int | None = None
+    ) -> None:
         """Put an idea back if a synchronous accept failed before dispatch,
-        removing the retired key ``take`` added for a built-in idea."""
+        removing the retired key ``take`` added for a built-in idea.
+
+        ``read_at`` is the erase generation before ``take``: an erase that ran
+        since then removed ideas.json, so restoring would put erased ideas back
+        (recheck-386-r3)."""
         with self._lock:
+            if ERASE_GENERATION.moved_since(read_at):
+                return
             self._write(restored_state(self._read(), idea, retired))

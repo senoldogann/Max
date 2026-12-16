@@ -23,3 +23,17 @@ def engine_message_kind(
             return "memory_tidy_prompt"
         case _:
             return None
+
+
+def activity_outcome_kind(title_kind: str | None, outcome: str | None) -> EngineMessageKind | None:
+    """The copy hint for an activity row's stored outcome line.
+
+    Only the ideas run's fixed reply qualifies: its outcome is that
+    sentence verbatim, so the apps word it from the catalog like the
+    chat bubble and the list preview (task 684). The same sentence as
+    an owner's chat outcome is model text and stays literal, and a
+    failed ideas run's outcome is its error, not the fixed reply.
+    """
+    if title_kind == "ideas" and outcome == IDEAS_READY:
+        return "ideas_ready"
+    return None

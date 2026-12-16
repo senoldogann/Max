@@ -44,17 +44,63 @@ final class DeviceEndpointRedirectTests: XCTestCase {
         components?.scheme = "ws"
         let url = try XCTUnwrap(components?.url)
         let live = LiveClient(session: fixture.session)
-        do {
-            // The first frame would carry this inert token after upgrade.
-            // Neither the upgrade nor any frame may go to the second path.
-            for try await _ in live.connect(
-                baseURL: url, token: "fixture-token", stream: .browser, maxWidth: 100, maxHeight: 100
-            ) {
-                XCTFail("No live frame belongs to a redirected socket")
+        // The first frame would carry this inert token after upgrade.
+        // Neither the upgrade nor any frame may go to the second path.
+        // A refused upgrade is a dropped socket to the reconnect loop, so
+        // the stream reports `.reconnecting` and would retry forever:
+        // consuming it to its end never returns. Wait for the first
+        // outcome under the hang guard instead, with a first backoff long
+        // enough that no second attempt reaches the fixture before the
+        // paths are read.
+        let outcome = await firstLiveOutcome(
+            from: live.connect(
+                baseURL: url, token: "fixture-token", stream: .browser, maxWidth: 100,
+                maxHeight: 100,
+                reconnectPolicy: LiveReconnectPolicy(
+                    initialDelay: .seconds(60), maximumDelay: .seconds(60)
+                )
+            )
+        )
+        switch outcome {
+        case .event(.reconnecting(_)), .failed(_):
+            break
+        case .event(let event):
+            XCTFail("No live frame belongs to a redirected socket, got \(event)")
+        case .finished:
+            XCTFail("The redirect must fail the connection, not end it cleanly")
+        case .timedOut:
+            XCTFail(
+                "The redirected socket gave no outcome within the hang guard; "
+                    + "paths seen: \(fixture.server.paths.withLock { $0 })"
+            )
+        }
+        XCTAssertEqual(fixture.server.paths.withLock { $0 }, ["/v1/live"])
+    }
+
+    /// The first thing a live stream does — an event, a failure, a clean
+    /// end — or `.timedOut` when none of them happens within the hang
+    /// guard, so a stream that never answers fails the test instead of
+    /// holding the runner. Ending the race cancels the stream.
+    private func firstLiveOutcome(
+        from stream: AsyncThrowingStream<LiveStreamEvent, Error>
+    ) async -> LiveOutcome {
+        await withTaskGroup(of: LiveOutcome.self) { group in
+            group.addTask {
+                var iterator = stream.makeAsyncIterator()
+                do {
+                    guard let event = try await iterator.next() else { return .finished }
+                    return .event(event)
+                } catch {
+                    return .failed(String(describing: error))
+                }
             }
-            XCTFail("The redirect must fail the connection")
-        } catch {
-            XCTAssertEqual(fixture.server.paths.withLock { $0 }, ["/v1/live"])
+            group.addTask {
+                try? await Task.sleep(for: HeldRequests.hangGuard)
+                return .timedOut
+            }
+            let first = await group.next() ?? .timedOut
+            group.cancelAll()
+            return first
         }
     }
 
@@ -119,6 +165,14 @@ final class DeviceEndpointRedirectTests: XCTestCase {
             throw error
         }
     }
+}
+
+/// How a live stream first answered, as `firstLiveOutcome` reports it.
+private enum LiveOutcome: Sendable {
+    case event(LiveStreamEvent)
+    case failed(String)
+    case finished
+    case timedOut
 }
 
 private struct LoopbackRedirectFixture {

@@ -1,0 +1,45 @@
+{
+  "name": "browser_create_login",
+  "description": "Make a password for a new account, keep the login in the vault, and fill the sign-up form's password field (and its repeat field) with it by ref. Never make up a password yourself. It always asks, and the vault must be available.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "username": {
+        "maxLength": 200,
+        "minLength": 1,
+        "title": "Username",
+        "type": "string"
+      },
+      "password_field": {
+        "maxLength": 32,
+        "minLength": 1,
+        "title": "Password Field",
+        "type": "string"
+      },
+      "repeat_field": {
+        "anyOf": [
+          {
+            "maxLength": 32,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Repeat Field"
+      },
+      "replace": {
+        "default": false,
+        "title": "Replace",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "username",
+      "password_field"
+    ],
+    "title": "_CreateLogin",
+    "type": "object"
+  }
+}

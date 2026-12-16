@@ -45,7 +45,7 @@ extension IdeaMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidDate(let time):
-            return String(localized: "the ideas list returned an invalid time: \(time)", bundle: .module)
+            return String(localized: "the ideas list returned an invalid time: \(time)", table: "Ideas", bundle: .module)
         }
     }
 }
@@ -116,36 +116,54 @@ extension Idea: Decodable {
     }
 }
 
-/// One idea row as the screens draw it: the glyph of the kind of work it
-/// suggests, in its tint, the title and the why under it.
+/// One idea row as the screens draw it: the monochrome glyph of the kind
+/// of work it suggests, its status dot if any, the title and the why.
 public struct IdeaRowModel: Identifiable, Equatable, Sendable {
     public var id: String
     public var title: String
     public var subtitle: String
     public var icon: MaxIcon
-    public var tint: MaxTheme.ColorToken
+    public var ink: MaxTheme.ColorToken
+    public var statusDot: MaxTheme.ColorToken?
 
     public init(
-        id: String, title: String, subtitle: String, icon: MaxIcon, tint: MaxTheme.ColorToken
+        id: String, title: String, subtitle: String, icon: MaxIcon,
+        ink: MaxTheme.ColorToken, statusDot: MaxTheme.ColorToken?
     ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.icon = icon
-        self.tint = tint
+        self.ink = ink
+        self.statusDot = statusDot
     }
 }
 
-/// Maps one idea to its row. Pure. The glyph and tint follow Activity, so
+/// Maps one idea to its row. Pure. The glyph and dot follow Activity, so
 /// one kind of work looks the same on every screen, and every kind the app
 /// knows draws its own glyph (task 596): a chat idea is the `message-circle`
-/// in `textSecondary`, a schedule idea the `clock-3` in `statusBlue`, and a
-/// kind this build does not know the neutral `ellipsis`.
+/// in `textSecondary` with no dot, a schedule idea the `clock-3` in
+/// `textPrimary` with a `statusBlue` dot, and a kind this build does not
+/// know the neutral `ellipsis`.
 public func ideaRowModel(_ idea: Idea) -> IdeaRowModel {
-    IdeaRowModel(
-        id: idea.id, title: idea.title, subtitle: idea.why,
-        icon: ideaIcon(idea.kind), tint: ideaTint(idea.kind)
-    )
+    let icon = ideaIcon(idea.kind)
+    switch idea.kind {
+    case .chat:
+        return IdeaRowModel(
+            id: idea.id, title: idea.title, subtitle: idea.why, icon: icon,
+            ink: .textSecondary, statusDot: nil
+        )
+    case .schedule:
+        return IdeaRowModel(
+            id: idea.id, title: idea.title, subtitle: idea.why, icon: icon,
+            ink: .textPrimary, statusDot: .statusBlue
+        )
+    case .unknown:
+        return IdeaRowModel(
+            id: idea.id, title: idea.title, subtitle: idea.why, icon: icon,
+            ink: .textSecondary, statusDot: nil
+        )
+    }
 }
 
 /// The glyph of one idea kind, from the app's own mono Lucide set: one glyph
@@ -156,14 +174,5 @@ public func ideaIcon(_ kind: IdeaKind) -> MaxIcon {
     case .chat: return .chat
     case .schedule: return .clockThree
     case .unknown: return .more
-    }
-}
-
-/// The tile tint beside the glyph: the schedule's `statusBlue`, as before,
-/// and the quiet `textSecondary` for every other kind.
-public func ideaTint(_ kind: IdeaKind) -> MaxTheme.ColorToken {
-    switch kind {
-    case .schedule: return .statusBlue
-    default: return .textSecondary
     }
 }

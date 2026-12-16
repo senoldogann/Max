@@ -1,19 +1,24 @@
 import SwiftUI
 
 /// The activity column: what Max did, newest first, under "Today",
-/// "Yesterday" and date headers, with a 44 pt tinted icon circle per row.
+/// "Yesterday" and date headers, with a bare icon and status dot per row.
 ///
 /// Every row opens something: a row waiting on an approval opens that approval
 /// through `onOpenApproval`, and every other row opens its run sheet (task
 /// 539), which links on to the conversation through `onOpenConversation`.
-/// Pull to refresh asks the engine again; the screen has no
-/// toolbar button because the iOS profile sheet has no navigation stack to show one.
+/// Pull to refresh asks the engine again; the iOS profile sheet has
+/// no navigation stack for a toolbar button, and inside the Mac page
+/// frame the frame's ellipsis holds Refresh instead.
 public struct ActivityScreen: View {
     /// Whether the screen names itself. A host that already names it
-    /// (the iOS profile segment bar) embeds it without the title.
+    /// (the iOS profile segment bar) embeds it without the title; the
+    /// Mac page frame names it and gives it the wider page column, so
+    /// the framed screen starts at its day headers
+    /// (`docs/mac-design.md` step 6).
     private enum Title {
         case shown
         case embedded
+        case framed
     }
 
     @Bindable private var session: ActivitySession
@@ -34,6 +39,21 @@ public struct ActivityScreen: View {
     ) {
         self.session = session
         self.title = .shown
+        self.scrolls = true
+        self.onOpenApproval = onOpenApproval
+        self.onOpenConversation = onOpenConversation
+    }
+
+    /// The screen inside the Mac page frame: no title or toolbar of
+    /// its own (the frame's ellipsis holds Refresh), the page column,
+    /// and one-line row results, as the timeline page draws them.
+    public init(
+        framedSession session: ActivitySession,
+        onOpenApproval: @escaping (String) -> Void,
+        onOpenConversation: @escaping (String) -> Void
+    ) {
+        self.session = session
+        self.title = .framed
         self.scrolls = true
         self.onOpenApproval = onOpenApproval
         self.onOpenConversation = onOpenConversation
@@ -85,18 +105,22 @@ public struct ActivityScreen: View {
         #if os(macOS)
             // The Mac has a window toolbar to put a button in; the iOS profile
             // sheet has no navigation stack, so there pull-to-refresh is the way.
+            // Inside the page frame the ellipsis holds Refresh instead, so
+            // the framed screen adds no toolbar button of its own.
             .toolbar {
-                Button {
-                    Task { await session.load() }
-                } label: {
-                    Label {
-                        Text("Refresh", bundle: .module)
-                    } icon: {
-                        Image(systemName: "arrow.clockwise")
+                if title != .framed {
+                    Button {
+                        Task { await session.load() }
+                    } label: {
+                        Label {
+                            Text("Refresh", tableName: "ActivityActions", bundle: .module)
+                        } icon: {
+                            Image(systemName: "arrow.clockwise")
+                        }
                     }
+                    .disabled(session.isLoading)
+                    .accessibilityIdentifier("activity-refresh")
                 }
-                .disabled(session.isLoading)
-                .accessibilityIdentifier("activity-refresh")
             }
         #endif
     }
@@ -104,7 +128,7 @@ public struct ActivityScreen: View {
     private var stack: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             if title == .shown {
-                MaxTheme.text(localized("Activity"), style: .screenTitle)
+                MaxTheme.text(localized("Activity", table: "Shared"), style: .screenTitle)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.bottom, MaxTheme.Spacing.sectionGap)
             }
@@ -114,7 +138,11 @@ public struct ActivityScreen: View {
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, title == .shown ? MaxTheme.Spacing.screenMargin : 0)
         .padding(.bottom, scrolls ? MaxTheme.Spacing.screenMargin : 0)
-        .readableColumn()
+        .readableColumn(
+            width: title == .framed
+                ? MaxTheme.Spacing.pageColumnWidth
+                : MaxReadableColumn.width
+        )
         .sheet(item: $selectedRun) { item in
             RunSheet(item: item, session: session, onOpenConversation: onOpenConversation)
         }
@@ -128,13 +156,13 @@ public struct ActivityScreen: View {
                 .frame(maxWidth: .infinity)
         } else if let errorText = session.errorText, session.items.isEmpty {
             MaxStateView(
-                icon: .alert, title: localized("Couldn’t load activity"),
+                icon: .alert, title: localized("Couldn’t load activity", table: "ActivityActions"),
                 failure: errorText, action: retry
             )
         } else if session.items.isEmpty && session.hasLoaded {
             MaxStateView(
-                icon: .list, title: localized("No activity yet"),
-                message: localized("What Max does shows up here."), action: nil
+                icon: .list, title: localized("No activity yet", table: "ActivityActions"),
+                message: localized("What Max does shows up here.", table: "ActivityActions"), action: nil
             )
             .accessibilityIdentifier("activity-empty")
         } else {
@@ -162,6 +190,7 @@ public struct ActivityScreen: View {
             ForEach(day.items) { item in
                 ActivityRow(
                     item: item,
+                    detailLineLimit: title == .framed ? 1 : 2,
                     onOpenApproval: onOpenApproval,
                     onOpenRun: { selectedRun = item }
                 )
@@ -170,19 +199,23 @@ public struct ActivityScreen: View {
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: session.isLoading) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: session.isLoading) {
             Task { await session.load() }
         }
     }
 }
 
-/// One timeline row: the tinted icon circle, what was asked with the time
+/// One timeline row: the bare icon with its status dot, what was asked with the time
 /// beside it, and which chat it came from and what Max did under it.
 ///
 /// Every row is a button: a row carrying an approval id opens that approval,
 /// every other row opens its conversation.
 private struct ActivityRow: View {
     let item: ActivityItem
+    /// Two lines on the phone and in the inspector; one on the Mac
+    /// timeline page, the activity-row pattern of step 6 (title,
+    /// one-line result, time). VoiceOver still reads the whole line.
+    let detailLineLimit: Int
     let onOpenApproval: (String) -> Void
     let onOpenRun: () -> Void
 
@@ -194,7 +227,7 @@ private struct ActivityRow: View {
                 rowContent
             }
             .buttonStyle(.plain)
-            .accessibilityHint(Text(localized("Opens the approval")))
+            .accessibilityHint(Text(localized("Opens the approval", table: "ActivityActions")))
             .accessibilityIdentifier("activity-row-approval")
         } else {
             Button {
@@ -203,7 +236,7 @@ private struct ActivityRow: View {
                 rowContent
             }
             .buttonStyle(.plain)
-            .accessibilityHint(Text(localized("Opens the run")))
+            .accessibilityHint(Text(localized("Opens the run", table: "ActivityActions")))
             .accessibilityIdentifier("activity-row")
         }
     }
@@ -213,14 +246,10 @@ private struct ActivityRow: View {
         let timeText = activityRowTimeText(item.time, calendar: .current, locale: .current)
         let detailText = secondText
         return HStack(alignment: .top, spacing: 12) {
-            style.icon.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: ActivityRowMetrics.glyph, height: ActivityRowMetrics.glyph)
-                .foregroundStyle(style.tint.color)
-                .frame(width: ActivityRowMetrics.circle, height: ActivityRowMetrics.circle)
-                .background(style.fill.color.opacity(style.fillOpacity), in: Circle())
+            MaxRowIcon(
+                icon: style.icon, statusDot: style.statusDot,
+                glyphSize: ActivityRowMetrics.glyph
+            )
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     MaxTheme.verbatim(rowTitleText, style: .rowTitle)
@@ -231,7 +260,7 @@ private struct ActivityRow: View {
                 if !detailText.isEmpty {
                     // A long approval summary stays whole for VoiceOver; the row shows two lines.
                     MaxTheme.verbatim(detailText, style: .rowSubtitle)
-                        .lineLimit(2)
+                        .lineLimit(detailLineLimit)
                 }
                 if let refusalText {
                     // The last refused step, quiet under what Max did,
@@ -240,11 +269,12 @@ private struct ActivityRow: View {
                         .lineLimit(2)
                 }
             }
-            // Centers a one-line row on its circle; a taller row starts level with it.
-            .frame(maxWidth: .infinity, minHeight: ActivityRowMetrics.circle, alignment: .leading)
+            // Centers a one-line row on its icon column; a taller row starts level with it.
+            .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
         }
         .padding(.vertical, ActivityRowMetrics.vertical)
         .contentShape(Rectangle())
+        .maxRowHover()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(timeText: timeText))
     }
@@ -275,9 +305,8 @@ private struct ActivityRow: View {
     }
 }
 
-/// The measures of one activity row, from `docs/design.md` "Profile sheet".
+/// The measures of one activity row, from `docs/design/profile.md` "Profile sheet".
 private enum ActivityRowMetrics {
-    static let circle: CGFloat = 44
     static let glyph: CGFloat = 22
     static let vertical: CGFloat = 10
 }
