@@ -200,11 +200,13 @@ extension ChatSession {
     /// push name their run, so the owner lands on that run in the
     /// schedule's home chat instead of the chat's end (task 567). A
     /// run the transcript does not hold lands at the end, as today.
-    /// A library item names its carrying message instead (task 914);
-    /// one the transcript does not hold likewise lands at the end.
+    /// A library item names its target instead (task 914); one
+    /// whose message the transcript does not hold, or that names
+    /// no message, asks for the end explicitly (task 951), so
+    /// the chat already on screen moves there too.
     public func open(
         conversationID id: String, scrollToRunID runID: String? = nil,
-        scrollToMessageID messageID: String? = nil
+        libraryTarget: LibraryChatTarget? = nil
     ) async {
         let ticket = beginSelection()
         selectingConversationID = id
@@ -239,20 +241,13 @@ extension ChatSession {
         approvalModeError = nil
         transcript = .idle(messages: messages)
         restorePendingBubbles()
-        if let runID {
-            scrollToMessageID = scheduledRunMessageID(in: messages, runID: runID)
-            scrollRequestCount += 1
-        } else if let messageID {
-            // Only a resolved message asks for a scroll; an
-            // unresolved one leaves the ask empty, so the chat
-            // lands at its end (task 914).
-            scrollToMessageID = libraryMessageID(in: messages, hexID: messageID)
-            if scrollToMessageID != nil { scrollRequestCount += 1 }
-        } else {
-            // No ask this open: a stale one from an earlier open
-            // must not land this chat mid-transcript.
-            scrollToMessageID = nil
-        }
+        // Every named ask advances the count, the library end
+        // ask included, so the screen moves even when this chat
+        // was already open; an open naming neither clears a
+        // stale ask and moves nothing (task 951).
+        scrollIntent = chatOpenScrollIntent(
+            runID: runID, libraryTarget: libraryTarget, in: messages)
+        if runID != nil || libraryTarget != nil { scrollRequestCount += 1 }
         connection = .live
         cacheSavedAt = nil
         lastConnectionError = nil

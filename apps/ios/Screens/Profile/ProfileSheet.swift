@@ -13,9 +13,9 @@ struct ProfileSheet: View {
     let chatSession: ChatSession?
     /// Opens one conversation from an activity row: the sheet closes first, so
     /// the chat comes up on the screen the feed uses too.
-    /// Conversation id, and the message to scroll to when one is named
-    /// (a library item's carrying message, task 914).
-    let onOpenConversation: (String, String?) -> Void
+    /// Conversation id, and the library target when a library
+    /// item named it (tasks 914, 951); nil for any other open.
+    let onOpenConversation: (String, LibraryChatTarget?) -> Void
     /// The way back the root built for this connection, so the segments
     /// offer the same button as the main screen instead of deciding
     /// again; nil while unpaired or connected.
@@ -55,7 +55,7 @@ struct ProfileSheet: View {
         chatSession: ChatSession?,
         segment: Binding<ProfileSegmentedBar.Segment>,
         initialSoulFile: MemoryDocumentFile? = nil,
-        onOpenConversation: @escaping (String, String?) -> Void,
+        onOpenConversation: @escaping (String, LibraryChatTarget?) -> Void,
         unavailableButton: IOSUnavailableButton?,
         onVisibleSegment: @escaping (ProfileSegmentedBar.Segment) -> Void
     ) {
@@ -328,7 +328,7 @@ struct ProfileSheet: View {
             if let librarySession {
                 LibraryScreen(session: librarySession) { target in
                     dismiss()
-                    onOpenConversation(target.conversationID, target.messageID)
+                    onOpenConversation(target.conversationID, target)
                 }
             } else {
                 unavailable

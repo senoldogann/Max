@@ -7,7 +7,7 @@ import XCTest
 /// instead of the owner's bubble, the chat list badges the one home
 /// row, and a feed row or push names the run to scroll to. An older
 /// engine sends none of the new fields and keeps today's behaviour.
-final class ScheduleHomeChatTests: XCTestCase {
+final class ScheduleHomeChatTests: StaleLoadTestCase {
 
     private func decode<T: Decodable>(_ type: T.Type, from json: String) throws -> T {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
@@ -174,20 +174,38 @@ final class ScheduleHomeChatTests: XCTestCase {
         XCTAssertNil(scheduledRunMessageID(in: [event, reply], runID: ""))
     }
 
-    /// Task 914: a library item's carrying message resolves only
-    /// when the transcript holds it; anything else lands at the
-    /// chat's end.
-    func testLibraryMessageIDResolvesOnlyAMessageTheTranscriptHolds() throws {
-        let id = try XCTUnwrap(UUID(uuidString: "12345678-1234-1234-1234-1234567890AB"))
-        let carrying = ChatMessage(
-            id: id, role: .owner, text: "photo",
-            date: try isoDate("2026-12-14T08:30:00Z"), failure: nil
-        )
-        let hex = "123456781234123412341234567890ab"
-        XCTAssertEqual(libraryMessageID(in: [carrying], hexID: hex), id)
-        XCTAssertNil(libraryMessageID(in: [], hexID: hex))
-        XCTAssertNil(libraryMessageID(in: [carrying], hexID: nil))
-        XCTAssertNil(libraryMessageID(in: [carrying], hexID: "msg-1"))
-        XCTAssertNil(libraryMessageID(in: [carrying], hexID: ""))
+    /// Tasks 914 and 951, found by the owner's external review:
+    /// reopening the chat already on screen from the library
+    /// always asks to move — to the carrying message when named
+    /// and held, to the end when the target names none or one
+    /// the transcript does not hold — and the request count
+    /// advances each time, so the screen moves. A plain reopen
+    /// asks for nothing and does not jump.
+    func testLibraryGoToChatAlwaysAsksToMoveTheOpenChat() async throws {
+        let (session, _) = try makeSession()
+        func reopen(_ target: LibraryChatTarget?) async throws {
+            let opening = Task {
+                await session.open(conversationID: "A", libraryTarget: target)
+            }
+            try await answerMode("A")
+            try await answerMessages("A")
+            await opening.value
+        }
+        func target(_ messageID: String?) -> LibraryChatTarget {
+            LibraryChatTarget(conversationID: "A", messageID: messageID)
+        }
+        // The held transcript's one message, hex a×32 (StaleLoadTestCase).
+        let carrying = try XCTUnwrap(
+            UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"))
+        try await reopen(target(String(repeating: "a", count: 32)))
+        XCTAssertEqual(session.scrollIntent, .message(carrying))
+        try await reopen(target(nil))
+        XCTAssertEqual(session.scrollIntent, .end)
+        try await reopen(target(String(repeating: "b", count: 32)))
+        XCTAssertEqual(session.scrollIntent, .end)
+        XCTAssertEqual(session.scrollRequestCount, 3)
+        try await reopen(nil)
+        XCTAssertNil(session.scrollIntent)
+        XCTAssertEqual(session.scrollRequestCount, 3)
     }
 }

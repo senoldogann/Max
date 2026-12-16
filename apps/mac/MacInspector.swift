@@ -44,9 +44,9 @@ struct MacInspector: View {
     let highlightedApprovalID: String?
     let onClose: () -> Void
     let onOpenApproval: (String) -> Void
-    /// Conversation id, and the message to scroll to when one is named
-    /// (a library item's carrying message, task 914).
-    let onOpenConversation: (String, String?) -> Void
+    /// Conversation id, and the library target when a library
+    /// item named it (tasks 914, 951); nil for any other open.
+    let onOpenConversation: (String, LibraryChatTarget?) -> Void
     let onOpenSchedules: () -> Void
     /// Where "Expand" hands the streams for the separate viewer window.
     let viewerState: LiveViewerWindowState
@@ -173,7 +173,7 @@ struct MacInspector: View {
         case .library:
             if let librarySession {
                 LibraryScreen(session: librarySession) { target in
-                    onOpenConversation(target.conversationID, target.messageID)
+                    onOpenConversation(target.conversationID, target)
                 }
             } else {
                 ProgressView()
