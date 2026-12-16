@@ -62,6 +62,13 @@ extension MaxClient {
         )
     }
 
+    /// Deletes every imported Chrome history row and turns the tick
+    /// off; any active device may, as it may export (task 680).
+    public func deleteChromeHistory(engine: VersionOut) async throws -> ChromeHistoryStatus {
+        try engine.require(.chromeHistory)
+        return try await perform(.delete, path: "v1/privacy/chrome-history")
+    }
+
     /// Imports (or re-imports, replacing the snapshot) the owner's Chrome
     /// history on the Mac; local device only, consent tick required.
     public func importChromeHistory(engine: VersionOut) async throws -> ChromeHistoryImport {

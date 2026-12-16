@@ -35,6 +35,8 @@ public struct PrivacyScreen: View {
     @State var chromeHistory: ChromeHistoryStatus?
     @State var isChangingChromeHistory = false
     @State var isImportingChromeHistory = false
+    @State var isDeletingChromeHistory = false
+    @State var isConfirmingChromeHistoryDelete = false
     @State var archive = PrivacyArchiveDocument(data: Data())
     @State var archiveName = ""
     @State var showsExporter = false
@@ -79,6 +81,22 @@ public struct PrivacyScreen: View {
                 Text(
                     verbatim: privacySentence(
                         "Your data is deleted and the iPhone is unpaired. This cannot be undone.",
+                        locale: locale
+                    )
+                )
+            }
+            .alert(
+                privacySentence("Delete imported Chrome history?", locale: locale),
+                isPresented: $isConfirmingChromeHistoryDelete
+            ) {
+                Button(privacySentence("Cancel", table: "Shared", locale: locale), role: .cancel) {}
+                Button(privacySentence("Delete", table: "Shared", locale: locale), role: .destructive) {
+                    Task { await deleteChromeHistory() }
+                }
+            } message: {
+                Text(
+                    verbatim: privacySentence(
+                        "Every imported page is removed and keeping Chrome history is turned off. This cannot be undone.",
                         locale: locale
                     )
                 )
@@ -177,6 +195,22 @@ public struct PrivacyScreen: View {
         } catch {
             if !Task.isCancelled {
                 notice = chromeHistoryFailureText(for: error)
+            }
+        }
+    }
+
+    /// Deletes the imported snapshot; the engine also turns the tick
+    /// off, and the returned status is what the section then shows.
+    func deleteChromeHistory() async {
+        guard !isDeletingChromeHistory else { return }
+        isDeletingChromeHistory = true
+        defer { isDeletingChromeHistory = false }
+        do {
+            chromeHistory = try await client.deleteChromeHistory(engine: try loadedEngine())
+            notice = privacySentence("Imported Chrome history deleted.", locale: locale)
+        } catch {
+            if !Task.isCancelled {
+                notice = failureText(for: error)
             }
         }
     }
