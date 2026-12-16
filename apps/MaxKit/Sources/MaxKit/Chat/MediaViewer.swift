@@ -20,6 +20,8 @@ import UniformTypeIdentifiers
 struct MediaViewer: View {
     let attachment: ChatAttachment
     let loader: AttachmentLoader?
+    /// Library-opened only (task 923): Share/Save recheck first.
+    var libraryExport: LibraryViewerExport? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var image: CGImage?
@@ -31,8 +33,12 @@ struct MediaViewer: View {
     /// The save outcome, said under the picture and announced.
     @State private var caption: String?
     @State private var isSaving = false
-    #if os(macOS)
+    #if os(iOS)
+        @State private var shareItem: LibraryShareItem?
+    #else
         @State private var isExporting = false
+        /// Fresh staged bytes for the save panel (task 923).
+        @State private var exportData: Data?
     #endif
 
     var body: some View {
@@ -52,21 +58,32 @@ struct MediaViewer: View {
             .frame(minWidth: 720, minHeight: 560)
         #endif
         .task(id: loadAttempt) { await load() }
+        .onAppear { libraryExport?.viewerAppeared() }
         .onDisappear {
+            #if os(iOS)
+                guard shareItem == nil else { return }
+            #else
+                guard !isExporting else { return }
+            #endif
+            libraryExport?.viewerDisappeared()
             if let tempFileURL {
                 removeAttachmentTempFile(tempFileURL)
             }
             tempFileURL = nil
         }
-        #if os(macOS)
+        #if os(iOS)
+            .onChange(of: libraryExport?.shareItem?.id) { _, _ in shareItem = libraryExport?.shareItem }
+            .sheet(item: $shareItem) { LibraryShareSheet(url: $0.url) }
+        #else
             .fileExporter(
                 isPresented: $isExporting,
-                document: data.map(AttachmentExportDocument.init(data:)),
+                document: (exportData ?? data).map(AttachmentExportDocument.init(data:)),
                 contentType: exportContentType,
                 defaultFilename: safeAttachmentFileName(
                     name: attachment.name, kind: attachment.kind
                 )
             ) { result in
+                exportData = nil
                 switch result {
                 case .success:
                     // The save panel itself was the confirmation.
@@ -181,7 +198,7 @@ struct MediaViewer: View {
 
     private var bottomBar: some View {
         VStack(spacing: 4) {
-            if let caption {
+            if let caption = libraryExport?.caption ?? caption {
                 Text(verbatim: caption)
                     .font(MaxTheme.TextStyle.caption.font)
                     .foregroundStyle(MaxTheme.ColorToken.cardText.color)
@@ -209,7 +226,7 @@ struct MediaViewer: View {
         }
         .buttonStyle(.plain)
         .maxPointerCursor()
-        .disabled(isSaving)
+        .disabled(isSaving || (libraryExport?.isPreparing ?? false))
         .accessibilityIdentifier("chat-media-save")
     }
 
@@ -223,7 +240,12 @@ struct MediaViewer: View {
 
     @ViewBuilder
     private var shareControl: some View {
-        if let tempFileURL {
+        if let libraryExport {
+            LibraryViewerShareButton(export: libraryExport, identifier: "chat-media-share",
+                                     isDisabled: isSaving) {
+                Task { await libraryExport.share(clear: clearForLibraryRefusal, dismiss: { dismiss() }) }
+            }
+        } else if let tempFileURL {
             ShareLink(item: tempFileURL) {
                 barLabel(icon: .share, title: localized("Share", table: "Chat"))
             }
@@ -276,6 +298,8 @@ struct MediaViewer: View {
         }
         data = bytes
         image = decoded
+        // Library Share stages fresh bytes at tap time (923).
+        guard libraryExport == nil else { return }
         do {
             tempFileURL = try writeAttachmentTempFile(
                 data: bytes, name: attachment.name, kind: attachment.kind
@@ -294,14 +318,26 @@ struct MediaViewer: View {
         #if os(iOS)
             Task { await saveToPhotos() }
         #else
-            isExporting = true
+            if let libraryExport {
+                Task { await saveFromLibrary(libraryExport) }
+            } else { isExporting = true }
         #endif
+    }
+
+    /// Refusal (task 923): drop picture and kept bytes.
+    private func clearForLibraryRefusal() {
+        image = nil
+        data = nil
+        caption = nil
+        if let tempFileURL { removeAttachmentTempFile(tempFileURL) }
+        tempFileURL = nil
     }
 
     #if os(iOS)
         /// Add-only photo library access: Max saves the picture the
         /// owner chose and never reads the library.
         private func saveToPhotos() async {
+            if let libraryExport { return await saveLibraryToPhotos(libraryExport) }
             guard let data, let photo = UIImage(data: data), !isSaving else {
                 showCaption(
                     String(localized: "Could not save the photo. Try again.", table: "Chat", bundle: .module)
@@ -330,7 +366,50 @@ struct MediaViewer: View {
         }
     #endif
 
+    #if os(iOS)
+        /// Library save (task 923): authorize, recheck, save staged.
+        private func saveLibraryToPhotos(_ libraryExport: LibraryViewerExport) async {
+            guard !isSaving, !libraryExport.isGone else { return }
+            libraryExport.clearCaption()
+            isSaving = true
+            defer { isSaving = false }
+            let outcome = await runLibraryPhotosSave(
+                authorize: {
+                    let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                    return status == .authorized || status == .limited
+                },
+                isCurrent: { !libraryExport.isGone },
+                prepare: { await libraryExport.prepareForSave(clear: clearForLibraryRefusal, dismiss: { dismiss() }) },
+                save: { url in
+                    guard let staged = try? Data(contentsOf: url), let photo = UIImage(data: staged)
+                    else { return false }
+                    do {
+                        try await PHPhotoLibrary.shared().performChanges {
+                            PHAssetChangeRequest.creationRequestForAsset(from: photo)
+                        }
+                        return true
+                    } catch { return false }
+                })
+            switch outcome {
+            case .saved: showCaption(String(localized: "Saved to Photos", table: "Chat", bundle: .module))
+            case .denied, .failed:
+                showCaption(String(localized: "Could not save the photo. Try again.", table: "Chat", bundle: .module))
+            case .noLongerCurrent, .unavailable: break // Already said so.
+            }
+        }
+    #endif
+
     #if os(macOS)
+        /// Library save (task 923): panel opens only on fresh bytes.
+        private func saveFromLibrary(_ libraryExport: LibraryViewerExport) async {
+            guard let url = await libraryExport.prepareForSave(
+                clear: clearForLibraryRefusal, dismiss: { dismiss() }) else { return }
+            libraryExport.clearCaption()
+            exportData = try? Data(contentsOf: url)
+            if exportData != nil { isExporting = true }
+            else { showCaption(libraryExportUnavailableText) }
+        }
+
         /// The viewer's picture exports as the JPEG its safe name
         /// says; the wire name's extension never decides the type.
         private var exportContentType: UTType { .jpeg }

@@ -135,6 +135,80 @@ final class LibraryExportTests: XCTestCase {
         }
         preparer.discard()
     }
+    /// Task 923: the library image viewer's Share/Save recheck
+    /// through LibraryViewerExport — a live item saves fresh
+    /// (Photos authorization before any fetch); a deleted item
+    /// refuses both, clearing kept bytes, stage and cache.
+    func testALibraryImageViewerRechecksShareAndSave() async throws {
+        let (loader, requests, host) = try makeLoader()
+        defer { HeldEngine.release(host: host) }
+        try await seedCache(loader, requests, body: "kept")
+        let exporter = LibraryExportPreparer(item: Self.item, loader: loader)
+        var refusals = 0, dismissals = 0
+        var viewerBytes: Data? = Data("kept".utf8)
+        let viewerExport = LibraryViewerExport(exporter: exporter) { refusals += 1 }
+        let clear = { viewerBytes = nil }
+        let dismiss = { dismissals += 1 }
+        // Live Save: authorize first (no fetch yet), then save fresh.
+        var order: [String] = []
+        var saved: Data?
+        let save = Task {
+            await self.photosSave(viewerExport, clear: clear, dismiss: dismiss, authorize: {
+                order.append("authorize")
+                XCTAssertFalse(requests.hasArrived("GET /v1/attachments/\(Self.item.id)"),
+                               "Save fetched before Photos authorization")
+                return true
+            }, save: { url in
+                order.append("save")
+                saved = try? Data(contentsOf: url)
+                return saved != nil
+            })
+        }
+        let held = try XCTUnwrap(await requests.next("GET /v1/attachments/\(Self.item.id)"))
+        XCTAssertEqual(held.cachePolicy, .reloadIgnoringLocalCacheData)
+        held.answer(status: 200, body: "fresh")
+        let outcome = await save.value
+        XCTAssertEqual(outcome, .saved)
+        XCTAssertEqual(order, ["authorize", "save"])
+        XCTAssertEqual(saved, Data("fresh".utf8), "Save used kept bytes, not fresh")
+        let staged = try XCTUnwrap(exporter.stagedURL)
+        // Deleted while open, preview cached again: Share refuses.
+        loader.storeThumbnail(try Self.preview(), key: "\(Self.item.id)@1024")
+        let share = Task { await viewerExport.share(clear: clear, dismiss: dismiss) }
+        try await answer(requests, status: 404, body: #"{"detail":"not found"}"#)
+        await share.value
+        XCTAssertNil(viewerBytes, "refused Share kept the viewer's bytes")
+        XCTAssertNil(exporter.stagedURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path),
+                       "the staged temp file survived the refusal")
+        XCTAssertTrue(loader.thumbnails.isEmpty, "the cached preview survived")
+        XCTAssertEqual([refusals, dismissals], [1, 1])
+        viewerBytes = Data("kept".utf8)
+        let resave = Task { await self.photosSave(viewerExport, clear: clear, dismiss: dismiss,
+            authorize: { true }, save: { _ in XCTFail("deleted item saved"); return false }) }
+        try await answer(requests, status: 404, body: #"{"detail":"not found"}"#)
+        let refusedOutcome = await resave.value
+        XCTAssertEqual(refusedOutcome, .unavailable)
+        XCTAssertNil(viewerBytes, "refused Save kept the viewer's bytes")
+        XCTAssertNil(exporter.stagedURL)
+        XCTAssertEqual([refusals, dismissals], [2, 2])
+        // Bytes cache cleared too: a plain load asks again.
+        let reload = Task { await loader.bytes(id: Self.item.id, forceRefresh: true) }
+        try await answer(requests, status: 404, body: #"{"detail":"not found"}"#)
+        let reloaded = await reload.value
+        XCTAssertNil(reloaded, "the deleted item's bytes survived in cache")
+    }
+    /// MediaViewer's iOS library Save wiring (task 923).
+    private func photosSave(
+        _ viewerExport: LibraryViewerExport, clear: @escaping () -> Void,
+        dismiss: @escaping () -> Void, authorize: @escaping () async -> Bool,
+        save: @escaping (URL) async -> Bool
+    ) async -> LibraryPhotosSaveOutcome {
+        await runLibraryPhotosSave(
+            authorize: authorize, isCurrent: { !viewerExport.isGone },
+            prepare: { await viewerExport.prepareForSave(clear: clear, dismiss: dismiss) },
+            save: save)
+    }
     private func makeLoader() throws
         -> (loader: AttachmentLoader, requests: HeldRequests, host: String) {
         let (client, requests, host) = HeldEngine.makeEngine()

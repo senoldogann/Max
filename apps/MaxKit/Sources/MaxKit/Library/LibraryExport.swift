@@ -1,5 +1,12 @@
 import Foundation
 import Observation
+import SwiftUI
+#if canImport(Accessibility)
+    import Accessibility
+#endif
+#if os(macOS)
+    import AppKit
+#endif
 
 /// How one export preparation ended (task 893): staged and
 /// ready; refused (gone/unpaired/offline — detail closes with
@@ -125,4 +132,133 @@ func runLibraryPhotosSave(
     guard let url = await prepare() else { return .unavailable }
     guard isCurrent() else { return .noLongerCurrent }
     return await save(url) ? .saved : .failed
+}
+
+/// One staged file for a viewer's share sheet (task 923).
+struct LibraryShareItem: Identifiable {
+    let url: URL
+    var id: String { url.path }
+}
+
+/// Caption when an export could not stage (tasks 893, 923).
+var libraryExportUnavailableText: String {
+    String(localized: "Could not load this item. Try again.", table: "Library", bundle: .module)
+}
+
+/// A library-opened viewer's Share/Save route (task 923): the
+/// detail's preparer rechecks instead of acting on kept bytes.
+/// Refusal clears and closes the viewer and tells the detail;
+/// unavailable captions and stays. Chat viewers get nil.
+@MainActor
+@Observable
+final class LibraryViewerExport {
+    let exporter: LibraryExportPreparer
+    /// Set by the detail, which owns the refusal flag.
+    var onRefused: () -> Void
+    private(set) var caption: String?
+    #if os(iOS)
+        private(set) var shareItem: LibraryShareItem?
+    #else
+        @ObservationIgnored var shareAnchor: NSView?
+    #endif
+    @ObservationIgnored private(set) var isGone = false
+
+    init(exporter: LibraryExportPreparer, onRefused: @escaping () -> Void) {
+        self.exporter = exporter
+        self.onRefused = onRefused
+    }
+
+    var isPreparing: Bool { exporter.isPreparing }
+
+    /// The viewer really closed (not a share presentation).
+    func viewerDisappeared() { isGone = true }
+
+    /// The viewer (re)opened: exports live again, caption fresh.
+    func viewerAppeared() { isGone = false; caption = nil }
+
+    func clearCaption() { caption = nil }
+
+    /// Share tap: recheck, then present the staged file.
+    func share(clear: () -> Void, dismiss: () -> Void) async {
+        guard !isGone else { return }
+        caption = nil
+        guard case .staged(let url) = await recheck(clear: clear, dismiss: dismiss) else { return }
+        #if os(iOS)
+            shareItem = LibraryShareItem(url: url)
+        #else
+            guard let shareAnchor else { return showCaption(libraryExportUnavailableText) }
+            NSSharingServicePicker(items: [url]).show(
+                relativeTo: shareAnchor.bounds, of: shareAnchor, preferredEdge: .minY)
+        #endif
+    }
+
+    /// Save's recheck: staged URL, or nil (already said so).
+    func prepareForSave(clear: () -> Void, dismiss: () -> Void) async -> URL? {
+        if case .staged(let url) = await recheck(clear: clear, dismiss: dismiss) {
+            return url
+        }
+        return nil
+    }
+
+    /// The recheck with its refusal/unavailable side effects.
+    private func recheck(clear: () -> Void, dismiss: () -> Void) async -> LibraryExportOutcome {
+        let outcome = await exporter.prepare()
+        switch outcome {
+        case .staged(let url) where isGone:
+            discardStage(url)
+            return .unavailable
+        case .refused:
+            caption = nil
+            clear()
+            onRefused()
+            dismiss()
+        case .unavailable where !isGone:
+            showCaption(libraryExportUnavailableText)
+        default:
+            break
+        }
+        return outcome
+    }
+
+    private func discardStage(_ url: URL) {
+        if exporter.stagedURL == url { exporter.discard() }
+    }
+
+    private func showCaption(_ text: String) {
+        caption = text
+        AccessibilityNotification.Announcement(text).post()
+    }
+}
+
+/// The viewers' library Share button (task 923), spinner while
+/// the recheck runs, as the chat viewers draw theirs.
+struct LibraryViewerShareButton: View {
+    let export: LibraryViewerExport
+    let identifier: String
+    let isDisabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if export.isPreparing {
+                    ProgressView().controlSize(.small).tint(MaxTheme.ColorToken.cardText.color)
+                } else {
+                    MaxIcon.share.view(size: 20)
+                }
+                Text(localized("Share", table: "Chat")).font(MaxTheme.TextStyle.body.font)
+            }
+            .foregroundStyle(MaxTheme.ColorToken.cardText.color)
+            .padding(.horizontal, 8)
+            .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .maxPointerCursor()
+        .disabled(isDisabled || export.isPreparing)
+        .accessibilityIdentifier(identifier)
+        #if os(macOS)
+            .background { LibraryShareAnchor { export.shareAnchor = $0 } }
+        #endif
+    }
 }
