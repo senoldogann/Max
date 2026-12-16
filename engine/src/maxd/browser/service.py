@@ -379,19 +379,23 @@ class BrowserService:
         the next browser action launches Chrome again on the profile then on disk
         (the owner erase removes the profile only after this, review-386 finding 4).
 
-        Returns False when the close timed out, so the erase names the
-        profile as not cleanly removed (recheck-386-r2, F2)."""
+        Returns False when the close did not prove Chrome closed —
+        its own bound, or a handle that timed out or failed inside
+        it — so the erase names the profile as not cleanly removed
+        (recheck-386-r2, F2; task 724, finding 1)."""
         try:
             async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS), self._lifecycle:
                 for run_id in (*self._views, *self._keep, *self._held):
                     self._forget_run(run_id)
-                await self._session.close()
+                closed = await self._session.close()
         except TimeoutError:
             logger.warning(
                 "browser_reset_timeout", extra={"timeout_seconds": CLOSE_TIMEOUT_SECONDS}
             )
             return False
-        return True
+        if not closed:
+            logger.warning("browser_reset_incomplete")
+        return closed
 
     async def close(self) -> None:
         # Wake tool calls waiting out an owner hold (task 597) first:
@@ -402,7 +406,8 @@ class BrowserService:
                 self._closed = True
                 self._forget_tabs()
                 self._run_locks.clear()
-                await self._session.close()
+                if not await self._session.close():
+                    logger.warning("browser_service_close_incomplete")
         except TimeoutError:
             self._closed = True
             logger.warning(

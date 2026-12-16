@@ -69,7 +69,7 @@ def test_a_reply_notice_shows_after_its_source_query(tmp_path: Path) -> None:
 
 def test_a_reply_notice_survives_an_edit_and_stays_in_order(tmp_path: Path) -> None:
     database, chat = _chat_with_notice(tmp_path)
-    new_run = revise_message(database, tmp_path / "att", chat, "query", "edited", "fake")
+    new_run = revise_message(database, tmp_path / "att", chat, "query", "edited", "fake", None)
     assert new_run is not None
     assert _shown(database, chat) == ["query", "notice"]
 

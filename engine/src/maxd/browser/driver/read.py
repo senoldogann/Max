@@ -384,7 +384,7 @@ async def _close_each_page(pages: tuple[Page, ...]) -> None:
     for page in pages:
         if not page.is_closed():
             # A crash or a lost browser may already have taken the page;
-            # bounded_step logs that at debug and moves on.
+            # bounded_step logs that and moves on.
             await bounded_step("page_close", page.close(), PAGE_CLOSE_TIMEOUT_SECONDS)
 
 

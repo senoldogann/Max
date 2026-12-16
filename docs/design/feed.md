@@ -12,3 +12,7 @@ Part of [Max design language](../design.md).
   "Opens the chat with this idea". "New ideas"
   is a 36 pt muted capsule in a 44 pt target beside the title; while Max works on a batch, a placeholder row with a
   spinner tops the list.
+- **Feed prompt card:** where the engine lists `feed_generate`, a `surfaceMuted` card leads the feed on
+  both platforms: the stored prompt in a plain field, Save while it is edited, and the primary Generate
+  capsule (saving first); while a generation runs it reads "Generating…" and stays disabled until the
+  next load. An engine without the feature shows no card.

@@ -11,9 +11,8 @@ import SwiftUI
 /// capsule; no image or heart, because a feed item carries neither.
 /// The frame supplies the title and the ellipsis Refresh.
 ///
-/// There is no feed prompt to lead with yet: the engine stores no
-/// prompt and offers no generate, so the page shows no prompt card
-/// rather than a dead one. The session and the row words come from
+/// The prompt card (task 659) leads the page where the engine lists
+/// `feed_generate`. The session and the row words come from
 /// the shared MaxKit layer (`FeedSession`, `feedRowModel`). Selecting
 /// a row opens its home chat in Chat, scrolled to that run (task 567).
 /// The feed reloads each time it is shown.
@@ -41,6 +40,7 @@ struct MacFeedScreen: View {
                     MaxInlineError(message: failure, action: retry)
                         .padding(.bottom, MaxTheme.Spacing.listRowVertical)
                 }
+                FeedPromptCard(session: session)
                 content
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
