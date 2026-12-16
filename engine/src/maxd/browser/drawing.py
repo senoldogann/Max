@@ -162,6 +162,7 @@ async def _preview(page: Page, drawing: Drawing) -> bytes:
                     "scale": preview_scale(drawing.width, drawing.height),
                 },
             },
+            timeout_s=RENDER_TIMEOUT_SECONDS,
         )
     finally:
         await cdp.detach()

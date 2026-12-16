@@ -314,7 +314,7 @@ async def _execute(
             await page.get_by_text(text).first.wait_for(state="visible", timeout=timeout_ms)
         case "click_at":
             x, y = _require_point(step.x, step.y, "click_at needs x and y")
-            await _require_in_viewport(page, step, [(x, y)])
+            await _require_in_viewport(page, step, [(x, y)], timeout_ms)
             await page.mouse.move(x, y)
             await page.mouse.down()
             await page.mouse.up()
@@ -322,7 +322,7 @@ async def _execute(
         case "drag_at":
             x, y = _require_point(step.x, step.y, "drag_at needs x and y")
             to_x, to_y = _require_point(step.to_x, step.to_y, "drag_at needs to_x and to_y")
-            await _require_in_viewport(page, step, [(x, y), (to_x, to_y)])
+            await _require_in_viewport(page, step, [(x, y), (to_x, to_y)], timeout_ms)
             await page.mouse.move(x, y)
             await page.mouse.down()
             await _ripple(page, cursor)
@@ -354,7 +354,10 @@ async def _point_cursor(
         point = _require_point(step.x, step.y, f"{step.action} needs x and y")
     elif step.action in CURSOR_ACTIONS and locator is not None:
         try:
-            box = await locator.bounding_box(timeout=0)
+            # Decoration only: a short bound, and never timeout=0, which
+            # disables Playwright's limit and lets a hung page hold the
+            # session lock before the step even runs (task 745).
+            box = await locator.bounding_box(timeout=250)
         except (PlaywrightError, TimeoutError):
             box = None
         if box is not None:
@@ -368,8 +371,18 @@ async def _ripple(page: Page, cursor: PageCursor | None) -> None:
         await cursor.ripple(page)
 
 
-async def _require_in_viewport(page: Page, step: Step, points: list[tuple[float, float]]) -> None:
-    width, height = await page.evaluate("() => [window.innerWidth, window.innerHeight]")
+async def _require_in_viewport(
+    page: Page, step: Step, points: list[tuple[float, float]], timeout_ms: int
+) -> None:
+    # Page.evaluate takes no timeout; a hung page would hold the session
+    # lock here instead of failing the step (task 745).
+    try:
+        async with asyncio.timeout(timeout_ms / 1000):
+            width, height = await page.evaluate("() => [window.innerWidth, window.innerHeight]")
+    except TimeoutError as error:
+        raise TargetNotActionableError(
+            f"{step.action} could not read the viewport: the page did not answer"
+        ) from error
     for x, y in points:
         if x >= width or y >= height:
             raise TargetNotActionableError(
