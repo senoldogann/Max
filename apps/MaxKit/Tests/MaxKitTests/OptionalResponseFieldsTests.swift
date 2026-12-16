@@ -35,6 +35,24 @@ final class OptionalResponseFieldsTests: XCTestCase {
         }
     }
 
+    func testEscapeStopReadinessDecodesWhenReported() throws {
+        let cases: [(String, EscapeStopReadiness)] = [
+            ("ready", .ready),
+            ("needs_input_monitoring", .needsInputMonitoring),
+            ("unavailable", .unavailable),
+            ("future_state", .unknown("future_state")),
+        ]
+        for (raw, expected) in cases {
+            let payload: [String: Any] = [
+                "accessibility": "granted", "screen_recording": "denied",
+                "automation": [String](), "esc_stop": raw,
+            ]
+            let json = try JSONSerialization.data(withJSONObject: payload)
+            let row = try JSONDecoder().decode(Permissions.self, from: json)
+            XCTAssertEqual(row.escStop, expected)
+        }
+    }
+
     func testAListedFieldWithoutARowCheckFails() {
         XCTAssertNil(rowCheck("GET /v1/version response 200.a_field_from_the_future"))
     }
@@ -125,16 +143,16 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     && rows.first?.canResume == false && rows.first?.refusal == nil
                     && rows.first?.outcome == nil && rows.first?.narrative == nil
             }
-        case "GET /v1/permissions response 200.full_disk_access":
-            // Permissions decodes full_disk_access as nil from an engine
-            // that predates it, and shows no Full Disk Access row then.
+        case "GET /v1/permissions response 200.full_disk_access",
+            "GET /v1/permissions response 200.esc_stop":
+            // Neither grant is present on engines that predate these fields.
             return {
                 let json =
                     #"{"accessibility":"granted","screen_recording":"denied","automation":[],"#
                     + #""calendar":"not_asked","reminders":"not_asked"}"#
                 let row = try JSONDecoder().decode(Permissions.self, from: Data(json.utf8))
                 return row.accessibility == .granted && row.automation.isEmpty
-                    && row.fullDiskAccess == nil
+                    && row.fullDiskAccess == nil && row.escStop == nil
             }
         case "GET /v1/permissions response 200.contacts":
             // Permissions decodes contacts as nil from an engine that

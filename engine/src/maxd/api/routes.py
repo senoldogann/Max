@@ -168,7 +168,7 @@ def _register_run_stop_routes(
 
     @protected.post("/v1/runs/{run_id}/stop", status_code=204)
     async def stop_run(run_id: str) -> Response:
-        outcome = await launcher.stop(run_id)
+        outcome = await launcher.stop(run_id, reason="owner")
         if outcome == "unknown":
             raise HTTPException(status_code=404, detail="run not found")
         if outcome == "finished":
@@ -366,7 +366,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_memory(
         w.protected, w.parts.files, w.parts.memory_writer, w.parts.memory_saved
     ),
-    lambda w: register_permissions(w.protected),
+    lambda w: register_permissions(w.protected, w.parts.escape_stop),
     lambda w: register_provider_models(w.protected),
     lambda w: register_policy(
         w.protected, PolicyStore(w.settings.database_path), w.parts.approval_broker
@@ -388,7 +388,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
     _include_routers,
     lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
-    lambda w: register_permission_request(w.app.router),
+    lambda w: register_permission_request(w.app.router, w.parts.escape_stop),
     lambda w: register_settings(w.app.router, w.settings, w.parts.run_store, w.restart),
     _local_claude_schedule,
     lambda w: register_browser_profiles(w.app.router, w.parts.browser),

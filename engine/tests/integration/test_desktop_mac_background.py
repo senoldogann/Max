@@ -105,7 +105,7 @@ def test_background_textedit_type_and_click_steal_no_focus(tmp_path: Path) -> No
         driver = MacDriver(tmp_path / "data")
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             ref = await editor_ref(tools, marker)
             await _finder_in_front(driver)
             await _act_in_background(tools, driver, ref)

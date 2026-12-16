@@ -7423,6 +7423,9 @@
                 "type": "null"
               }
             ]
+          },
+          "esc_stop": {
+            "$ref": "#/components/schemas/Readiness"
           }
         },
         "type": "object",
@@ -7433,7 +7436,8 @@
           "calendar",
           "reminders",
           "full_disk_access",
-          "contacts"
+          "contacts",
+          "esc_stop"
         ],
         "title": "Permissions"
       },
@@ -7837,6 +7841,14 @@
         ],
         "title": "QuestionOption",
         "description": "One answer of a question. ``id`` is the number the owner taps."
+      },
+      "Readiness": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "needs_input_monitoring",
+          "unavailable"
+        ]
       },
       "RefusalReason": {
         "type": "string",

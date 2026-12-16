@@ -68,6 +68,10 @@
     "type": "Permissions.contacts"
   },
   {
+    "field": "GET /v1/permissions response 200.esc_stop",
+    "type": "Permissions.escStop"
+  },
+  {
     "field": "GET /v1/schedules response 200[].hook_enabled",
     "type": "Schedule (not read)"
   },
