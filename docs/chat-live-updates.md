@@ -26,10 +26,12 @@ As built, three details differ from the options below:
 - No change poll runs while this device follows a reply stream or
   posts a message, since its own run moves the token too. When the
   stream ends with nothing else to follow, the session reads the token
-  (the new baseline) and the messages once, and replaces the transcript
-  only when the stored chat holds a message the screen lacks. A reload
-  after every own reply would swap the streamed bubbles for their
-  stored copies. A deleted chat (404 `conversation not found`) leaves
+  and messages once. Both apps compare the ordered, accepted messages:
+  an edit or Ask again can keep the owner id, replace its run and remove
+  later turns without adding a single id. They follow that new run, keep
+  local unsent bubbles and leave an equivalent streamed reply in place.
+  A local send completed during the read invalidates the snapshot; the
+  next poll tries again. A deleted chat (404 `conversation not found`) leaves
   through `leaveDeletedChat` (PR #325): unsent text is recovered, the
   notice says it was deleted on another device, and the newest remaining
   chat or a new one opens.

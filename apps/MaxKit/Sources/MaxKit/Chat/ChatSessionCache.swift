@@ -1,6 +1,13 @@
 import Foundation
 
 extension ChatSession {
+    /// Local sends are absent from stored history until acknowledged.
+    /// Ignore them both in the offline cache and when comparing a reload.
+    var unacceptedMessageIDs: Set<UUID> {
+        Set(posts.map(\.id)).union(retryPost.map { [$0.id] } ?? [])
+            .union(shownNotificationReplyIDs)
+    }
+
     /// Saves the transcript for the next unreachable start. A cache that cannot be
     /// written does not break the chat: the next start simply has no cache.
     ///
@@ -9,9 +16,7 @@ extension ChatSession {
     /// handover when both sessions still share the cache.
     func writeCache() {
         guard !isShutDown, let cacheStore, let conversationID else { return }
-        let unaccepted = Set(posts.map(\.id)).union(retryPost.map { [$0.id] } ?? [])
-            .union(shownNotificationReplyIDs)
-        let messages = messagesForCache(transcript, unaccepted: unaccepted)
+        let messages = messagesForCache(transcript, unaccepted: unacceptedMessageIDs)
         let savedAt = Date.now
         let scope = client.pendingChatScope()
         cacheWrite = cacheStore.enqueueMutation {

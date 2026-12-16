@@ -160,19 +160,33 @@ def _runs(connection: sqlite3.Connection, query: str, limit: int) -> list[Run]:
 
 
 def _run_prompts(connection: sqlite3.Connection, run_ids: list[str]) -> dict[str, str]:
-    # The message that started each run: the newest owner message
-    # in its conversation at or before the run was created. The
-    # enqueue writes that message and the run in one commit with
-    # one stamp; a later message starts its own run and is newer
-    # than this run, so it never names this row.
+    # The message that started each run, immutable per run (task 773):
+    # the user message linked to the run by run_id wins, so editing a
+    # schedule or an owner message sharing its stamp never renames a
+    # running or past run. A legacy scheduled run (version 22) stored its
+    # prompt unlinked in its own schedule conversation at the run's exact
+    # creation stamp, matched as the Feed matches it; an older chat run
+    # with no link still takes the newest owner message at or before it.
+    # A scheduled run with no own message names no prompt here, so the
+    # live schedule prompt is only the last fallback.
     rows = cast(
         "list[tuple[str, str | None]]",
         connection.execute(
-            "SELECT r.id, (SELECT m.text FROM messages m"
-            " WHERE m.conversation_id = r.conversation_id AND m.role = 'user'"
-            " AND m.created_at <= r.created_at"
-            " ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)"
-            f" FROM runs r WHERE r.id IN ({_placeholders(run_ids)})",
+            "SELECT r.id, COALESCE("
+            " (SELECT m.text FROM messages m WHERE m.run_id = r.id AND m.role = 'user'"
+            "  ORDER BY m.rowid LIMIT 1),"
+            " CASE WHEN c.kind = 'schedule' THEN"
+            "  (SELECT m.text FROM messages m WHERE m.conversation_id = r.conversation_id"
+            "   AND m.role = 'user' AND m.run_id IS NULL AND m.kind IS NULL"
+            "   AND m.created_at = r.created_at ORDER BY m.rowid LIMIT 1)"
+            " END,"
+            " CASE WHEN c.kind != 'schedule' THEN"
+            "  (SELECT m.text FROM messages m WHERE m.conversation_id = r.conversation_id"
+            "   AND m.role = 'user' AND m.created_at <= r.created_at"
+            "   ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)"
+            " END)"
+            " FROM runs r LEFT JOIN conversations c ON c.id = r.conversation_id"
+            f" WHERE r.id IN ({_placeholders(run_ids)})",
             run_ids,
         ).fetchall(),
     )

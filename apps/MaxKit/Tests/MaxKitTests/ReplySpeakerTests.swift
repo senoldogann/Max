@@ -100,6 +100,54 @@ final class ReplySpeakerTests: XCTestCase {
             ])
     }
 
+    /// Task 787: the causes hold separately, so a call ending does not
+    /// release speech while the headphones are still missing.
+    func testCallEndingDoesNotClearTheLostRouteHold() {
+        let log = EventLog()
+        let session = RecordingAudioSession(log: log)
+        let speaker = ReplySpeaker(
+            synthesizer: RecordingSynthesizer(log: log), audioSession: session)
+        speaker.enqueue("One.", language: "en-US")
+
+        session.onRouteLost?()
+        session.onInterruptionBegan?()
+        session.onInterruptionEnded?()
+        speaker.enqueue("On the loudspeaker.", language: "en-US")
+        session.onRouteAvailable?()
+        speaker.enqueue("On headphones again.", language: "en-US")
+
+        XCTAssertEqual(
+            log.events,
+            [
+                "activate playback", "speak One.", "stop speaking", "deactivate playback",
+                "stop speaking", "activate playback", "speak On headphones again.",
+            ])
+    }
+
+    /// Task 787, the other way round: a route returning does not
+    /// release speech while the call still holds it.
+    func testRouteReturningDoesNotClearTheInterruptionHold() {
+        let log = EventLog()
+        let session = RecordingAudioSession(log: log)
+        let speaker = ReplySpeaker(
+            synthesizer: RecordingSynthesizer(log: log), audioSession: session)
+        speaker.enqueue("One.", language: "en-US")
+
+        session.onInterruptionBegan?()
+        session.onRouteLost?()
+        session.onRouteAvailable?()
+        speaker.enqueue("During the call.", language: "en-US")
+        session.onInterruptionEnded?()
+        speaker.enqueue("After the call.", language: "en-US")
+
+        XCTAssertEqual(
+            log.events,
+            [
+                "activate playback", "speak One.", "stop speaking", "deactivate playback",
+                "stop speaking", "activate playback", "speak After the call.",
+            ])
+    }
+
     func testFailedActivationStillTriesToSpeak() {
         let log = EventLog()
         let session = RecordingAudioSession(log: log)

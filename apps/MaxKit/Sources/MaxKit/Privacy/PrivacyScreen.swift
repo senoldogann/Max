@@ -408,7 +408,7 @@ public struct PrivacyScreen: View {
 
     var keepsFooter: String {
         privacySentence(
-            "Everything stays on this Mac. The work you ask for goes to the model you chose; nothing else leaves it.",
+            "Everything stays on this Mac. The work you ask for goes to the model you chose. Notification previews go through Apple and can show the start of a reply, a scheduled run's title, and what Max needs from you; nothing else leaves it.",
             locale: locale
         )
     }

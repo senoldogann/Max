@@ -15,6 +15,7 @@ struct FeedScreen: View {
     var body: some View {
         MaxScreenScroll(refresh: { await session.load() }) {
             MaxScreenHeader(title: "Feed")
+            FeedPromptCard(session: session)
             if let failure = session.failure, !session.items.isEmpty {
                 MaxInlineError(message: failure, action: retry)
             }

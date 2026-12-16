@@ -161,6 +161,7 @@ class ChatQueue:
             message_id,
             text,
             self._settings.provider,
+            self._settings.media_dir,
         )
         if run_id is not None:
             self._advances.release(conversation_id)

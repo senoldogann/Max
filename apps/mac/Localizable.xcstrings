@@ -3337,6 +3337,22 @@
         }
       }
     },
+    "Saved, but Max could not confirm the restart. The settings shown are the ones Max reports now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved, but Max could not confirm the restart. The settings shown are the ones Max reports now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydedildi, ancak Max yeniden başlatmayı doğrulayamadı. Gösterilen ayarlar, Max’in şimdi bildirdiği ayarlar."
+          }
+        }
+      }
+    },
     "Saved. Max is restarting to apply it." : {
       "localizations" : {
         "en" : {

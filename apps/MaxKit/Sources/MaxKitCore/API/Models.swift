@@ -625,6 +625,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The recent MEMORY.md changes: `GET /v1/memory-changes`, behind
     /// the Recent changes list (task 545).
     case memoryChanges = "memory_changes"
+    /// The feed prompt card: `GET`/`PUT /v1/feed/prompt` and
+    /// `POST /v1/feed/generate` (task 659). An engine before it lists
+    /// no `feed_generate`, so the card never shows.
+    case feedGenerate = "feed_generate"
 }
 
 /// The engine health check.

@@ -126,6 +126,11 @@ public final class ChatSession {
     let speaker: any ReplySpeaking
     /// The reply text not yet spoken, held back until a sentence completes.
     var speechBuffer = ""
+    /// The run whose reply is being read aloud now, nil when none is.
+    var speakingRunID: String?
+    /// The run Stop speaking silenced: its later deltas stay silent,
+    /// and the next run speaks again.
+    var silencedRunID: String?
     /// Reply text the hidden segment holds that the transcript does not
     /// publish yet; see `streaming(_:at:into:pending:locale:)`.
     @ObservationIgnored var pendingReply = ChatPendingReply.empty
@@ -517,8 +522,13 @@ public final class ChatSession {
         markRestoredSkillDraftForReview()
     }
 
-    /// Stops reading the reply aloud and drops what was queued.
+    /// Stops reading the reply aloud and drops what was queued. A
+    /// reply still streaming stays silent for the rest of its run;
+    /// the next run speaks again.
     public func stopSpeaking() {
+        if let speakingRunID {
+            silencedRunID = speakingRunID
+        }
         speaker.stop()
         speechBuffer = ""
     }
@@ -537,7 +547,11 @@ public final class ChatSession {
 
     /// Feeds one run event to the speaker: complete sentences as they stream,
     /// the held-back tail when the run ends, silence when it fails.
-    func speak(_ event: RunEvent, language: String) {
+    func speak(_ event: RunEvent, language: String, runID: String) {
+        guard silencedRunID != runID else {
+            speechBuffer = ""
+            return
+        }
         switch event {
         case .textDelta(let text, let startsTurn):
             // A retry invalidates the unfinished sentence. Leave playback

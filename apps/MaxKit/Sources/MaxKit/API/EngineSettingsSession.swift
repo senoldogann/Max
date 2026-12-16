@@ -39,6 +39,11 @@ public final class EngineSettingsSession {
     /// True when the engine did not answer again after a save, so the owner
     /// has to start Max again.
     public private(set) var restartFailed = false
+    /// True when the engine kept answering after a save but no fresh read
+    /// confirmed the restart: it was never seen down and never showed the
+    /// saved values (a `MAX_*` variable may win over the file). The save
+    /// reached the file; whether Max restarted is not known.
+    public private(set) var restartUnconfirmed = false
 
     private let api: EngineSettingsAPI
     /// What the draft held when it was last taken from the engine, so a later
@@ -102,14 +107,18 @@ public final class EngineSettingsSession {
 
     /// Waits for the engine to answer again after a save, reading every
     /// `pause` up to `attempts` times. The engine may still answer for a
-    /// moment before it stops, so an answer counts once it shows the saved
-    /// values or after the engine was seen down; an engine that only ever
-    /// answers with other values (a `MAX_*` variable wins over the file)
-    /// counts at the end. Nothing answering at all sets `restartFailed`.
+    /// moment before it stops, so a restart counts as finished only on a
+    /// fresh read: one taken after the engine was seen down, or one
+    /// showing the saved values. An old read followed by failures is not
+    /// a restart. An engine that only ever answers with other values
+    /// (a `MAX_*` variable may win over the file) sets
+    /// `restartUnconfirmed`; one that never answers again after being
+    /// seen down sets `restartFailed`.
     public func awaitRestart(attempts: Int, pause: Duration) async {
         guard phase == .restarting, let saved = savedRequest else { return }
         var sawDown = false
         var latest: EngineSettingsSnapshot?
+        var confirmed: EngineSettingsSnapshot?
         for _ in 0..<attempts {
             do {
                 try await Task.sleep(for: pause)
@@ -119,7 +128,10 @@ public final class EngineSettingsSession {
             do {
                 let fetched = try await api.engineSettings()
                 latest = fetched
-                if sawDown || saved.isReflected(by: fetched) { break }
+                if sawDown || saved.isReflected(by: fetched) {
+                    confirmed = fetched
+                    break
+                }
             } catch is CancellationError {
                 return
             } catch {
@@ -127,15 +139,22 @@ public final class EngineSettingsSession {
             }
         }
         savedRequest = nil
-        guard let latest else {
-            restartFailed = true
-            phase = .ready
-            return
-        }
-        apply(latest)
-        loadError = nil
-        restartFinished = true
         phase = .ready
+        if let confirmed {
+            apply(confirmed)
+            loadError = nil
+            restartFinished = true
+        } else if sawDown {
+            // Down at the end of the wait, with no fresh read after it:
+            // whatever answered before it stopped proves nothing.
+            restartFailed = true
+        } else if let latest {
+            apply(latest)
+            loadError = nil
+            restartUnconfirmed = true
+        } else {
+            restartFailed = true
+        }
     }
 
     private func submit(_ request: EngineSettingsRequest) async {
@@ -144,6 +163,7 @@ public final class EngineSettingsSession {
         failure = nil
         restartFinished = false
         restartFailed = false
+        restartUnconfirmed = false
         do {
             _ = try await api.saveEngineSettings(request)
             savedRequest = request

@@ -107,14 +107,19 @@ def _kind(run: Run, error_code: str | None) -> ActivityKind | None:
 def _prompt(
     run: Run, run_prompts: Mapping[str, str], schedule_prompts: Mapping[str, str]
 ) -> str | None:
-    """The schedule's prompt for a scheduled run, else the message that
-    started this run, so two runs in one chat are named by what was asked
-    each time, not by the chat's first message."""
+    """The message that started this run, so two runs in one chat are
+    named by what was asked each time, not by the chat's first message.
+
+    A run's own message is immutable, so it wins over the live schedule
+    prompt: editing a schedule never renames a waiting, running or past
+    run (task 773). The schedule's prompt is only the fallback for a run
+    that has no own message left."""
+    prompt = run_prompts.get(run.id)
+    if prompt is not None:
+        return prompt
     if run.schedule_id is not None:
-        prompt = schedule_prompts.get(run.schedule_id)
-        if prompt is not None:
-            return prompt
-    return run_prompts.get(run.id)
+        return schedule_prompts.get(run.schedule_id)
+    return None
 
 
 def _waiting_approval(events: Iterable[RunEvent]) -> tuple[str, str] | None:
@@ -362,10 +367,10 @@ def activity_items(
     run waiting on an approval.
 
     ``run_prompts`` maps a run id to the owner's message that started it
-    (the row title); ``schedule_prompts`` maps a schedule id to its prompt
-    (the scheduled title, falling back to the run's message when the
-    schedule is gone). ``conversation_titles`` maps a conversation id to
-    its own title and ``main_chat_id`` names the owner's main chat, so a
+    (the row title, preferred even for a scheduled run); ``schedule_prompts``
+    maps a schedule id to its live prompt (only the fallback when the run
+    has no own message left). ``conversation_titles`` maps a conversation id
+    to its own title and ``main_chat_id`` names the owner's main chat, so a
     row can say which chat it came from.
     """
     events_by_run: dict[str, list[RunEvent]] = {}

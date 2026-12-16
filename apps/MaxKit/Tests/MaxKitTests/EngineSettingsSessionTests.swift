@@ -130,6 +130,52 @@ final class EngineSettingsSessionTests: XCTestCase {
         XCTAssertFalse(session.hasChanges)
     }
 
+    /// Task 789: an answer from before the engine stopped, followed by
+    /// failed reads, is not a finished restart.
+    func testAnOldReadThenFailuresIsNotAFinishedRestart() async {
+        let engine = StandInEngine(
+            reads: [
+                .success(Self.snapshot(port: 9000)),
+                // Still the old engine for a moment, then down for good.
+                .success(Self.snapshot(port: 9000)),
+                .failure(URLError(.cannotConnectToHost)),
+            ],
+            saves: [.success(Self.saved)]
+        )
+        let session = EngineSettingsSession(api: engine)
+        await session.load()
+        session.draft.tailnetPortText = "9100"
+        await session.save()
+        await session.awaitRestart(attempts: 4, pause: .zero)
+
+        XCTAssertTrue(session.restartFailed)
+        XCTAssertFalse(session.restartFinished)
+        XCTAssertFalse(session.restartUnconfirmed)
+        XCTAssertEqual(session.snapshot?.integer(.tailnetPort), 9000)
+        XCTAssertEqual(session.phase, .ready)
+    }
+
+    /// Task 789: an engine that keeps answering with other values (an
+    /// environment variable may win) is unconfirmed, not restarted.
+    func testAnEngineAnsweringWithOtherValuesIsUnconfirmed() async {
+        let engine = StandInEngine(
+            reads: [.success(Self.snapshot(port: 9000))],
+            saves: [.success(Self.saved)]
+        )
+        let session = EngineSettingsSession(api: engine)
+        await session.load()
+        session.draft.tailnetPortText = "9100"
+        await session.save()
+        await session.awaitRestart(attempts: 3, pause: .zero)
+
+        XCTAssertTrue(session.restartUnconfirmed)
+        XCTAssertFalse(session.restartFinished)
+        XCTAssertFalse(session.restartFailed)
+        XCTAssertEqual(session.snapshot?.integer(.tailnetPort), 9000)
+        XCTAssertTrue(session.hasChanges)
+        XCTAssertEqual(session.phase, .ready)
+    }
+
     func testAnEngineThatNeverComesBackIsReported() async {
         let engine = StandInEngine(
             reads: [.success(Self.snapshot(port: 9000)), .failure(URLError(.cannotConnectToHost))],
