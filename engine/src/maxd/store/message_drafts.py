@@ -84,3 +84,32 @@ class MessageDraftStore:
                 ).fetchone(),
             )
         return _draft(row) if row is not None else None
+
+    def update_text(self, draft_id: str, text: str) -> MessageDraft | None:
+        """Change a pending draft's text; None when it is missing or closed."""
+        initialize_database(self.database_path)
+        with closing(connect(self.database_path)) as connection, connection:
+            changed = connection.execute(
+                "UPDATE message_drafts SET text = ?, updated_at = ?"
+                " WHERE id = ? AND status = 'pending'",
+                (text, datetime.now(UTC).isoformat(), draft_id),
+            ).rowcount
+        return self.get(draft_id) if changed else None
+
+    def _close(self, draft_id: str, status: Literal["sent", "discarded"]) -> MessageDraft | None:
+        initialize_database(self.database_path)
+        with closing(connect(self.database_path)) as connection, connection:
+            changed = connection.execute(
+                "UPDATE message_drafts SET status = ?, updated_at = ?"
+                " WHERE id = ? AND status = 'pending'",
+                (status, datetime.now(UTC).isoformat(), draft_id),
+            ).rowcount
+        return self.get(draft_id) if changed else None
+
+    def mark_sent(self, draft_id: str) -> MessageDraft | None:
+        """Mark a pending draft sent; None when it is missing or closed."""
+        return self._close(draft_id, "sent")
+
+    def discard(self, draft_id: str) -> MessageDraft | None:
+        """Close a pending draft without sending; None when missing or closed."""
+        return self._close(draft_id, "discarded")

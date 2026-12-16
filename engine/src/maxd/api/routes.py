@@ -44,6 +44,7 @@ from maxd.api.memory import register_memory
 from maxd.api.message_attachments import (
     attachment_limits,
 )
+from maxd.api.message_drafts import register_message_drafts
 from maxd.api.message_routes import (
     register_literal_message_route,
     register_located_message_route,
@@ -111,6 +112,7 @@ from maxd.store.skills import SkillStore
 #: ``chrome_history``: the Privacy screen's own consent tick and manual
 #: Chrome history import (task 678).
 #: ``feed_generate``: feed prompt card and Generate button (task 659).
+#: ``message_drafts``: the draft card's Send, Edit and Discard actions (task 866).
 #: ``needs_you``: ``GET /v1/needs-you`` lists what waits on the owner; the apps
 #: ask only when this name is listed (task 334).
 #: ``push_preferences``: ``GET /v1/push-preferences`` and ``PUT
@@ -153,6 +155,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     #: models and efforts the selected provider accepts (task 629).
     "provider_models",
     "feed_generate",
+    "message_drafts",
     # ``schedule_run_now``: Run now and the per-schedule run history
     # (task 541).
     "schedule_run_now",
@@ -373,6 +376,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     ),
     _conversations,
     lambda w: register_message_route(w.protected, w.parts.launcher, w.parts.attachments),
+    lambda w: register_message_drafts(w.protected, w.settings.database_path),
     lambda w: register_turn_location_route(w.protected, w.settings.database_path),
     lambda w: register_located_message_route(w.protected, w.parts.launcher, w.parts.attachments),
     _skills,
