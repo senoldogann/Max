@@ -29,7 +29,7 @@ from pathlib import Path
 from maxd.memory.entries import KeyRecord, OwnerMessage, Row, key_hash
 from maxd.memory.entry_content import text_hash
 
-__all__ = ["DroppedPending", "MemoryHistoryStore", "Tombstone", "text_hash"]
+__all__ = ["ChangeRow", "DroppedPending", "MemoryHistoryStore", "Tombstone", "text_hash"]
 from maxd.store.db import connect, initialize_database
 from maxd.store.memory_blanking import blank_forgotten, checkpoint, mark_of
 
@@ -46,6 +46,27 @@ class DroppedPending:
 
     kind: str
     key_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeRow:
+    """One committed MEMORY.md change, for the Recent changes list.
+
+    A forgotten entry's texts are blanked to None by the forget, so a
+    remove with reason ``forget`` carries no text. An owner save and a
+    tidy rewrite are text-less rows (op ``owner_save`` / ``tidy``).
+    """
+
+    id: int
+    actor: str
+    op: str
+    section: str | None
+    section_before: str | None
+    before_text: str | None
+    after_text: str | None
+    source: str | None
+    reason: str | None
+    created_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +126,46 @@ class MemoryHistoryStore:
                     forgotten_at=_moment(forgotten),
                 )
         return state
+
+    def recent_changes(
+        self, limit: int, before_id: int | None
+    ) -> tuple[tuple[ChangeRow, ...], int | None]:
+        """Committed MEMORY.md changes, newest first, one page.
+
+        ``before_id`` pages backwards: only rows older than it. The
+        second value is the cursor for the next page, or None at the
+        end. Pending rows never show: they are a crash window, not a
+        change that landed. A SOUL.md owner save is not a MEMORY.md
+        change and stays out.
+        """
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT id, actor, op, section, section_before, before_text,"
+                " after_text, source, reason, created_at FROM memory_changes"
+                " WHERE state = 'committed'"
+                " AND NOT (op = 'owner_save' AND key_hash = ?)"
+                " AND (? IS NULL OR id < ?)"
+                " ORDER BY id DESC LIMIT ?",
+                (key_hash("soul"), before_id, before_id, limit + 1),
+            ).fetchall()
+        page = rows[:limit]
+        changes = tuple(
+            ChangeRow(
+                id=row[0],
+                actor=row[1],
+                op=row[2],
+                section=row[3],
+                section_before=row[4],
+                before_text=row[5],
+                after_text=row[6],
+                source=row[7],
+                reason=row[8],
+                created_at=_moment(row[9]),
+            )
+            for row in page
+        )
+        next_before = page[-1][0] if len(rows) > limit and page else None
+        return changes, next_before
 
     def tombstones(self) -> tuple[Tombstone, ...]:
         """The active forgets: committed, and not lifted for their text.

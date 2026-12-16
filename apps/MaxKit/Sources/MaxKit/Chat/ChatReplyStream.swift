@@ -7,7 +7,7 @@ import Foundation
 /// after the first changes nothing on screen. Holding those deltas here
 /// keeps the observed transcript still while a reply streams; the text
 /// joins the transcript when the run or its stream ends. A tool call
-/// discards it because the model was not writing the final answer yet.
+/// or a new turn drops this text instead of joining it to the next answer.
 public struct ChatPendingReply: Equatable, Sendable {
     /// The text not yet in the collecting message.
     var text: String
@@ -43,9 +43,9 @@ func streaming(
     locale: Locale
 ) -> ChatStreamStep {
     switch event {
-    case .textDelta(let text) where isCollectingReply(transcript):
+    case .textDelta(let text, false) where isCollectingReply(transcript):
         return holdingReplyText(text, in: transcript, pending: pending)
-    case .toolCall:
+    case .toolCall, .textDelta(_, true):
         return ChatStreamStep(
             transcript: applying(event, at: date, to: transcript, locale: locale), pending: .empty
         )
