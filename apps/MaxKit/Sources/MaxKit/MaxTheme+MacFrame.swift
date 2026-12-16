@@ -8,7 +8,7 @@ extension MaxTheme.Spacing {
     public static let railWidth: CGFloat = 84
     /// A rail glyph; the shared row icon size.
     public static let railIconSize: CGFloat = rowIconSize
-    /// The selected rail icon's soft circle.
+    /// The hit area for each rail icon.
     public static let railSelectionSize: CGFloat = 44
     /// The Mac avatar in the rail, capped whatever Appearance asks for.
     public static let railAvatarSize: CGFloat = 56

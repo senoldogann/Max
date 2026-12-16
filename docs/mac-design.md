@@ -71,8 +71,8 @@ bottom:
   Chat (`message-circle`), Search (`search`), Feed (`newspaper`), Ideas (`lightbulb`),
   Goals (`square-check`), Activity (`list`), Schedules (`clock-3`), then a thin divider and
   New chat (`square-plus`). Search opens the command palette (below) rather than a page.
-  Every icon sits on its own Liquid Glass circle (44 pt) in one container, from the shared MaxKit
-  dress (`docs/design.md`); the selected one's glass is tinted `surfaceMuted`. Every icon has a
+  Every glyph has a 44 pt hit area. The selected destination uses the chat accent,
+  the others secondary ink. Hover and press change ink rather than adding a disc. Every icon has a
   tooltip and an accessibility label with the destination name, and a keyboard shortcut
   (`⌘1`…`⌘6` for the pages in rail order, `⌘K` search, `⌘N` new chat).
 - **Badges.** Approvals waiting shows a count badge on the avatar (the inspector entry point)
@@ -118,16 +118,17 @@ The chat is the home screen and the one the reference leads with.
   and the "Waiting in line" caption keep their current content and take the column width.
 - **Result cards.** A reply's result cards draw as the shared sideways row
   (`docs/design/result-cards.md`): three cards in the 720 pt column with the next peeking, a
-  196 pt card growing with Dynamic Type, and a chrome circle arrow at each side of
-  the row while the pointer is over it, in the row's side margins and never over card text. The arrows are buttons in the key loop and
+  196 pt card growing with Dynamic Type, and a plain arrow at each side on hover or
+  keyboard focus. A short underline marks the focused card instead of a ring around the row.
+  The arrows are buttons in the key loop and
   the focused row answers the left and right arrow keys; the trackpad scrolls the
   row with no snapping, since a Mac window shows several cards at once. One card
   keeps the shared full-width row.
 - **Product detail** (task 642). A click on a result card opens a sheet over the chat, about
-  560 × 720 pt, `background` fill: a close circle top-right, two chrome arrow circles top-left
+  560 × 720 pt, `background` fill: a close icon top-right, two plain arrows top-left
   (dimmed at either end), the large picture, the brand or store, the title, the price with the
   original price struck through, "Buy with Max" as the primary capsule, "Open page", a Reply
-  circle and a `…` menu (Copy link, Share), then the page dots. The left and right arrow keys page
+  icon and a `…` menu (Copy link, Share), then the page dots. The left and right arrow keys page
   through the reply's cards; Escape closes. A sheet rather than the inspector: the inspector's
   segments stay about the run, and the detail belongs to one reply.
 - **Reply chip.** "Reply" sits in a message's right-click menu and hover actions, ⌘R replies to the
@@ -382,7 +383,7 @@ Dark mode follows the appearance setting with the existing dark pairs. The Mac t
 |---|---|---|
 | `Spacing.railWidth` | 84 | icon rail |
 | `Spacing.railIconSize` | 24 | rail glyphs (existing `rowIconSize`) |
-| `Spacing.railSelectionSize` | 44 | selected icon's soft circle |
+| `Spacing.railSelectionSize` | 44 | rail icon hit area |
 | `Spacing.chatColumnWidth` | 720 | transcript and composer column |
 | `Spacing.pageColumnWidth` | 900 | content pages |
 | `MacInspectorWidth.defaultWidth` | 420 | inspector panel, until the owner drags it |
