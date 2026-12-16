@@ -2,10 +2,13 @@ import Foundation
 
 /// A link into Max, from a browser, a Shortcut or another app.
 ///
-/// Two kinds, each naming exactly one thing:
+/// Three kinds, each naming exactly one thing:
 ///
 /// - `max://ask?q=<question>` asks Max a question.
 /// - `max://show/<screen>` opens a screen.
+/// - `max://conversation/<id>?run=<run id>` opens a chat, scrolled to
+///   that run when the link names one: where a tapped Live Activity
+///   lands (task 617).
 ///
 /// The parser is strict on purpose. A link that opens Max does one clear
 /// thing, or nothing at all: an unknown host, a missing or empty question,
@@ -14,6 +17,7 @@ import Foundation
 public enum MaxDeepLink: Equatable, Sendable {
     case ask(MaxQuestion)
     case show(MaxScreen)
+    case conversation(String, runID: String?)
 
     /// The scheme both apps register in their `Info.plist`.
     public static let scheme = "max"
@@ -23,6 +27,12 @@ public enum MaxDeepLink: Equatable, Sendable {
 
     /// The host of the show link.
     public static let showHost = "show"
+
+    /// The host of the conversation link.
+    public static let conversationHost = "conversation"
+
+    /// The query item the run id travels in.
+    public static let runItem = "run"
 
     /// The query item the question travels in.
     public static let questionItem = "q"
@@ -50,6 +60,9 @@ public enum MaxDeepLink: Equatable, Sendable {
         case Self.showHost:
             guard let screen = Self.screen(in: components.path) else { return nil }
             self = .show(screen)
+        case Self.conversationHost:
+            guard let link = Self.conversation(in: components) else { return nil }
+            self = link
         default:
             return nil
         }
@@ -64,6 +77,18 @@ public enum MaxDeepLink: Equatable, Sendable {
         return MaxScreen(rawValue: parts[0].lowercased())
     }
 
+    /// The conversation `components` names: exactly one non-empty path
+    /// segment, and no query but an optional non-empty `run`.
+    static func conversation(in components: URLComponents) -> MaxDeepLink? {
+        let parts = components.path.split(separator: "/", omittingEmptySubsequences: true)
+        guard parts.count == 1 else { return nil }
+        let items = components.queryItems ?? []
+        guard items.allSatisfy({ $0.name == runItem }), items.count <= 1 else { return nil }
+        let runID = items.first?.value
+        guard runID?.isEmpty != true else { return nil }
+        return .conversation(String(parts[0]), runID: runID)
+    }
+
     // MARK: - Writing
 
     /// The URL for this link.
@@ -73,6 +98,10 @@ public enum MaxDeepLink: Equatable, Sendable {
             return Self.compose("\(Self.askHost)?\(Self.questionItem)=\(Self.percentEncoded(question.text))")
         case .show(let screen):
             return Self.compose("\(Self.showHost)/\(screen.rawValue)")
+        case .conversation(let id, let runID):
+            let path = "\(Self.conversationHost)/\(Self.percentEncoded(id))"
+            guard let runID else { return Self.compose(path) }
+            return Self.compose("\(path)?\(Self.runItem)=\(Self.percentEncoded(runID))")
         }
     }
 

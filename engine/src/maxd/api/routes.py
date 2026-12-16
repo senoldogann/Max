@@ -148,10 +148,9 @@ VERSION_FEATURES: tuple[str, ...] = (
     "schedule_run_now",
     "needs_you",
     "live_activity",
-    # ``memory_changes``: ``GET /v1/memory-changes`` lists committed
-    # MEMORY.md changes; the Recent changes list shows only when this
-    # name is listed (task 545).
-    "memory_changes",
+    # ``schedule_run_now``: Run now and the per-schedule run history
+    # (task 541).
+    "schedule_run_now",
 )
 
 
