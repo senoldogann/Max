@@ -71,3 +71,7 @@ class EngineParts:
     #: is left running while its workspace goes (recheck-386-r3). None when no
     #: shell tools are wired (tests).
     kill_shell_jobs: Callable[[], Awaitable[None]] | None = None
+    #: Called on the loop with MEMORY.md's size after an owner save, so
+    #: an oversized save schedules the tidy recheck (task 779). None
+    #: when no memory maintenance is wired (tests).
+    memory_saved: Callable[[int], None] | None = None
