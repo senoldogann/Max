@@ -48,6 +48,7 @@ from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
 from maxd.store.media import card_media_ids, delete_orphaned_media
+from maxd.store.message_drafts import delete_cut_drafts
 from maxd.store.run_resume import resume_origins_in, resume_root
 from maxd.store.transcript_order import Link, interleave
 
@@ -115,6 +116,7 @@ def revise_message(
         owner_id, cut_ids, carry_from = _cut(db, conversation_id, target, text)
         _clear_stale_history_summary(db, conversation_id, cut_ids, message_id if text else None)
         media_ids = _cut_media_ids(db, cut_ids)
+        delete_cut_drafts(db, conversation_id, cut_ids, owner_id)
         attachment_ids = _delete(db, cut_ids)
         media_files = delete_orphaned_media(db, media_ids, exclude_conversation=None)
         if text is not None:
