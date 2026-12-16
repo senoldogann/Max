@@ -115,6 +115,14 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: "GET /v1/runs/run-old/steps") { client, engine in
                 _ = try await client.listRunSteps(runID: "run-old", engine: engine)
             }
+        case "GET /v1/settings/instant-commands":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.instantCommands(engine: engine)
+            }
+        case "PUT /v1/settings/instant-commands":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.setInstantCommands(false, engine: engine)
+            }
         case "GET /v1/privacy/chrome-history":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.chromeHistoryStatus(engine: engine)

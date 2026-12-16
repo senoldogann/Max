@@ -26,6 +26,7 @@ final class MaxMacEngineSettingsUITests: XCTestCase {
         static let publicURL = "engine-public-url"
         static let tailnetPort = "engine-tailnet-port"
         static let draftProblem = "engine-draft-problem"
+        static let instantCommands = "settings-instant-commands-toggle"
         static let save = "engine-save"
         static let revert = "engine-revert"
     }
@@ -58,6 +59,10 @@ final class MaxMacEngineSettingsUITests: XCTestCase {
         E2EHarness.activate(app.buttons[ID.sheetDone])
 
         selectSettingsSection("engine", in: app)
+        XCTAssertTrue(
+            E2EHarness.element(ID.instantCommands, in: app).waitForExistence(timeout: 15),
+            "Settings → Engine has no instant-commands toggle"
+        )
         let address = E2EHarness.element(ID.publicURL, in: app)
         let port = E2EHarness.element(ID.tailnetPort, in: app)
         XCTAssertTrue(

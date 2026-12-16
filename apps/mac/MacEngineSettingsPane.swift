@@ -76,6 +76,16 @@ struct MacEngineSettingsPane: View {
             .maxPointerCursor()
             .accessibilityIdentifier("engine-provider")
             overrideNote(snapshot, key: .provider)
+            Toggle(isOn: $session.draft.instantCommands) {
+                VStack(alignment: .leading, spacing: 2) {
+                    MaxTheme.verbatim(InstantCommandsCopy.title, style: .body)
+                    MaxTheme.verbatim(InstantCommandsCopy.caption, style: .caption)
+                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                }
+            }
+            .toggleStyle(.maxSwitch)
+            .accessibilityIdentifier("settings-instant-commands-toggle")
+            overrideNote(snapshot, key: .instantCommands)
             if session.draft.provider == .opencodeGo {
                 TextField(
                     "Model", text: $session.draft.opencodeModel,
