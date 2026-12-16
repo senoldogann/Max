@@ -21,5 +21,6 @@ The contract is the set of these files; this index only links them:
 - [Travel](architecture/travel.md): flight search quotes from Kiwi.com, shown as cards.
 - [Memory](architecture/memory.md)
 - [Hands](architecture/hands.md): shell, files and app launch behind the gate (planned).
+- [Skills and MCP servers](architecture/skills.md): installing and running skills and MCP servers behind the gate (planned).
 - [Apps](architecture/apps.md): Mac packaging and permissions, the iOS and Mac apps.
 - [Device connectors](architecture/device-connectors.md): Calendar, Contacts, Reminders, Health, Home, Bluetooth and Apple Music on the owner's devices (planned).
