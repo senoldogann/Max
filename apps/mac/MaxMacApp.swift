@@ -107,7 +107,7 @@ struct MaxMacApp: App {
                         onboarding: onboardingSession, agent: agentRegistration,
                         loginItem: loginItem, engineInstall: engineInstall,
                         reportCenter: reportCenter, quickAsk: quickAsk,
-                        ownerErase: ownerErase
+                        ownerErase: ownerErase, shareDrain: shareDrain
                     ),
                     liveViewRequestCount: liveViewRequestCount,
                     liveViewerState: liveViewerState,

@@ -366,6 +366,7 @@ def _build_surfaces(
             parts.desktop,
             parts.teach,
             parts.attachments,
+            parts.approval_broker,
             VaultStore(
                 settings.database_path,
                 VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS),
