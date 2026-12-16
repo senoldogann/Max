@@ -91,14 +91,21 @@ public struct MessageDraftCardBlock: View {
             return MaxTheme.verbatim(raw, style: .caption, color: .textSecondary)
         }
     }
+    /// The exact recipient, always readable in full before Send (task 939):
+    /// it wraps with no line limit or truncation at any window width or
+    /// Dynamic Type size, stays selectable, and VoiceOver reads the full
+    /// value from the row's accessibility value.
     private var recipientRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             MaxTheme.text(localized("To", table: "Chat"), style: .caption, color: .textSecondary)
+                .fixedSize()
             MaxTheme.verbatim(review.recipient.isEmpty ? "—" : review.recipient, style: .body)
-                .lineLimit(1)
-                .truncationMode(.middle)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(Text(review.recipient.isEmpty ? "—" : review.recipient))
         .accessibilityIdentifier("message-draft-to")
     }
     private var preview: some View {
