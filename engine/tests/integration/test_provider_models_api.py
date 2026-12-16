@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from maxd import provider_models
 from maxd.api import create_app
 from maxd.api import providers as api_providers
+from maxd.model_choice import EFFORTS
 from maxd.provider_models import (
     CLAUDE_MODELS,
     ModelOption,
@@ -66,7 +67,7 @@ def test_the_go_fetch_sends_the_key_parses_models_and_names_failures() -> None:
 def test_the_route_guards_and_lists_the_pinned_claude_table(tmp_path: Path) -> None:
     hints = {m.id: m.hint for m in CLAUDE_MODELS}
     assert hints == {"opus": "strongest", "sonnet": "balanced", "haiku": "fastest"}
-    assert "xhigh" in CLAUDE_MODELS[0].efforts and "xhigh" not in CLAUDE_MODELS[2].efforts
+    assert all(model.efforts == EFFORTS for model in CLAUDE_MODELS)
     client, auth = _auth(tmp_path)
     anonymous = cast(httpx.Client, TestClient(create_app(Settings(data_dir=tmp_path / "x"), None)))
     assert anonymous.get(f"/v1/providers/{_CLAUDE}/models").status_code == 401
@@ -75,7 +76,7 @@ def test_the_route_guards_and_lists_the_pinned_claude_table(tmp_path: Path) -> N
     assert answer.status_code == 200
     [opus] = answer.json()[:1]
     assert (opus["id"], opus["display_name"], opus["hint"]) == ("opus", "Opus", "strongest")
-    assert opus["efforts"] == ["default", "low", "medium", "high", "xhigh", "max"]
+    assert opus["efforts"] == list(EFFORTS)
 
 
 def test_the_go_route_caches_refreshes_and_answers_502(

@@ -77,3 +77,37 @@ def test_head_or_advertised_baseline_get_propagates_http_errors(
         capture.call(client, settings.name, settings.template, None, {})
     assert error.value.status == status
     assert not capture.entries
+
+
+def test_a_needs_you_404_on_an_engine_with_the_route_is_not_masked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def fail(
+        method: str, url: str, body: JsonObject | None, headers: dict[str, str]
+    ) -> tuple[int, Json]:
+        assert method == "GET" and url.endswith("/v1/needs-you")
+        raise ApiError("GET /v1/needs-you -> 404: not found", status=404)
+
+    monkeypatch.setattr(capture_routes, "http_status_json", fail)
+    capture = Capture(tmp_path)
+    client = Client("http://127.0.0.1:8770", "fixture-token", 3, {})
+    with pytest.raises(ApiError, match="404") as error:
+        capture_routes._capture_needs_you(client, capture)  # pyright: ignore[reportPrivateUsage]
+    assert error.value.status == 404
+    assert not capture.entries
+
+
+def test_a_baseline_without_needs_you_does_not_call_or_synthesise_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def unexpected(
+        method: str, url: str, body: JsonObject | None, headers: dict[str, str]
+    ) -> tuple[int, Json]:
+        raise AssertionError(f"baseline capture contacted {method} {url}")
+
+    monkeypatch.setattr(capture_routes, "http_status_json", unexpected)
+    capture = Capture(tmp_path, omitted_gets=frozenset({"needs-you"}))
+    client = Client("http://127.0.0.1:8770", "fixture-token", 3, {})
+    capture_routes._capture_needs_you(client, capture)  # pyright: ignore[reportPrivateUsage]
+    assert not capture.entries
+    assert "needs-you" not in capture.bodies

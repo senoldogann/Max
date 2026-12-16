@@ -19,6 +19,7 @@ from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
+from maxd.api.auth import API_VERSION
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -116,7 +117,7 @@ async def _scenario(tmp_path: Path) -> None:
     setup = _Setup(tmp_path, provider)
     app = setup.app
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://max"
@@ -220,11 +221,11 @@ async def _exercise_mcp_boundary(setup: _Setup, provider: WaitingProvider) -> No
         listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         connection = provider.connections[0]
         assert connection is not None
-        limited = {"X-Max-API": "3", "Authorization": f"Bearer {connection.token}"}
+        limited = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {connection.token}"}
         chat_token = setup.mcp.tokens.mint(
             RunContext("chat-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
         )
-        broad = {"X-Max-API": "3", "Authorization": f"Bearer {chat_token}"}
+        broad = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {chat_token}"}
         assert (await client.post(MEMORY_MCP_PATH, json=listing)).status_code == 401
         assert (await client.post(MEMORY_MCP_PATH, json=listing, headers=broad)).status_code == 401
         assert (await client.post(MCP_PATH, json=listing, headers=limited)).status_code == 401
@@ -632,5 +633,52 @@ def test_a_finished_tidy_leaves_no_in_flight_value(tmp_path: Path, ending: str) 
         await asyncio.sleep(0)
         assert consolidation.snapshot_text() is None
         assert consolidation.rewrite("late") is not None
+
+    asyncio.run(scenario())
+
+
+def test_an_oversized_owner_save_schedules_the_tidy(tmp_path: Path) -> None:
+    """Task 779: an owner PUT over budget starts the tidy by itself;
+    nothing calls changed() by hand."""
+
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        provider = WaitingProvider()
+        setup = _Setup(tmp_path, provider)
+        token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=setup.app), base_url="http://max"
+        ) as client:
+            before = await client.get("/v1/memory/memory", headers=headers)
+            assert before.status_code == 200
+            saved = await client.put(
+                "/v1/memory/memory",
+                headers=headers,
+                json={"content": "a" * 17001, "base_sha256": before.json()["sha256"]},
+            )
+            assert saved.status_code == 200
+            assert saved.json()["bytes"] > MEMORY_BUDGET_BYTES
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                await provider.started.wait()
+            assert len(setup.app.state.run_tasks) == 1
+            provider.finish.set()
+            await asyncio.gather(*setup.app.state.run_tasks)
+
+    asyncio.run(scenario())
+
+
+def test_an_oversized_memory_at_startup_schedules_the_tidy(tmp_path: Path) -> None:
+    """Task 779: reconstruction over budget rechecks without a write."""
+
+    async def scenario() -> None:
+        (tmp_path / "MEMORY.md").write_text("a" * 17001 + "\n", encoding="utf-8")
+        provider = WaitingProvider()
+        setup = _Setup(tmp_path, provider)
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await provider.started.wait()
+        assert len(setup.app.state.run_tasks) == 1
+        provider.finish.set()
+        await asyncio.gather(*setup.app.state.run_tasks)
 
     asyncio.run(scenario())

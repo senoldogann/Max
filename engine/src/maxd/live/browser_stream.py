@@ -70,6 +70,11 @@ class LiveSubscription:
 
     def __init__(self) -> None:
         self._queue: asyncio.Queue[bytes | BrowserIdle | None] = asyncio.Queue(maxsize=1)
+        # The newest frame that arrived behind a queued idle state. It
+        # follows the idle state instead of being dropped for it: after
+        # idle ends, that frame may be the last one a still page sends
+        # (task 780), and dropping it left the watcher with no picture.
+        self._pending_frame: bytes | None = None
         self._closed = False
         self._error: str | None = None
 
@@ -77,22 +82,34 @@ class LiveSubscription:
         """Keep ``frame``, dropping any older frame not yet sent.
 
         A queued idle state is never dropped for a frame: the state
-        change is what the watcher is waiting on, and frames keep coming.
+        change is what the watcher is waiting on. The frame waits
+        behind it, replacing any older waiter, and is delivered next.
         """
         if self._closed:
             return
-        if self._queue.full():
-            queued = self._queue.get_nowait()
-            if isinstance(queued, BrowserIdle):
-                self._queue.put_nowait(queued)
-                return
-        with contextlib.suppress(asyncio.QueueFull):
+        if not self._queue.full():
+            self._pending_frame = None
             self._queue.put_nowait(frame)
+            return
+        queued = self._queue.get_nowait()
+        if isinstance(queued, BrowserIdle):
+            self._queue.put_nowait(queued)
+            self._pending_frame = frame
+            return
+        self._queue.put_nowait(frame)
 
     def offer_idle(self, idle: bool) -> None:
-        """Keep the newest idle state, dropping any older queued item."""
+        """Keep the newest idle state, dropping any older queued item.
+
+        Going idle also drops a frame waiting behind the previous idle
+        state: it is the stale prior picture, not the blank page's. Idle
+        ending keeps that waiter, which arrived after the idle state it
+        waits behind and is the new page's frame.
+        """
         if self._closed:
             return
+        if idle:
+            self._pending_frame = None
         if self._queue.full():
             with contextlib.suppress(asyncio.QueueEmpty):
                 self._queue.get_nowait()
@@ -105,6 +122,7 @@ class LiveSubscription:
             return
         self._closed = True
         self._error = error
+        self._pending_frame = None
         if self._queue.full():
             with contextlib.suppress(asyncio.QueueEmpty):
                 self._queue.get_nowait()
@@ -116,6 +134,9 @@ class LiveSubscription:
         item = await self._queue.get()
         if item is None:
             raise LiveSubscriptionClosed(self._error)
+        if self._pending_frame is not None and self._queue.empty():
+            self._queue.put_nowait(self._pending_frame)
+            self._pending_frame = None
         return item
 
 

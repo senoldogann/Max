@@ -14,6 +14,12 @@ if [[ ! "$python_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "error: engine/.python-version must pin a full Python patch version" >&2
     exit 1
 fi
+# The merge queue passes this in check builds, which never run the bundled engine.
+# Every other build, including release and the smoke scripts, leaves it unset and bundles.
+if [[ "${MAX_SKIP_BUNDLE_ENGINE:-}" == 1 ]]; then
+    echo "note: MAX_SKIP_BUNDLE_ENGINE=1, not bundling the engine (version check passed)"
+    exit 0
+fi
 resources="${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}"
 helpers="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH:?}/Helpers"
 cache="${DERIVED_FILE_DIR:?}/max-engine-tools"

@@ -93,4 +93,58 @@ final class ApprovalDetailRowTests: ApprovalTestCase {
         XCTAssertEqual(rows[1].value, "••••••••")
         XCTAssertEqual(rows[2], ApprovalDetailRow(label: "Custom", value: "kept"))
     }
+
+    /// Task 718: the compact chat card shows the command itself and
+    /// no category or home-folder line; a folder away from home
+    /// stays, and the expanded rows keep every other detail.
+    func testCompactLinesShowTheCommandAndFoldCategoryAndHomeFolder() {
+        let english = Locale(identifier: "en_US")
+        let home = [
+            ApprovalDetail(label: "Command 1/2", value: "uptime; ", kind: "command"),
+            ApprovalDetail(label: "Command 2/2", value: "ps", kind: "command"),
+            ApprovalDetail(label: "Folder", value: "/Users/owner"),
+            ApprovalDetail(label: "Category", value: "Run commands"),
+        ]
+        XCTAssertEqual(
+            approvalCompactLines(details: home, locale: english), ["uptime; ps"]
+        )
+        XCTAssertEqual(
+            approvalExpandedRows(details: home, locale: english).map(\.label),
+            ["Command 1/2", "Command 2/2"]
+        )
+
+        var away = home
+        away[2] = ApprovalDetail(label: "Folder", value: "/Users/owner/project")
+        XCTAssertEqual(
+            approvalCompactLines(details: away, locale: english),
+            ["uptime; ps", "/Users/owner/project"]
+        )
+        XCTAssertTrue(isHomeFolderPath("~"))
+        XCTAssertTrue(isHomeFolderPath("/Users/owner/"))
+        XCTAssertFalse(isHomeFolderPath("/Users/owner/project"))
+        XCTAssertFalse(isHomeFolderPath("/"))
+    }
+
+    /// A non-command approval folds to its target, masked when the
+    /// target row is sensitive.
+    func testCompactLinesShowTheTargetMaskedWhenSensitive() {
+        let english = Locale(identifier: "en_US")
+        XCTAssertEqual(
+            approvalCompactLines(
+                details: [
+                    ApprovalDetail(label: "Site", value: "shop.example"),
+                    ApprovalDetail(label: "Category", value: "Web browsing"),
+                ],
+                locale: english
+            ),
+            ["shop.example"]
+        )
+        XCTAssertEqual(
+            approvalCompactLines(
+                details: [ApprovalDetail(label: "Typed text", value: "secret", sensitive: true)],
+                locale: english
+            ),
+            ["••••••••"]
+        )
+    }
 }

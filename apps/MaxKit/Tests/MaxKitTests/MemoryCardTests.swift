@@ -2,11 +2,35 @@ import Foundation
 import XCTest
 @testable import MaxKit
 
-/// The Soul and Memory card palette: one pure mapping from a document to
+/// The Identity, Soul and Memory card palette: one pure mapping from a document to
 /// its gradient stops, glyph and grain, shared by the iPhone profile and
 /// the Mac inspector. The stops are the design's card tokens, so white
 /// (`cardText`) text on them clears 4.5:1 in light and dark mode alike.
 final class MemoryCardTests: XCTestCase {
+
+    func testIdentityPaletteIsTheSlateGradient() {
+        let palette = memoryCardPalette(for: .identity)
+        XCTAssertEqual(
+            palette.stops,
+            [
+                MemoryCardStop(token: .identityCardStart, location: 0),
+                MemoryCardStop(token: .identityCardMiddle, location: 0.5),
+                MemoryCardStop(token: .identityCardEnd, location: 1),
+            ]
+        )
+        XCTAssertEqual(palette.grainSeed, 0x2545F4914F6CDD1D)
+        XCTAssertEqual(memoryCardIcon(for: .identity), .fingerprint)
+    }
+
+    /// Found merging main into the IDENTITY.md branch (task 540): the branch
+    /// matched `.unknown` with `.identity` first, so a newer engine's file took
+    /// the Identity slate and fingerprint instead of main's generic card.
+    func testUnknownFileKeepsTheGenericMemoryCard() {
+        let file = MemoryDocumentFile(rawValue: "a_value_from_the_future")
+        XCTAssertEqual(memoryCardPalette(for: file), memoryCardPalette(for: .memory))
+        XCTAssertEqual(memoryCardIcon(for: file), .fileText)
+        XCTAssertEqual(memoryCardSubtitle(for: file, locale: Locale(identifier: "en_US")), "Memory file")
+    }
 
     func testSoulPaletteIsTheRoseGradient() {
         let palette = memoryCardPalette(for: .soul)
@@ -126,6 +150,7 @@ final class MemoryCardTests: XCTestCase {
     /// UI tests find a card by this identifier, never by visible words, so
     /// it names the document and nothing localized.
     func testCardAccessibilityIdentifiersNameTheDocument() {
+        XCTAssertEqual(memoryCardAccessibilityIdentifier(for: .identity), "memory-card-identity")
         XCTAssertEqual(memoryCardAccessibilityIdentifier(for: .soul), "memory-card-soul")
         XCTAssertEqual(memoryCardAccessibilityIdentifier(for: .memory), "memory-card-memory")
     }
@@ -133,8 +158,10 @@ final class MemoryCardTests: XCTestCase {
     func testCardSubtitlesInEnglishAndTurkish() {
         let english = Locale(identifier: "en_US")
         let turkish = Locale(identifier: "tr")
+        XCTAssertEqual(memoryCardSubtitle(for: .identity, locale: english), "Name and character")
         XCTAssertEqual(memoryCardSubtitle(for: .soul, locale: english), "Who Max is")
         XCTAssertEqual(memoryCardSubtitle(for: .memory, locale: english), "What Max knows")
+        XCTAssertEqual(memoryCardSubtitle(for: .identity, locale: turkish), "Adı ve karakteri")
         XCTAssertEqual(memoryCardSubtitle(for: .soul, locale: turkish), "Max kimdir")
         XCTAssertEqual(memoryCardSubtitle(for: .memory, locale: turkish), "Max’in bildikleri")
     }

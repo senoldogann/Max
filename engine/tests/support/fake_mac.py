@@ -236,6 +236,11 @@ class FakeEvents:
     def CGEventSetLocation(self, event: object, point: tuple[float, float]) -> None:
         return None
 
+    kCGEventSourceUserData = 42
+
+    def CGEventSetIntegerValueField(self, event: object, field: int, value: int) -> None:
+        assert field == self.kCGEventSourceUserData
+
     def CGEventPostToPid(self, pid: int, event: object) -> None:
         self.pid_posts.append((pid, event))
 

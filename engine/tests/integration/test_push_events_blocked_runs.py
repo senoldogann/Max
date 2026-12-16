@@ -25,6 +25,7 @@ from support.push_fixture import (
     NOW,
     PROMPT,
     alert,
+    alerts,
     build,
     desktop_ready,
     last_run_id,
@@ -45,7 +46,7 @@ def test_a_used_up_usage_window_pushes_a_blocked_run_once_per_window(tmp_path: P
         # The run ends before its push task starts, so wait for the push itself.
         await wait_sends(fixture.sender, 1)
 
-        [_, _, _, payload] = fixture.sender.sent[0]
+        [_, _, _, payload] = alerts(fixture.sender.sent)[0]
         assert alert(payload)["title-loc-key"] == "Max is blocked"
         assert alert(payload)["body"] == "The five-hour limit is used up."
         aps = cast(JsonObject, payload["aps"])
@@ -57,7 +58,7 @@ def test_a_used_up_usage_window_pushes_a_blocked_run_once_per_window(tmp_path: P
         second = queue(fixture)
         await wait_finished(fixture.settings, second)
         await settle(fixture)
-        assert len(fixture.sender.sent) == 1
+        assert len(alerts(fixture.sender.sent)) == 1
 
     asyncio.run(scenario())
 
@@ -67,14 +68,14 @@ def test_a_finished_run_ends_the_window_so_the_next_block_pushes_again(tmp_path:
         fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         record = await wait_finished(fixture.settings, queue(fixture))
         await settle(fixture)
-        before = len(fixture.sender.sent)
+        before = len(alerts(fixture.sender.sent))
         # The provider words every used-up window the same way.
         blocked = Error("quota", "Usage limit reached.")
 
         await fixture.notifier.run_ended(record, blocked, "", True)
         await fixture.notifier.run_ended(record, blocked, "", True)
         await settle(fixture)
-        assert len(fixture.sender.sent) == before + 1
+        assert len(alerts(fixture.sender.sent)) == before + 1
 
         # A run finishes: the window is over, and the next block pushes again.
         await fixture.notifier.run_ended(record, Done(), "ok", True)
@@ -82,8 +83,9 @@ def test_a_finished_run_ends_the_window_so_the_next_block_pushes_again(tmp_path:
         await settle(fixture)
         blocked_pushes = [
             sent
-            for sent in fixture.sender.sent[before:]
-            if alert(sent[3]).get("title-loc-key") == "Max is blocked"
+            for sent in fixture.sender.sent
+            if sent[3].get("kind") != "background"
+            and alert(sent[3]).get("title-loc-key") == "Max is blocked"
         ]
         assert len(blocked_pushes) == 2
 
@@ -96,12 +98,12 @@ def test_an_internal_run_never_pushes(tmp_path: Path) -> None:
         run_id = queue(fixture)
         record = await wait_finished(fixture.settings, run_id)
         await settle(fixture)
-        before = len(fixture.sender.sent)
+        before = len(alerts(fixture.sender.sent))
 
         blocked = Error("quota", "The five-hour limit is used up.")
         await fixture.notifier.run_ended(record, blocked, "", False)
         await settle(fixture)
-        assert len(fixture.sender.sent) == before
+        assert len(alerts(fixture.sender.sent)) == before
 
     asyncio.run(scenario())
 
@@ -159,9 +161,9 @@ def test_a_timed_out_scheduled_run_counts_and_pushes(tmp_path: Path) -> None:
         stored = fixture.schedules.get(schedule.id)
         assert stored is not None
         assert stored.consecutive_failures == 1
-        [_, _, _, payload] = fixture.sender.sent[0]
+        [_, _, _, payload] = alerts(fixture.sender.sent)[0]
         assert payload["kind"] == "run_failed"
-        assert alert(payload)["body-loc-key"] == "This scheduled run failed."
+        assert alert(payload)["loc-key"] == "This scheduled run failed."
         await launcher.close()
 
     asyncio.run(scenario())
@@ -181,7 +183,7 @@ def test_a_one_off_more_than_seven_days_late_is_skipped_with_an_activity_row(
 
     # No run launched, no push; the skip itself is the Activity row,
     # and offering the slot again records nothing twice.
-    assert fixture.sender.sent == []
+    assert alerts(fixture.sender.sent) == []
     stored = fixture.schedules.get(schedule.id)
     assert stored is not None
     assert stored.last_slot == run_at

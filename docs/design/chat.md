@@ -13,10 +13,12 @@ Part of [Max design language](../design.md).
   the menu and VoiceOver act on the whole message. A scheduled run's turn in its home chat is neither: it is one quiet
   centered `caption` line with the `clock-3` glyph, the schedule's prompt first line and when the run fired
   ("Sabah özeti · 08:30", the day named before today), never the owner's bubble, and it offers no edit or
-  ask-again. The reply under it is the run's answer. A picture a message carries — one Max drew for its
-  reply, or an image the owner sent — sits under its text (a reply with no text is its
-  picture alone), at most 280 pt wide on the iPhone and 360 pt in the Mac column, 14 pt corners and a
-  hairline edge; its placeholder keeps the picture's shape while the bytes load, and a picture that
+  ask-again. The reply under it is the run's answer. Pictures sit under the message text (alone when
+  there is no text), with 14 pt corners and a hairline edge. A picture Max drew stays at most
+  280 pt wide on the iPhone and 360 pt in the Mac column. The owner's photos fit inside a
+  120 pt square on the iPhone or a 160 pt square on the Mac, without cropping or enlarging
+  small photos. Several wrap side by side. A placeholder keeps the photo's shape while the
+  bytes load (a square when the size is unknown), and a picture that
   cannot load says so with a retry. Placeholder and picture take the same box, narrowed to the column on a
   narrow iPhone, and only a thumbnail sized for that box is decoded. A tap opens it large on black with close
   and share circles (full screen on the iPhone; a window-sized sheet on the Mac that `Esc` closes); sharing
@@ -27,12 +29,13 @@ Part of [Max design language](../design.md).
   tall as a one-line reply. The first row never touches the top chrome: on the Mac a clear top bar the
   floating pills' height reserves the inset and lets the soft edge fade draw under them; the iPhone's
   chrome bar does the same. A tool call clears provisional reply text, not the live view or a card asking
-  the owner. The reply shows the final answer; when the model ends without one, the app reloads the
-  engine's stored fallback. A
-  failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
+  the owner. A retry replaces only the current provisional answer and its unfinished speech, leaving the
+  surrounding messages, cards and speech already queued in place. The reply shows the final answer;
+  when the model ends without one, the app reloads the engine's stored fallback.
+  A failure under a message is a 14 pt `textPrimary` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
   policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where
-  it was refused, drawn like a resolved approval card: the `surface` card, the category's icon tile (the shield when
+  it was refused, drawn like a resolved approval card: the `surface` card, the category's bare icon (the shield when
   the refusal carries no category), the step named as its card would have named it, and the reason in a `caption`
   `textSecondary` line under it, where a resolved card says "Denied" — a policy block naming its categories. No
   buttons: there is nothing to decide. Equal adjacent rows collapse into one. An empty chat shows a spinner while it loads and, in a new chat, the
@@ -54,10 +57,13 @@ Part of [Max design language](../design.md).
   probably is (the phone offline, Tailscale off, the Mac asleep, or the Mac off the network, with the last time it
   answered), when the chat was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
   language's own casing, so a saved time such as "şimdi" never opens one. Action cards inside the chat (a
-  connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
+  connector added, a scheduled task created) are `surface` cards with a leading bare icon in the 40 pt
+  column, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
-  the waiting turn. Mac and iPhone use the same timeline and send behavior. Swiping a message right on the phone replies to it: the chip above the composer names who it
+  the waiting turn. Mac and iPhone use the same timeline and send behavior. On the iPhone, a vertical
+  drag on a message scrolls immediately; carousels keep their horizontal swipe. Elsewhere, a clearly rightward
+  swipe outside the back edge replies on release, never on cancellation: the chip above the composer names who it
   answers with the quoted snippet, and the sent bubble draws the quote inset above its text, a tap on
   which scrolls to the original ("Original message was deleted" when it is gone). A long press on the
   phone and a right click on the Mac open the message menu: "Reply" first, then "Edit" and "Ask again"
@@ -68,8 +74,8 @@ Part of [Max design language](../design.md).
   above it, with a "Cancel" capsule that gives the composer back; sending replaces the message and Max answers
   it again.
   While a run in this chat drives the browser or uses the Mac, the transcript's last item is one live card for the
-  picture it used most recently: a globe or monitor header with the "Browser" or "Desktop" title and the current step
-  in a 48 pt tile, the live frame at the stream's aspect ratio, and an "Open browser" / "Open desktop" `surfaceMuted`
+  picture it used most recently: a bare `textPrimary` globe or monitor in the 40 pt column with the "Browser" or "Desktop" title and
+  the current step, the live frame at the stream's aspect ratio, and an "Open browser" / "Open desktop" `surfaceMuted`
   capsule that opens the full live viewer on the same shared stream. The card shows only while the run is active
   or waiting on the owner, and goes away when the reply pops in; a run from another chat never shows its card here.
   The card has no animated transitions, and VoiceOver reads its header as "Browser, \<step\>".
@@ -82,8 +88,8 @@ Part of [Max design language](../design.md).
   when the run ends, and Reduce Motion stills its animations.
 - **Attachments:** the composer's `plus` opens the attach menu and picked files wait as chips above the field
   (`docs/composer-attachments.md`); a stored image draws once, as the picture above, and a photo just sent
-  shows at the image-card radius (160 pt on iOS, up to 240 pt wide on the Mac) until the chat syncs; a video
-  shows as a placeholder at that size — its cached poster when
+  uses the same small bounds before the chat syncs. A video shows as a placeholder 160 pt wide on the
+  iPhone and 240 pt on the Mac — its cached poster when
   it has one, else glyph, name and size — with a play circle and a `pictureControl` expand circle, and
   a file as a glyph, name and size row; appearing downloads nothing, the tap downloads the video and
   plays it inline; tapping the just-sent photo opens the full-screen viewer — black, pinch to zoom,
