@@ -32,22 +32,25 @@ import logging
 import secrets
 from collections.abc import Mapping
 from typing import cast
-from urllib.parse import urlsplit
 
-from playwright.async_api import CDPSession, Frame, Locator, Page
+from playwright.async_api import CDPSession, Locator, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.act import resolve_ref
+from maxd.browser.driver.fill_destination import (
+    CardApproval,
+    card_field_facts,
+    element_frame_refusal,
+    payment_matches,
+)
 from maxd.browser.driver.fill_secret_logic import (
     FILL_SECRET_CODES,
     PROCESSOR_DOMAINS,
     ElementFacts,
     FillCheck,
     FillSecretResult,
-    amount_as_shown,
     checked_facts,
     origin_refusal,
-    processor_frame_refusal,
     result_from,
 )
 from maxd.browser.driver.isolated import (
@@ -237,13 +240,9 @@ async def _fill_isolated(
     check: FillCheck,
     field_tokens: frozenset[str] | None = None,
     allow_processor_frame: bool = False,
+    card: CardApproval | None = None,
 ) -> FillSecretResult:
-    """Fill in an isolated world of the element's own frame.
-
-    Raises :class:`IsolatedWorldError` when the world could not be
-    set up; the caller fails closed, never in another world. A
-    script outcome (including a refusal) is returned as is.
-    """
+    """Fill only in the element's isolated world; setup errors fail closed."""
     marker = secrets.token_hex(8)
     facts = await _mark_element(locator, marker, timeout_ms)
     try:
@@ -263,18 +262,15 @@ async def _fill_isolated(
                     )
                 },
             ]
-            # The last check before the secret leaves Python: no
-            # await between it and the send, so nothing — a Stop, a
-            # Block, the owner taking control — can land in between.
+            if card is not None and not await payment_matches(
+                page, locator, top_href, frame_url, card, timeout_ms
+            ):
+                return FillSecretResult(False, "payment_changed", None)
+            # No await between the Stop/Block/control check and dispatch.
             refusal = check()
             if refusal is not None:
                 return FillSecretResult(False, refusal, None)
-            raw = await call_in_isolated_world(
-                cdp,
-                context_id,
-                _ISOLATED_FILL_SCRIPT,
-                arguments,
-            )
+            raw = await call_in_isolated_world(cdp, context_id, _ISOLATED_FILL_SCRIPT, arguments)
             return result_from(raw)
         finally:
             try:
@@ -292,58 +288,6 @@ async def _fill_isolated(
         await _unmark(locator, timeout_ms)
 
 
-def _ancestor_urls(frame: Frame) -> list[str]:
-    """The URLs of every frame above ``frame``, parent first, main frame last."""
-    urls: list[str] = []
-    parent = frame.parent_frame
-    while parent is not None:
-        urls.append(parent.url)
-        parent = parent.parent_frame
-    return urls
-
-
-async def _element_frame_refusal(
-    page: Page,
-    locator: Locator,
-    host: str,
-    allow_processor_frame: bool,
-    approved_frame_host: str | None,
-) -> str | None:
-    """The refusal when the resolved element's frame is not the entry's origin.
-
-    The frame comes from Playwright in Python, before the secret
-    leaves Python: the element must live in the main frame, or in a
-    frame whose own URL passes the origin check. A card field may
-    live in the one payment-processor frame the owner approved (task
-    311): its host must equal ``approved_frame_host`` and every
-    frame above it must be same-origin with ``host``. A frame that
-    cannot be read fails closed.
-    """
-    try:
-        handle = await locator.element_handle()
-    except PlaywrightError:
-        return "fill_failed"
-    try:
-        frame = await handle.owner_frame()
-    except PlaywrightError:
-        return "fill_failed"
-    if frame is None:
-        return "fill_failed"
-    if allow_processor_frame:
-        return processor_frame_refusal(
-            frame.url,
-            frame is page.main_frame,
-            _ancestor_urls(frame),
-            host,
-            approved_frame_host,
-        )
-    if frame is page.main_frame:
-        return None
-    if origin_refusal(frame.url, host) is not None:
-        return "cross_origin_frame"
-    return None
-
-
 async def fill_secret_field(
     page: Page,
     ref: str,
@@ -356,6 +300,7 @@ async def fill_secret_field(
     field_tokens: frozenset[str] | None,
     allow_processor_frame: bool,
     approved_frame_host: str | None,
+    approved_amount: str | None = None,
 ) -> FillSecretResult:
     """Resolve ``ref`` against its issuing snapshot, then fill it in one evaluate.
 
@@ -363,8 +308,7 @@ async def fill_secret_field(
     that moved on since is ``changed``, as ``browser_act`` refuses.
     ``check`` runs again immediately before the secret is sent (see
     :data:`FillCheck`). A stale ref raises ``StaleRefError`` like
-    any other act step; a Playwright failure around the evaluate is
-    ``fill_failed``. The fill fails closed: any isolated-world
+    any other act step; a Playwright failure is ``fill_failed``. Isolated-world
     setup failure is ``fill_failed``, never a main-world retry.
     """
     if page.main_frame.url != expected_url:
@@ -374,11 +318,17 @@ async def fill_secret_field(
         return FillSecretResult(False, refusal, None)
     top_href = page.main_frame.url
     locator: Locator = await resolve_ref(page, ref, issued_refs, timeout_ms)
-    frame_refusal = await _element_frame_refusal(
-        page, locator, host, allow_processor_frame, approved_frame_host
+    frame_refusal = await element_frame_refusal(
+        page, locator, host, allow_processor_frame, approved_frame_host, timeout_ms
     )
     if frame_refusal is not None:
         return FillSecretResult(False, frame_refusal, None)
+    card = None
+    card_field = any(token.startswith("cc-") for token in field_tokens or ())
+    if approved_amount is not None or allow_processor_frame or card_field:
+        if not approved_amount:
+            return FillSecretResult(False, "payment_changed", None)
+        card = CardApproval(host, approved_frame_host, approved_amount)
     try:
         return await _fill_isolated(
             page,
@@ -389,6 +339,7 @@ async def fill_secret_field(
             check,
             field_tokens,
             allow_processor_frame,
+            card,
         )
     except (IsolatedWorldError, PlaywrightError) as error:
         _LOG.warning(
@@ -411,40 +362,6 @@ async def field_autocomplete(
     except PlaywrightError:
         return None
     return raw if isinstance(raw, str) else None
-
-
-async def card_field_facts(
-    page: Page, ref: str, issued_refs: Mapping[str, ElementRef], timeout_ms: int
-) -> tuple[str | None, str | None]:
-    """A card field's frame host and the amount as shown (task 311).
-
-    Read before any secret and before the gate, so the approval card
-    can name the field-frame host when it differs from the merchant
-    and the amount exactly as the page shows it. ``""`` as the frame
-    host means it could not be read and the caller must refuse; an
-    unreadable or ambiguous amount is ``None`` ("not shown"), never
-    invented. The frame host comes from Playwright in Python, never
-    from page script.
-    """
-    locator = await resolve_ref(page, ref, issued_refs, timeout_ms)
-    try:
-        handle = await locator.element_handle()
-        frame = await handle.owner_frame()
-    except PlaywrightError:
-        return "", None
-    if frame is None:
-        return "", None
-    parsed = urlsplit(frame.url)
-    frame_host = None if frame is page.main_frame else parsed.hostname
-    if frame_host and parsed.port not in (None, 443):
-        frame_host = f"{frame_host}:{parsed.port}"
-    if frame is not page.main_frame and not frame_host:
-        return "", None
-    try:
-        text = (await page.main_frame.locator("body").inner_text(timeout=timeout_ms))[:20000]
-    except PlaywrightError:
-        return frame_host, None
-    return frame_host, amount_as_shown(text)
 
 
 __all__ = [
