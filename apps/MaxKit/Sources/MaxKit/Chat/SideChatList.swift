@@ -26,15 +26,10 @@ public final class SideChatList {
     public private(set) var failure: String?
 
     private let client: MaxClient
-    /// Whether the engine lists `schedule_home_chat` (task 567), from
-    /// the last load's version check; false until one answers, so a
-    /// schedule badge never shows against an engine without home
-    /// chats.
-    private var engineHasScheduleHomeChat = false
-    /// The version check answered once; a search keystroke does not
-    /// ask again. A failed check leaves it false, so the next load
-    /// retries.
-    private var versionChecked = false
+    /// Reuse the version answer across search keystrokes, and retry a failed lookup.
+    private var engineVersion: VersionOut?
+    public var canPin: Bool { engineVersion?.supports(.conversationPinning) == true }
+    private var pinningIDs: Set<String> = []
     private var query = ""
     private var openConversationID: String?
     /// The load that waits for the search pause, or the one in flight.
@@ -94,6 +89,18 @@ public final class SideChatList {
         }
     }
 
+    public func togglePin(_ row: DrawerSideChat) async {
+        guard let engineVersion, canPin, pinningIDs.insert(row.id).inserted else { return }
+        defer { pinningIDs.remove(row.id) }
+        let generation = fetchGeneration
+        do {
+            _ = try await client.setPinned(id: row.id, pinned: row.pinned != true, engine: engineVersion)
+            await fetch()
+        } catch {
+            if generation == fetchGeneration { failure = ownerFacingErrorText(for: error) }
+        }
+    }
+
     /// Deletes one conversation through `DELETE` and reloads the list,
     /// answering what the delete ended as. A 404 means another device
     /// already deleted it, which is the outcome asked for. A chat with a
@@ -133,19 +140,18 @@ public final class SideChatList {
         let openConversationID = openConversationID
         do {
             async let listed = client.conversations(query: sideChatSearchQuery(query))
-            async let info: VersionOut? = versionChecked ? nil : try? await client.serverInfo()
+            async let info: VersionOut? = engineVersion != nil ? nil : try? await client.serverInfo()
             let conversations = try await listed
             let version = await info
             guard generation == fetchGeneration else { return }
             // A version check that fails leaves the last answer: the
             // list itself loaded, so its rows still show.
             if let version {
-                engineHasScheduleHomeChat = version.supports(.scheduleHomeChat)
-                versionChecked = true
+                engineVersion = version
             }
             rows = sideChatRows(
                 from: conversations, excluding: openConversationID, locale: .current,
-                scheduleHomeChat: engineHasScheduleHomeChat
+                scheduleHomeChat: engineVersion?.supports(.scheduleHomeChat) == true
             )
             failure = nil
         } catch is CancellationError {

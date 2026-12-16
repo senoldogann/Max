@@ -235,6 +235,16 @@
         }
       }
     },
+    "An approval is waiting, so this push stays on." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir onay bekliyor, bu yüzden bu bildirim açık kalır."
+          }
+        }
+      }
+    },
     "Another app already uses this shortcut. Choose a different one." : {
       "localizations" : {
         "tr" : {
@@ -349,6 +359,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arka planda çalışma"
+          }
+        }
+      }
+    },
+    "Blocked runs" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Engellenen işler"
           }
         }
       }
@@ -495,6 +515,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Başka bir port seç: 443, 10000 ve 8770 kullanılamaz."
+          }
+        }
+      }
+    },
+    "Choose which pushes reach your devices. An approval push stays on while an approval waits." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hangi bildirimlerin cihazlarına ulaşacağını seç. Bir onay bekliyorsa onay bildirimi açık kalır."
           }
         }
       }
@@ -1091,6 +1121,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akış"
+          }
+        }
+      }
+    },
+    "Finished runs" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biten işler"
           }
         }
       }
@@ -2421,6 +2461,16 @@
         }
       }
     },
+    "Notifications" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirimler"
+          }
+        }
+      }
+    },
     "OK" : {
       "localizations" : {
         "tr" : {
@@ -2943,6 +2993,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sağlayıcı"
+          }
+        }
+      }
+    },
+    "Questions" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorular"
           }
         }
       }
@@ -3917,6 +3977,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu Mac’teki Max, seni bekleyenler listesinden eski. Max’i Mac’te güncelle."
+          }
+        }
+      }
+    },
+    "This Mac's Max is older than these switches. Update Max on the Mac." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’teki Max bu anahtarlardan eski. Max’i Mac’te güncelle."
           }
         }
       }

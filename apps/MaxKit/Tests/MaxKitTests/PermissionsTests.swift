@@ -102,6 +102,45 @@ final class PermissionsTests: XCTestCase {
         XCTAssertFalse(permissionRows(old, appNames: [:]).contains { $0.pane == .fullDiskAccess })
     }
 
+    /// Task 695: the Esc-stop row follows Full Disk Access, maps each
+    /// readiness onto the grant row, and only `needs_input_monitoring`
+    /// offers the Input Monitoring pane. Absent hides the row.
+    func testEscStopRowForEachReadiness() throws {
+        func row(_ escStop: EscapeStopReadiness?) throws -> PermissionRow? {
+            permissionRows(
+                Permissions(
+                    accessibility: .granted, screenRecording: .granted, automation: [],
+                    fullDiskAccess: .granted, escStop: escStop
+                ),
+                appNames: [:]
+            ).first { $0.id == "esc-stop" }
+        }
+        XCTAssertNil(try row(nil))
+
+        let ready = try XCTUnwrap(row(.ready))
+        XCTAssertEqual(ready.status, .granted)
+        XCTAssertEqual(ready.pane, .inputMonitoring)
+        XCTAssertFalse(ready.showsSettingsButton)
+        XCTAssertEqual(ready.detail, permissionDetail(for: .inputMonitoring))
+
+        let needs = try XCTUnwrap(row(.needsInputMonitoring))
+        XCTAssertEqual(needs.status, .denied)
+        XCTAssertTrue(needs.showsSettingsButton)
+        XCTAssertEqual(needs.pane.settingsURL?.query, "Privacy_ListenEvent")
+
+        let unavailable = try XCTUnwrap(row(.unavailable))
+        XCTAssertFalse(unavailable.showsSettingsButton)
+        XCTAssertEqual(
+            unavailable.statusPresentation.text,
+            String(localized: "Unavailable", table: "Permissions", bundle: .module)
+        )
+        XCTAssertNil(unavailable.statusPresentation.dot)
+
+        let unknown = try XCTUnwrap(row(.unknown("later")))
+        XCTAssertEqual(unknown.status, .unknown("later"))
+        XCTAssertFalse(unknown.showsSettingsButton)
+    }
+
     /// Task 440: Calendar and Reminders decode, sit before Automation,
     /// open their own panes, and show no row from an older engine.
     func testCalendarAndRemindersRows() throws {
@@ -163,6 +202,9 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(englishString("Not asked", table: "Permissions"), "Not asked")
         XCTAssertEqual(englishString("Full Disk Access", table: "Permissions"), "Full Disk Access")
         XCTAssertEqual(englishString("Lets Max read your Messages.", table: "Permissions"), "Lets Max read your Messages.")
+        XCTAssertEqual(englishString("Esc to stop", table: "Permissions"), "Esc to stop")
+        XCTAssertEqual(englishString("Input Monitoring", table: "Permissions"), "Input Monitoring")
+        XCTAssertEqual(englishString("Unavailable", table: "Permissions"), "Unavailable")
         XCTAssertEqual(englishString("Calendar", table: "Permissions"), "Calendar")
         XCTAssertEqual(englishString("Calendars", table: "Permissions"), "Calendars")
         XCTAssertEqual(englishString("Reminders", table: "Permissions"), "Reminders")

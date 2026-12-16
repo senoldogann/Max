@@ -122,6 +122,7 @@ public final class ChatSession {
     /// How a Full Auto loosening signs its device proof. Live against
     /// the client and this device's key; tests replace it with a stub.
     var proofFlow: DeviceProofFlow
+    @ObservationIgnored var haptic: @MainActor (ChatHaptic) -> Void = playHaptic
     let speaker: any ReplySpeaking
     /// The reply text not yet spoken, held back until a sentence completes.
     var speechBuffer = ""

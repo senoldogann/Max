@@ -236,10 +236,11 @@ struct SetupChecklist: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
-            PermissionStatusLabel(presentation: permissionStatusPresentation(for: step.status))
+            PermissionStatusLabel(presentation: step.statusPresentation)
             grantControl(step)
         }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("permission-row-\(step.id)")
     }
 
     /// A missing grant's one way forward. Calendar and Reminders can be
@@ -262,12 +263,13 @@ struct SetupChecklist: View {
                 .accessibilityLabel("Allow \(step.pane.label) access")
                 .accessibilityIdentifier("ask-\(step.id)")
             }
-        } else if step.status != .granted, let url = step.pane.settingsURL {
+        } else if step.showsSettingsButton, let url = step.pane.settingsURL {
             Button("Open System Settings") {
                 openURL(url)
             }
             .controlSize(.small)
             .accessibilityLabel("Open System Settings for \(step.pane.label)")
+            .accessibilityIdentifier("permission-row-\(step.id)-grant")
         }
     }
 
@@ -352,6 +354,7 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .automation: return .zap
     case .contacts: return .list
     case .fullDiskAccess: return .chat
+    case .inputMonitoring: return .zap
     case .calendar: return .calendar
     case .reminders: return .listChecks
     }
