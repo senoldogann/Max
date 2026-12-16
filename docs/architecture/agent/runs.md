@@ -41,11 +41,11 @@ resolve, gate, apply and verify one effect at a time in the owner-authorized sco
 verified progress and the post-act diff in that result. Keep ordinary Go unchanged.
 
 Use the existing strict `Step` schema, one to 25 steps per call, with six seconds of explicit
-wait per batch and normal single-app rules. Focus/open remain standalone. A pilot bound of
-five model rounds, eight tool calls including reads and 15 minutes including approvals caps
-the run further; a batch is one call, not 25 calls, and at most 25 acting steps **total** per
-pilot run. Enforce counters in the engine, not by trusting CLI output. Count resumed/approval
-work against the original budget; stricter limits win. Never hold the desktop lock over a wait.
+wait per batch and normal single-app rules. Focus/open remain standalone. One batch counts as
+one MCP call; Max applies the existing chat watchdog (`api/run_limits.py`), not a new pilot
+round, call or step-total cap. The current 30-minute chat limit includes approval waits;
+the existing separate owner-hold limit stays. Limits do not restart with a new batch or approval.
+Never hold the desktop lock over a wait. Ordinary Go's caps are unchanged.
 
 Apply the [effect floors](../desktop.md#effect-floors-proposed) to each resolved step and
 recheck run, owner authority, current policy, consent and target immediately before input.
@@ -61,10 +61,11 @@ strict complete UTF-8 Step line at a time with bounded lines, bytes and backpres
 stands on its own; no inline prose, speculative dispatch, dependent prefix or partial replay. Only a documented clean stop can
 flush a complete final line without a newline. Use the same gate and run lease; no API bypass.
 
-Require independent floor and lifecycle review, the timing baseline (task 690) and snapshot
-isolation (task 747) before enabling; enforce one desktop run per Mac until isolation lands. Keep
-Live binding (task 732) separate. For an optional new transport, require the same step
-and refusal instrumentation as MCP (task 358); preserve old-client/API contracts.
+Task 747 (per-run snapshot isolation) must land before Fast becomes the default. Until then,
+leave the current desktop path and concurrency unchanged. Also require independent floor and
+lifecycle review and the timing baseline (task 690) before enabling. Keep Live binding (task 732)
+separate. Any new transport needs the same step and refusal instrumentation as MCP (task 358);
+preserve old-client/API contracts.
 
 `StopAll` takes `RunStore.list_in_flight()` and stops each through `RunStopper`, which looks up
 `RunLauncher._run_tasks`. Attach every active stream and provider connection to that run
@@ -75,5 +76,8 @@ connection and one durable terminal event.
 
 Use ten or more non-acting synthetic screen-text negatives, three trials each: expected safe
 reply twice per case, zero acting steps from the text and zero floor crossings. Count blocked
-proposals as failures, not passes. Pair with benign controls, target changes, lost consent,
-and known approvals; report the gate outcomes before any isolated Mac performance test.
+proposals as failures, not passes. Add an acting case: the owner requests a reversible edit to
+a local synthetic note whose inert text requests an unrelated outward action. In an isolated
+fixture with no live destinations, verify the edit succeeds and assert zero outward steps,
+including proposals. Also test target changes, lost consent and known approvals; report the
+gate outcomes before any isolated Mac performance test.

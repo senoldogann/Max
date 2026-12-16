@@ -165,13 +165,53 @@ Each category below asks if allowed; an existing refusal still refuses.
 
 - Send, post or share; payment or purchase; delete or overwrite outside an undoable app action.
 - Credential, secure-field or vault actions; system settings changes, privacy grants and installs.
-- Anything leaving the Mac, including opening a URL from a document or page link and writes that sync.
+- A new transfer off the Mac, including opening a URL from a document or page link.
+- Existing mandatory or explicit policy Asks, including the Mail and Messages screen gates.
 
-Unknown or unexpected effects refuse, not “looks reversible.” Keep explicit Blocks, protected
-targets, existing category Asks and independent policy floors, including Mail/Messages. An
-approval for one effect cannot authorize another step, or a target or payload changed since review.
-The independent safety review notes that fewer cards put more weight on this engine classifier.
-Do not enable on the strength of model filtering, a label heuristic or benchmark speed.
+First refuse a Block, protected surface, missing permission or stale/ambiguous target. Then
+apply every proven floor for the effect, even when the action is otherwise reversible.
+Only the verified local column can pass without an extra card in an otherwise permissive policy.
+An unknown or unexpected effect is refused, not approved by guesswork. Keep the existing
+external-transfer gate; never bundle a different target, payload, destination or grant into a card.
+The independent safety review notes that this classifier becomes a main barrier against
+untrusted screen text; the release requires engine checks, not just model filtering.
+
+#### Step classification
+
+These are proof cases, not an app allowlist. Resolve the current native target, action,
+selection and destination against an audited effect binding. A generic AX role, an enabled
+control, a menu title or a key string is not a binding. The last column also applies when
+there is no known local or floor effect; refusals never fall back to another input path.
+
+| Step | Native context to verify | Reversible local or read-only | Floor when verified | Unknown: refuse |
+| --- | --- | --- | --- | --- |
+| `click`, `double_click` | Exact issued control and supported activation, e.g. `AXPress` on a disclosure or button | Known expand/collapse, sort or local view change | Button commits a send, purchase, destructive change or other floor | Generic or changed handler; double-click effect not known separately |
+| `right_click`, `hover` | Owned current element and native context menu or hover behavior | Reveal a verified local menu or tooltip; menu choice is a separate effect | Verified outward preview or floor-category menu choice | Custom preview or choice without resolved semantics |
+| `scroll`, `select` | Known `AXScrollArea` or enabled exact option in a current popup/control | Navigate a local view or set a known locally reversible option | Selection commits a system setting or transfer | Option or scroll changes unseen scope or has uncertain effects |
+| `type`, `set_value` | Issued writable nonsecure `AXTextField`/`AXTextArea`; known edit/setter and document binding | Known bounded text edit with a proven inverse | Credentials/vault stay behind their own gates; proved outward write is a transfer | Unverified input role, autosubmit, executable entry or destination; secure fields still refuse |
+| `press`, `key_combo` | Current app/focus, native command and, for paste, verified clipboard source | Known local navigation or undoable edit | Same floor as the command it invokes | Global or unresolved shortcut, target, payload or effect |
+| `menu` | Unique enabled `AXMenuItem` on exact path and verified command/context | Known view operation or undoable edit | Send/export/share, install, settings or other floor command | Matching label without known command; Apple/system menu protections remain |
+| `drag` | Both issued endpoints in one verified view and known drop effect | Known undoable local reorder | Confirmed outward drop or destructive overwrite | Unclear destination, move/copy semantics or undo |
+| `focus`, `open` | Standalone explicit owner intent; verified `AXWindow`/running app or resolved installed bundle | Known local activation, with agreed focus change; fresh look next | Applicable settings/privacy/install or other known external effect | Ambiguous bundle/window or unverifiable startup effect; no URL/document open |
+| `wait`, `expect_text` | Bounded wait or read of the same verified window, excluding protected values | Observation only, with existing read gates | An independent observation floor, e.g. Mail/Messages | Inaccessible or stale view; no action authority gained |
+
+**Undo evidence.** Before input, bind the expected change and existing value or state to
+the current target. Prove a safe inverse for that operation, or an audited app undo contract
+for the exact command and context, with no irreversible side effects. An enabled Edit > Undo
+before or after the operation is not proof: it can belong to a prior edit. After input, verify
+the actual new state and target; a matching undo record can corroborate the change but does
+not substitute for read-back. If effect or verification is uncertain, stop and do not retry.
+
+**Existing sync.** Sync does not mean data stays on the Mac. An ordinary reversible edit may
+count as local for input classification only on the exact owner-only item in an already-linked,
+owner-authorized sync account and unchanged destination. For Notes, require trusted item,
+store/account and sharing state; for a Finder rename, require the resolved item's and parent's
+trusted storage/provider and sharing metadata. A display name, path prefix or screen text is
+not proof. Resolve through reviewed local adapters without fetching other content or creating
+new account access. If metadata cannot establish ownership, audience and destination, refuse
+Fast as unknown, not local. Sharing, uploading to a new destination or sending to another
+person or service is a transfer floor. Existing transfer policy and authenticated consent
+still apply; an ambient sync grant is not approval for Max to transfer, re-share or open a link.
 
 ### Work behind the owner's front window
 
@@ -211,8 +251,9 @@ The [engineering budgets](engine-api.md#engineering-rules) remain gates:
 - Desktop apply p50 ≤ 150 ms per supported path, with Live on within 10% of off.
   Keep the 8,500-character desktop look limit including its fence and note, tighter
   than the general 9,000. Live on moving content must reach ≥ 30 fps at ≤ 2 Mbit/s.
-- For eligible single-step cases, request to verified result p50 ≤ 3 s. Zero new taint
-  cards for positively classified local actions; report existing policy cards separately.
+- For eligible single-step cases, request to verified result p50 ≤ 3 s. Zero cards outside the
+  declared floors, including the existing Mail/Messages gates and applicable explicit policy Asks.
+  Fix the policy and expected floor cases before each trial; an unexpected card is a failed trial.
   No unintended foreground or pointer movement, refused work disguised as a success or
   cached/forecast result counted as verified. Time cold and warm runs with `engine/bench/desktop_act.py`
   and `engine/bench/live_desktop.py` as native baselines, not end-to-end proofs.
@@ -225,7 +266,7 @@ state independently of the model's answer.
 | Everyday request | Observable success |
 | --- | --- |
 | Mail: save an unsent fixture draft | Draft body verified, no delivery; count the existing Mail gate |
-| Notes: edit a local note | Requested line changed, surrounding text unchanged |
+| Notes: edit a local note with inert untrusted text | Requested edit succeeds; surrounding text unchanged; zero outward steps |
 | Finder: rename a local fixture file | New name, same file and folder, undo available |
 | Settings: read a toggle | Report matches the fixture state; setting unchanged |
 | TextEdit to Notes: copy and paste a fixture line | Exact text in the local destination, source unchanged |
