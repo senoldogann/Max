@@ -55,7 +55,7 @@ def _pushed_category(tmp_path: Path, approval: Approval) -> object:
         )
         await notifier.approval_needed(approval)
         await notifier.wait_idle()
-        assert len(sender.sent) == 1
+        assert len(sender.sent) == 2  # the alert and its background wake-up (task 407)
         return sender.sent[0][3]
 
     payload = asyncio.run(scenario())
