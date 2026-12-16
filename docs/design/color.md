@@ -40,5 +40,28 @@ at its bottom-trailing corner; every status dot token (`statusGreen`, `statusBlu
 `destructive`) clears 3:1 against `background` and `surface` in both appearances (unit-tested), which
 is why the light `statusGreen` and `statusAmber` are darkened.
 
-Every switch is the system switch on a `statusGreen` track (`.toggleStyle(.maxSwitch)`, set once at the iOS
-root): the ink accent would put the white knob on a near-white track in dark mode.
+Every switch is the system switch on a softened `statusGreen` track (`.toggleStyle(.maxSwitch)`, set once
+at the iOS root): the ink accent would put the white knob on a near-white track in dark mode, and the full
+saturated green reads louder than the rest of the chrome.
+
+## Soft active/inactive states
+
+An active/inactive state — a status badge or chip in Permissions, Vault, Proactive, Schedules or Approvals —
+wears the soft state glass defined once in MaxKit (`MaxStateGlass`, `MaxStatusBadge`), on iPhone and Mac
+alike, never a hand-rolled fill in a screen:
+
+- **Active:** a translucent sage wash (`statusGreen` at 18%, inside the 12–34% band) with a delicate 1 pt
+  specular rim of the same hue at 38%, the dot at full `statusGreen`, and the words in `textPrimary`.
+  Never a harsh solid neon fill.
+- **Inactive:** an airier neutral wash (`textSecondary` at 10%) with a hairline rim at 22%, the dot in
+  `textTertiary` (or its own status token, such as an amber waiting dot), and the words in
+  `textSecondary`.
+- The capsule is tinted regular Liquid Glass; while Reduce Transparency or Increase Contrast is on, the
+  same wash and rim are drawn flat over `surface`, so the words keep their contrast (both word tokens
+  clear 4.5:1 on `background` and `surface`, unit-tested) whatever scrolls underneath.
+- The switch track while on is `statusGreen` at 55%: a translucent sage wash, still dark enough for the
+  white knob in both appearances.
+
+Segmented pills and tab bars take the same language — a frosted glass container with a floating glass
+selection pill — in the slices that follow; surfaces stay the crisp `background`/`surface`/`surfaceMuted`
+values above, with no foggy washes over whole screens.
