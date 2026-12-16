@@ -328,6 +328,15 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(PermissionPolicy.self, from: Data(json.utf8))
                 return row.revision == 1 && row.siteRules.isEmpty
             }
+        case "GET /v1/memory-changes response 200.passes_last_24h":
+            // MemoryChangesPage has no passes_last_24h property (task
+            // 836): the counts are diagnostics the app does not read,
+            // so an engine without them decodes as before.
+            return {
+                let json = #"{"changes":[],"next_before":null}"#
+                let row = try JSONDecoder().decode(MemoryChangesPage.self, from: Data(json.utf8))
+                return row == MemoryChangesPage(changes: [], nextBefore: nil)
+            }
         default:
             return nil
         }
