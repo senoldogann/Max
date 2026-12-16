@@ -56,6 +56,7 @@ from maxd.step_refused import StepRefused
 from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.mail_drafts import MailDraftStore
+from maxd.store.message_drafts import MessageDraftStore
 from maxd.store.runs import RunStore
 from maxd.store.secret_requests import SecretRequestStore
 
@@ -133,7 +134,9 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
         s.held_gate, tainted=lambda run: run.taint.is_set()
     ).registry(),
     lambda s: ContactTools.on_this_mac(s.held_gate).registry(),
-    lambda s: MessagesTools.on_this_mac(s.held_gate, BrowserPageHost(s.browser)).registry(),
+    lambda s: MessagesTools.on_this_mac(
+        s.held_gate, BrowserPageHost(s.browser), MessageDraftStore(s.settings.database_path)
+    ).registry(),
     lambda s: MailTools.on_this_mac(
         s.held_gate, MailDraftStore(s.settings.database_path)
     ).registry(),

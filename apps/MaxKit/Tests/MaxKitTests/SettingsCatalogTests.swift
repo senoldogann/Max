@@ -17,6 +17,7 @@ final class SettingsCatalogTests: XCTestCase {
                 String(localized: "Approvals", table: "Navigation", bundle: .module),
                 String(localized: "Appearance", table: "Navigation", bundle: .module),
                 String(localized: "Notifications", table: "Localizable", bundle: .module),
+                String(localized: "Claude", table: "Navigation", bundle: .module),
                 String(localized: "Dictation", table: "Navigation", bundle: .module),
                 String(localized: "About", table: "Navigation", bundle: .module),
                 String(localized: "Privacy", table: "Navigation", bundle: .module),
@@ -35,6 +36,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(icons[String(localized: "Approvals", table: "Navigation", bundle: .module)], .shieldCheck)
         XCTAssertEqual(icons[String(localized: "Appearance", table: "Navigation", bundle: .module)], .brush)
         XCTAssertEqual(icons[String(localized: "Notifications", table: "Localizable", bundle: .module)], .bell)
+        XCTAssertEqual(icons[String(localized: "Claude", table: "Navigation", bundle: .module)], .zap)
         XCTAssertEqual(icons[String(localized: "Dictation", table: "Navigation", bundle: .module)], .microphone)
         XCTAssertEqual(icons[String(localized: "Privacy", table: "Navigation", bundle: .module)], .shieldCheck)
         XCTAssertEqual(icons[String(localized: "About", table: "Navigation", bundle: .module)], .info)
@@ -49,6 +51,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(englishString("Approvals", table: "Navigation"), "Approvals")
         XCTAssertEqual(englishString("Appearance", table: "Navigation"), "Appearance")
         XCTAssertEqual(englishString("Notifications", table: "Localizable"), "Notifications")
+        XCTAssertEqual(englishString("Claude", table: "Navigation"), "Claude")
         XCTAssertEqual(englishString("Dictation", table: "Navigation"), "Dictation")
         XCTAssertEqual(englishString("Privacy", table: "Navigation"), "Privacy")
     }
@@ -58,8 +61,10 @@ final class SettingsCatalogTests: XCTestCase {
     func testOnlyTheGatedRowsWaitOnAFeature() {
         let gated = SettingsCatalog.rows.filter { $0.feature != nil }
 
-        XCTAssertEqual(gated.map(\.id), ["Notifications", "Privacy"])
-        XCTAssertEqual(gated.compactMap(\.feature), [.pushPreferences, .dataExport])
+        XCTAssertEqual(gated.map(\.id), ["Notifications", "Claude", "Privacy"])
+        XCTAssertEqual(
+            gated.compactMap(\.feature), [.pushPreferences, .claudeChoicePhone, .dataExport]
+        )
     }
 
     /// An engine that lists no `data_export` has no privacy routes, so the
@@ -101,7 +106,7 @@ final class SettingsCatalogTests: XCTestCase {
 
         XCTAssertEqual(
             identifiers,
-            ["Devices", "Permissions", "Approvals", "Appearance", "Notifications", "Dictation", "About", "Privacy"]
+            ["Devices", "Permissions", "Approvals", "Appearance", "Notifications", "Claude", "Dictation", "About", "Privacy"]
         )
     }
 }

@@ -116,7 +116,7 @@ def tool_category(tool: str, tainted: bool, target: ToolTarget | None = None) ->
     return _SCHEDULE_CATEGORIES.get(tool)
 
 
-_MESSAGES_TOOLS = frozenset({"messages_read", "messages_send", "one_time_code"})
+_MESSAGES_TOOLS = frozenset({"messages_read", "messages_send", "message_draft", "one_time_code"})
 _MAIL_TOOLS = frozenset({"mail_search", "mail_read", "mail_draft"})
 #: Reading the Mail or Messages app through the screen shows the same
 #: strangers' words a ``mail_*`` or ``messages_read`` call gates, so a
