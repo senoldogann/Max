@@ -52,19 +52,27 @@ public struct QueuedNotificationReply: Codable, Equatable, Sendable {
     public let conversationID: String
     public let text: String
     public let messageID: UUID
-    /// When the owner typed it, for expiry.
-    public let queuedAt: Date
+    /// When the owner typed it, for expiry. A manual retry of a failed
+    /// reply stamps it again, so the fresh attempt gets a full lifetime.
+    public internal(set) var queuedAt: Date
     public let localOrigin: String?
+    /// When sending ended for good (refused, expired, cap), task 930:
+    /// the entry stays on disk, out of `pending`, until the owner
+    /// retries or dismisses it, so the words never vanish behind a
+    /// quiet foreground banner. Optional: older files decode as
+    /// waiting, an older build ignores the field.
+    public internal(set) var failedAt: Date?
 
     public init(
         conversationID: String, text: String, messageID: UUID = UUID(), queuedAt: Date = Date(),
-        localOrigin: String? = nil
+        localOrigin: String? = nil, failedAt: Date? = nil
     ) {
         self.conversationID = conversationID
         self.text = text
         self.messageID = messageID
         self.queuedAt = queuedAt
         self.localOrigin = localOrigin
+        self.failedAt = failedAt
     }
 }
 
