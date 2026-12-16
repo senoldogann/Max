@@ -377,3 +377,14 @@ struct MacCommandPalette: View {
         return [title, chat.preview, time].compactMap { $0 }.joined(separator: ". ")
     }
 }
+
+private extension View {
+    func macRowSelection(_ isSelected: Bool) -> some View {
+        background {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(MaxTheme.ColorToken.surfaceMuted.color)
+            }
+        }
+    }
+}
