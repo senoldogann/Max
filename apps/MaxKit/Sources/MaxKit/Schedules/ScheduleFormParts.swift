@@ -81,10 +81,11 @@ public enum ScheduleWeekdayChipLayout: Equatable, Sendable {
 }
 
 /// The seven weekdays as chips in the calendar's week order; each one
-/// toggles, and a chosen one is filled with the ink of the owner's bubble.
-/// An unchosen chip sits inset in the card's page color,
-/// `groupedBackground`: `surfaceMuted` is the card's own color in dark
-/// mode, so a chip filled with it would vanish there.
+/// toggles, and a chosen one wears the soft state glass (task 873,
+/// slice 3): the translucent sage wash and specular rim of an active
+/// state, where an unchosen chip is the airier neutral wash. The words
+/// keep `textPrimary` in both states, because `textSecondary` on the
+/// blended inactive wash over the dark grouped card dips under 4.5:1.
 ///
 /// At the accessibility text sizes the chips go down the card one per
 /// line with the full day names, so every day stays readable and tappable
@@ -92,11 +93,6 @@ public enum ScheduleWeekdayChipLayout: Equatable, Sendable {
 struct WeekdayChips: View {
     @Binding var selection: Set<Int>
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    /// The chip's fill: the owner's ink when chosen, else the page color.
-    static func fill(chosen: Bool) -> MaxTheme.ColorToken {
-        chosen ? .userBubble : .groupedBackground
-    }
 
     var body: some View {
         switch ScheduleWeekdayChipLayout.forTextSize(dynamicTypeSize) {
@@ -131,7 +127,7 @@ struct WeekdayChips: View {
                 selection.insert(day.cronValue)
             }
         } label: {
-            MaxTheme.verbatim(name, style: .namePill, color: chosen ? .background : .textPrimary)
+            MaxTheme.verbatim(name, style: .namePill, color: .textPrimary)
                 .lineLimit(wraps ? nil : 1)
                 .minimumScaleFactor(wraps ? 1 : 0.8)
                 .multilineTextAlignment(.center)
@@ -139,7 +135,7 @@ struct WeekdayChips: View {
                 .padding(.horizontal, wraps ? MaxTheme.Spacing.screenMargin : 0)
                 .padding(.vertical, ScheduleFormMetrics.chipVerticalPadding)
                 .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
-                .modifier(ScheduleChipGlass(chosen: chosen))
+                .maxStateGlassCapsule(active: chosen)
                 .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
@@ -168,20 +164,5 @@ struct ScheduleSheetFailure: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-/// One weekday chip's glass: the chosen day is prominent glass tinted
-/// `userBubble`, the rest plain glass over the grouped card.
-private struct ScheduleChipGlass: ViewModifier {
-    let chosen: Bool
-
-    func body(content: Content) -> some View {
-        if chosen {
-            content.maxProminentGlassSurface(
-                Capsule(), tint: MaxTheme.ColorToken.userBubble.color
-            )
-        } else {
-            content.maxGlassSurface(Capsule(), fill: .groupedBackground)
-        }
     }
 }
