@@ -25,6 +25,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.model_choice import ModelChoice
+from maxd.notify.live_activity_plan import RunOrigin
 from maxd.notify.notifier import PushNotifier
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
@@ -257,6 +258,9 @@ def test_a_scheduled_run_whose_final_write_fails_counts_and_pushes(
         ) -> None:
             code = event.code if isinstance(event, Error) else "done"
             pushes.append((record.id, code, schedule_failures))
+
+        def live_activity_spawned(self, run: Run, kind: RunOrigin, owner_visible: bool) -> None:
+            """The launcher registers every spawn; this fake has no live activity."""
 
     tabs = _Tabs()
 
