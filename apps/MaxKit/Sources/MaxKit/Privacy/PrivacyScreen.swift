@@ -30,6 +30,10 @@ public struct PrivacyScreen: View {
     @State var isErasing = false
     @State var isExporting = false
     @State var isConfirmingErase = false
+    /// The partial-erase warning waiting for the owner's acknowledgement;
+    /// `onErased` runs only once it is acknowledged, so the warning is
+    /// never dismissed unseen with the screen that shows it.
+    @State var partialEraseWarning: String?
     /// The Chrome history tick and snapshot; nil on an engine without
     /// `chrome_history`, which hides the section (task 678).
     @State var chromeHistory: ChromeHistoryStatus?
@@ -78,6 +82,18 @@ public struct PrivacyScreen: View {
                         locale: locale
                     )
                 )
+            }
+            .alert(
+                partialEraseWarning ?? "",
+                isPresented: Binding(
+                    get: { partialEraseWarning != nil },
+                    set: { if !$0 { partialEraseWarning = nil } }
+                )
+            ) {
+                Button(privacySentence("OK", locale: locale)) {
+                    acknowledgePartialErase()
+                }
+                .accessibilityIdentifier("privacy-partial-erase-ok")
             }
             .accessibilityIdentifier("privacy-settings")
     }
@@ -235,7 +251,15 @@ public struct PrivacyScreen: View {
             if let engine, let refreshed = try? await client.privacySummary(engine: engine) {
                 summary = refreshed
             }
-            onErased()
+            switch privacyEraseFollowUp(failedPaths: report.failedPaths) {
+            case .finish:
+                onErased()
+            case .warnThenFinish:
+                // The warning stays until acknowledged; finishing now
+                // would unpair the phone and dismiss this screen before
+                // the owner could read which paths survived.
+                partialEraseWarning = eraseOutcome(report)
+            }
         } catch let refusal as DeviceProofFailure {
             notice = looseningFailureText(for: refusal, locale: locale)
         } catch {
@@ -243,6 +267,14 @@ public struct PrivacyScreen: View {
                 notice = failureText(for: error)
             }
         }
+    }
+
+    /// The owner has seen the partial-erase warning; only now does the
+    /// erase finish (the phone unpairs, the Mac clears its chat cache).
+    func acknowledgePartialErase() {
+        guard partialEraseWarning != nil else { return }
+        partialEraseWarning = nil
+        onErased()
     }
 
     /// The erase, signed on a paired device and plain on the Mac. The Mac
