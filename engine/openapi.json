@@ -9631,6 +9631,11 @@
           "text": {
             "type": "string",
             "title": "Text"
+          },
+          "starts_turn": {
+            "type": "boolean",
+            "title": "Starts Turn",
+            "default": false
           }
         },
         "type": "object",

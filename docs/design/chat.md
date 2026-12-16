@@ -27,9 +27,10 @@ Part of [Max design language](../design.md).
   tall as a one-line reply. The first row never touches the top chrome: on the Mac a clear top bar the
   floating pills' height reserves the inset and lets the soft edge fade draw under them; the iPhone's
   chrome bar does the same. A tool call clears provisional reply text, not the live view or a card asking
-  the owner. The reply shows the final answer; when the model ends without one, the app reloads the
-  engine's stored fallback. A
-  failure under a message is a 14 pt `textPrimary` `circle-alert` with the sentence in `caption` `textSecondary`, on
+  the owner. A retry replaces only the current provisional answer and its unfinished speech, leaving the
+  surrounding messages, cards and speech already queued in place. The reply shows the final answer;
+  when the model ends without one, the app reloads the engine's stored fallback.
+  A failure under a message is a 14 pt `textPrimary` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
   policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where
   it was refused, drawn like a resolved approval card: the `surface` card, the category's bare icon (the shield when
