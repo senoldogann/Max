@@ -100,6 +100,10 @@ class ApprovalOut(ResponseModel):
     full_text: list[ApprovalFullTextRowOut] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    #: The "Always allow this site" offer (task 246): the exact
+    #: ``scheme://host`` a rule would name, null when the card carries
+    #: no offer. Additive optional; listed in optional-response-fields.
+    always_allow_site: str | None = None
     scope_offered: bool = False
 
 

@@ -159,6 +159,10 @@ class ApprovalRequested:
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
     full_text: tuple[ApprovalFullTextRow, ...] = ()
+    #: The "Always allow this site" offer (task 246): the exact
+    #: ``scheme://host`` a rule would name, or None when the card
+    #: carries no offer. Additive and optional on the wire.
+    always_allow_site: str | None = None
     #: "Allow for this run" offered (task 392); False on older events.
     scope_offered: bool = False
 
@@ -205,6 +209,8 @@ class Approval:
     conversation_id: str | None = None
     conversation_title: str | None = None
     schedule_id: str | None = None
+    #: The "Always allow this site" offer, as on ApprovalRequested.
+    always_allow_site: str | None = None
     #: The card presentation the gate built for this approval. Rows stored
     #: before it existed derive one from their target when listed.
     title_key: ApprovalTitleKey = "generic"

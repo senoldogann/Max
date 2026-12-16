@@ -251,6 +251,8 @@ def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
     _capture_revisions(client, capture)
     _capture_run_resume(capture)
     _capture_secret_settings(client, capture)
+    _capture_browser_profile(capture)
+    _capture_needs_you(client, capture)
     capture_browser_teach(client, capture)
     _capture_policy_devices(client, capture)
 
@@ -666,6 +668,64 @@ _SECRET_ROW: JsonObject = {
 }
 
 
+# One waiting row of each kind the list names, for an engine that answers
+# the route with nothing waiting yet or predates it.
+_NEEDS_YOU_BODY: JsonObject = {
+    "count": 3,
+    "items": [
+        {
+            "id": "fixture-approval",
+            "kind": "approval",
+            "run_id": "fixture-run",
+            "conversation_id": "fixture-conversation",
+            "title": "Fixture approval.",
+            "since": "2026-01-01T00:00:00+00:00",
+        },
+        {
+            "id": "fixture-question",
+            "kind": "question",
+            "run_id": "fixture-run",
+            "conversation_id": "fixture-conversation",
+            "title": "Fixture question?",
+            "since": "2026-01-01T00:00:00+00:00",
+        },
+        {
+            "id": "fixture-blocked",
+            "kind": "blocked",
+            "run_id": "fixture-run",
+            "conversation_id": "fixture-conversation",
+            "title": "Fixture blocked run.",
+            "since": "2026-01-01T00:00:00+00:00",
+        },
+    ],
+}
+
+
+def _capture_needs_you(client: Client, capture: Capture) -> None:
+    """The Needs you list, live where it carries rows.
+
+    A seeded engine may have nothing waiting yet, and a baseline engine
+    predates the route and answers 404. Both record the three-row body,
+    so the list fixture always decodes and covers every kind.
+    """
+    try:
+        status, answer = http_status_json(
+            "GET", client.base_url + "/v1/needs-you", None, client.headers(client.token)
+        )
+    except ApiError as error:
+        if error.status != 404:
+            raise
+        capture.synthesise_body("needs-you", _NEEDS_YOU_BODY)
+        return
+    if status != 200:
+        raise ApiError(f"GET /v1/needs-you answered {status}, expected 200", status=status)
+    route = next(item for item in ROUTES if item.name == "needs-you")
+    if isinstance(answer, dict) and objects(as_object(answer).get("items")):
+        capture.record(route, status, answer)
+        return
+    capture.synthesise_body("needs-you", _NEEDS_YOU_BODY)
+
+
 def _capture_secret_settings(client: Client, capture: Capture) -> None:
     """The secret-card list and the settings read, live where served.
 
@@ -727,3 +787,23 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
             "failed_paths": [],
         },
     )
+
+
+def _capture_browser_profile(capture: Capture) -> None:
+    """The Chrome sign-in routes, synthesised rather than called.
+
+    Calling them would copy the owner's real Chrome profile into
+    the seeded engine and open a real Chrome window on it, and a
+    baseline engine predates the routes, so both fixtures are
+    built here and marked synthesised, as the secret save is.
+    """
+    capture.synthesise_body(
+        "browser-import-chrome",
+        {
+            "source_profile": "Default",
+            "readable_cookies": 7,
+            "copied": [{"name": "Cookies", "byte_size": 8192}],
+            "staging_left": None,
+        },
+    )
+    capture.synthesise_body("browser-sign-in-window", {"opened": True})

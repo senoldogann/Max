@@ -96,6 +96,7 @@ def _approval_requested_dict(event: ApprovalRequested) -> JsonObject:
             {"label": d.label, "value": d.value, "sensitive": d.sensitive, "kind": d.kind}
             for d in event.details
         ],
+        "always_allow_site": event.always_allow_site,
     }
     if event.full_text:
         # Only a memory card carries verbatim rows (task 361).
@@ -305,6 +306,9 @@ def _approval_requested_from(data: JsonObject) -> ApprovalRequested:
         icon=icon_of(data.get("icon")),
         details=_approval_details(data.get("details")),
         full_text=_approval_full_text(data.get("full_text")),
+        always_allow_site=offer
+        if isinstance(offer := data.get("always_allow_site"), str)
+        else None,
         scope_offered=data.get("scope_offered") is True,
     )
 

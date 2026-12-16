@@ -64,6 +64,14 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: "GET /v1/media/abc123") { client, engine in
                 _ = try await client.cardPicture(id: "abc123", engine: engine)
             }
+        case "POST /v1/browser/import-chrome":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.importChromeSignIns(engine: engine)
+            }
+        case "POST /v1/browser/sign-in-window":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.openSignInWindow(engine: engine)
+            }
         case "POST /v1/runs/{run_id}/resume":
             // The engine sees the filled-in path, not the route template.
             return GuardedCall(request: "POST /v1/runs/run-old/resume") { client, engine in
@@ -104,6 +112,10 @@ final class GuardedRoutesTests: XCTestCase {
         case "GET /v1/library":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.library(limit: 1, engine: engine)
+            }
+        case "GET /v1/needs-you":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.needsYou(engine: engine)
             }
         default:
             return nil
