@@ -12,6 +12,7 @@ enum InspectorPanel: String, CaseIterable, Identifiable, Equatable {
     case approvals
     case live
     case memory
+    case library
 
     var id: String { rawValue }
 
@@ -21,6 +22,7 @@ enum InspectorPanel: String, CaseIterable, Identifiable, Equatable {
         case .approvals: return .approvals
         case .live: return .live
         case .memory: return .identity
+        case .library: return .library
         }
     }
 
@@ -30,6 +32,7 @@ enum InspectorPanel: String, CaseIterable, Identifiable, Equatable {
         case .approvals: return String(localized: "Approvals")
         case .live: return String(localized: "Live view")
         case .memory: return String(localized: "Soul and Memory")
+        case .library: return String(localized: "Library")
         }
     }
 
@@ -39,16 +42,18 @@ enum InspectorPanel: String, CaseIterable, Identifiable, Equatable {
         case .approvals: return .shieldCheck
         case .live: return .monitor
         case .memory: return .fingerprint
+        case .library: return .library
         }
     }
 
-    /// ⌥⌘1 to ⌥⌘4, in segment order; plain ⌘1 to ⌘6 stay the rail's.
+    /// ⌥⌘1 to ⌥⌘5, in segment order; plain ⌘1 to ⌘6 stay the rail's.
     var shortcut: KeyEquivalent {
         switch self {
         case .activity: return "1"
         case .approvals: return "2"
         case .live: return "3"
         case .memory: return "4"
+        case .library: return "5"
         }
     }
 }

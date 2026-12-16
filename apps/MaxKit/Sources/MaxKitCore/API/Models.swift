@@ -212,6 +212,20 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
     /// `mail_draft` and `mail_reply`: the mail's Message-ID, without angle
     /// brackets; absent on a draft Mail did not list in time.
     public var messageID: String?
+    /// `office_file` (task 865): the file's name.
+    public var name: String?
+    /// `office_file`: `docx`, `xlsx` or `pptx`; a value this build does
+    /// not know drops the card to the fallback words.
+    public var format: String?
+    /// `office_file`: `created`, `edited` or `appended`.
+    public var action: String?
+    /// `office_file`: the engine's one-line description of the file.
+    public var summary: String?
+    /// `office_file`: the file's size on the Mac, when known.
+    public var sizeBytes: Int?
+    /// `office_file`: the file's place on the Mac, shortened to `~/...`
+    /// under the owner's home.
+    public var path: String?
 
     public init(
         id: String,
@@ -224,7 +238,13 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
         to: [String]? = nil,
         preview: String? = nil,
         sender: String? = nil,
-        messageID: String? = nil
+        messageID: String? = nil,
+        name: String? = nil,
+        format: String? = nil,
+        action: String? = nil,
+        summary: String? = nil,
+        sizeBytes: Int? = nil,
+        path: String? = nil
     ) {
         self.id = id
         self.type = type
@@ -237,11 +257,19 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
         self.preview = preview
         self.sender = sender
         self.messageID = messageID
+        self.name = name
+        self.format = format
+        self.action = action
+        self.summary = summary
+        self.sizeBytes = sizeBytes
+        self.path = path
     }
 
     enum CodingKeys: String, CodingKey {
         case id, type, fallback, cards, question, options, subject, to, preview, sender
+        case name, format, action, summary, path
         case messageID = "message_id"
+        case sizeBytes = "size_bytes"
     }
 }
 
@@ -605,6 +633,11 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Asking for Calendar or Reminders access from Mac setup:
     /// `POST /v1/permissions/request`, on the Mac listener only (task 440).
     case permissionRequest = "permission_request"
+    /// Asking for every other grant (Accessibility, Screen Recording,
+    /// Input Monitoring, Contacts, Automation) through the same route:
+    /// an engine before it accepts only Calendar and Reminders there, so
+    /// the Mac app opens System Settings instead of asking (task 870).
+    case permissionRequestAll = "permission_request_all"
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
