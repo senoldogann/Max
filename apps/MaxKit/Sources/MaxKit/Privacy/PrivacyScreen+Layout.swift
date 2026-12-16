@@ -189,6 +189,13 @@ extension PrivacyScreen {
                     Text(verbatim: chromeHistoryHeader)
                 }
             }
+            if let chromeHistory {
+                Section {
+                    chromeHistoryContent(chromeHistory)
+                } header: {
+                    Text(verbatim: chromeHistoryHeader)
+                }
+            }
             Section {
                 TextField(privacyConfirmationWord, text: $typedConfirmation)
                 .accessibilityIdentifier("privacy-confirm-field")

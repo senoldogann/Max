@@ -72,6 +72,14 @@
     "capability": "turn_location"
   },
   {
+    "route": "POST /v1/browser/import-chrome",
+    "capability": "chrome_sign_in_import"
+  },
+  {
+    "route": "POST /v1/browser/sign-in-window",
+    "capability": "chrome_sign_in_import"
+  },
+  {
     "route": "GET /v1/needs-you",
     "capability": "needs_you"
   },

@@ -90,7 +90,7 @@ extension IOSRootView {
         )
         switch landing {
         case .openApprovals:
-            profileSheetSegment = .approvals
+            presentProfile(segment: .approvals)
         case .unavailable(let side):
             becomeUnavailable(
                 reason: IOSConnection.updateReason(side: side),
@@ -123,7 +123,7 @@ extension IOSRootView {
         ) {
         case .consumeAndOpenApprovals:
             opensApprovalsAfterAttempt = false
-            profileSheetSegment = .approvals
+            presentProfile(segment: .approvals)
         case .consumeOnly:
             opensApprovalsAfterAttempt = false
         case .wait:

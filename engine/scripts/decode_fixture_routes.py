@@ -251,6 +251,7 @@ def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
     _capture_revisions(client, capture)
     _capture_run_resume(capture)
     _capture_secret_settings(client, capture)
+    _capture_browser_profile(capture)
     _capture_needs_you(client, capture)
     capture_browser_teach(client, capture)
     _capture_policy_devices(client, capture)
@@ -818,3 +819,23 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
             "failed_paths": [],
         },
     )
+
+
+def _capture_browser_profile(capture: Capture) -> None:
+    """The Chrome sign-in routes, synthesised rather than called.
+
+    Calling them would copy the owner's real Chrome profile into
+    the seeded engine and open a real Chrome window on it, and a
+    baseline engine predates the routes, so both fixtures are
+    built here and marked synthesised, as the secret save is.
+    """
+    capture.synthesise_body(
+        "browser-import-chrome",
+        {
+            "source_profile": "Default",
+            "readable_cookies": 7,
+            "copied": [{"name": "Cookies", "byte_size": 8192}],
+            "staging_left": None,
+        },
+    )
+    capture.synthesise_body("browser-sign-in-window", {"opened": True})
