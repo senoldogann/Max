@@ -20,6 +20,7 @@ import uvicorn
 from websockets.asyncio.client import connect
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.live.desktop_window import DESKTOP_WINDOW_FRAMES
 from maxd.live.frames import FrameType, StreamKind, decode_frame
 from maxd.settings import Settings
@@ -73,7 +74,10 @@ def test_resumed_viewer_gets_a_fresh_desktop_frame_within_budget(tmp_path: Path)
         async with (
             _serve(tmp_path) as (endpoint, token),
             connect(
-                endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "3"}
+                endpoint,
+                proxy=None,
+                max_queue=1,
+                additional_headers={"X-Max-API": str(API_VERSION)},
             ) as websocket,
             asyncio.timeout(HANG_GUARD_SECONDS),
         ):

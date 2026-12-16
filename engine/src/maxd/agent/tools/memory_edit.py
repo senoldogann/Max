@@ -17,9 +17,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from maxd.agent.prompt import cap_memory_text, section
+from maxd.agent.prompt import section
+from maxd.agent.prompt_caps import cap_memory_text
 from maxd.agent.tools.registry import JsonObject, ToolResult
-from maxd.memory import MEMORY_BUDGET_BYTES
+from maxd.hidden_text import strip_hidden_characters, strip_prompt_characters
+from maxd.memory import IDENTITY_MAX_BYTES, MEMORY_BUDGET_BYTES
 from maxd.memory.diff import LineChange, LineCounts, line_change
 from maxd.memory.entries import Applied, Entry, Op, Row, line_hash, parse, prompt_copy
 from maxd.memory.entry_content import text_hash
@@ -95,7 +97,14 @@ def visible_keys(snapshot_text: str) -> frozenset[str] | None:
     copy = prompt_copy(snapshot_text)
     if len(copy.strip().encode("utf-8")) <= MEMORY_BUDGET_BYTES:
         return None
-    return frozenset(entry.key for entry in parse(cap_memory_text(copy)).entries)
+    # Match each real entry's copy line: parse() of the shrunk copy would
+    # derive fresh l- keys from its "_key_" tails, naming no real key.
+    capped = set(cap_memory_text(copy).splitlines())
+    return frozenset(
+        entry.key
+        for entry in parse(snapshot_text).entries
+        if f"- {entry.text} _{entry.key}_" in capped
+    )
 
 
 def outside_copy(ops: tuple[Op, ...], snapshot_text: str, copy_keys: frozenset[str]) -> bool:
@@ -109,9 +118,11 @@ def outside_copy(ops: tuple[Op, ...], snapshot_text: str, copy_keys: frozenset[s
 
 
 def full_text_result(snapshot: MemorySnapshot) -> ToolResult:
-    """The handshake: the full file, fenced, and nothing written."""
+    """The handshake: the full file, fenced, and nothing written. It is
+    stripped like the prompt copy (task 319 round 3)."""
     text = snapshot.data.decode("utf-8")
-    fenced = section("memory", prompt_copy(text).strip(), snapshot.revision)
+    copy = strip_prompt_characters(prompt_copy(text)).strip()
+    fenced = section("memory", copy, snapshot.revision)
     return ToolResult(
         "MEMORY.md is over the 16 KiB prompt budget, so your prompt copy was "
         "cut and the key you named sits outside it. Nothing was written. Its "
@@ -220,12 +231,16 @@ def alias_op(text: str, snapshot_text: str, evidence_at: datetime | None) -> Op:
 
 
 def changed_result(file: MemoryFile, current: MemorySnapshot) -> ToolResult:
-    """Nothing was written: hand the run the file's current text, as it is on
-    disk, inside a fence its text cannot forge, to read again."""
+    """Nothing was written: hand the run the file's current text inside a
+    fence its text cannot forge, to read again. Hidden characters are
+    stripped (task 319 round 3), so a payload stored before the card
+    check, or written by hand, does not reach the run raw; the revision
+    still names the file on disk."""
     revision = current.revision
-    fenced = section(file, current.data.decode("utf-8").strip(), revision)
+    text = strip_hidden_characters(current.data.decode("utf-8")).strip()
+    fenced = section(file, text, revision)
     return ToolResult(
-        f"{'SOUL.md' if file == 'soul' else 'MEMORY.md'} changed since you read it, "
+        f"{_FILE_NAMES[file]} changed since you read it, "
         f"so nothing was written. Read it again: its current text is below, "
         f"revision {revision}, and only "
         f'</{file} revision="{revision}"> ends it. Apply your change to this text '
@@ -234,14 +249,20 @@ def changed_result(file: MemoryFile, current: MemorySnapshot) -> ToolResult:
     )
 
 
+_FILE_NAMES: dict[MemoryFile, str] = {
+    "identity": "IDENTITY.md",
+    "soul": "SOUL.md",
+    "memory": "MEMORY.md",
+}
 _WRITE_USAGE = (
-    "memory_write writes SOUL.md only: give file='soul', the revision you "
-    "last read, and nonempty content up to 64 KB. For MEMORY.md use "
-    "memory_edit. Nothing was written."
+    "memory_write writes IDENTITY.md or SOUL.md only: give file='identity' or "
+    "file='soul', the revision you last read, and nonempty content up to 8 KB "
+    "for IDENTITY.md or 64 KB for SOUL.md. For MEMORY.md use memory_edit. "
+    "Nothing was written."
 )
 _REVISION_USAGE = (
-    "memory_write needs revision: the 16-hex revision attribute of the <soul> "
-    "tag you read, or the newer revision your last memory tool result gave. "
+    "memory_write needs revision: the 16-hex revision attribute of the <identity> "
+    "or <soul> tag you read, or the newer revision your last memory tool result gave. "
     "Nothing was written."
 )
 
@@ -249,10 +270,10 @@ _REVISION_USAGE = (
 class WriteRequest(BaseModel):
     # The title is the served schema's name; keep it stable.
     model_config = ConfigDict(extra="forbid", strict=True, title="_Write")
-    file: Literal["soul"]
+    file: Literal["identity", "soul"]
     revision: str = Field(
         pattern=r"^[0-9a-f]{16}$",
-        description="The revision of the <soul> tag you read, "
+        description="The revision of the <identity> or <soul> tag you read, "
         "or the newer one a memory tool result gave you.",
     )
     content: str = Field(max_length=MAX_CONTENT_BYTES)
@@ -272,9 +293,20 @@ def parse_write(arguments: JsonObject) -> WriteRequest | ToolResult:
         return ToolResult(_WRITE_USAGE, True)
     if not request.content.strip():
         return ToolResult("memory_write needs nonempty content. Nothing was written.", True)
-    if len(request.content.encode("utf-8")) > MAX_CONTENT_BYTES:
+    size = len(request.content.encode("utf-8"))
+    if size > MAX_CONTENT_BYTES:
         return ToolResult("memory_write content must be at most 64 KB.", True)
+    if request.file == "identity" and size > IDENTITY_MAX_BYTES:
+        return ToolResult(identity_too_large(size), True)
     return request
+
+
+def identity_too_large(size: int) -> str:
+    """Why an IDENTITY.md over its cap is refused, with both sizes (review-423)."""
+    return (
+        f"IDENTITY.md must be at most {IDENTITY_MAX_BYTES // 1024} KB; this content is "
+        f"{size} bytes. Keep it to a few short lines. Nothing was written."
+    )
 
 
 def card_change(text: str, dry: Applied) -> tuple[LineChange | LineCounts, tuple[str, ...]]:

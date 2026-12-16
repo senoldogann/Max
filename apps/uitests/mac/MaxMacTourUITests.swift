@@ -2,15 +2,19 @@
     import XCTest
 
     /// The screen tour: one screenshot of every Mac page, named after the page,
-    /// so the lead can compare the real app with `docs/design.md` (macOS) and
+    /// so the lead can compare the real app with `docs/design/macos.md` (macOS) and
     /// the Mac mockup without launching it (task 578).
     ///
     /// The tour takes two passes against a real scripted maxd. `chat` walks the
-    /// seeded chat and the pages around it; `approvals` has a card waiting and
-    /// walks it with the Approvals inspector. `MAX_E2E_TOUR` picks the pass, and
-    /// each test runs both appearances, so one `xcodebuild` run keeps one
-    /// language's pages in light and dark. `apps/scripts/mac-screen-tour.sh`
-    /// runs the four combinations and exports the PNGs.
+    /// seeded chat and the pages around it, the pairing sheet and prompt, and
+    /// the three connection screens pinned by the test-mode fixture
+    /// (`MAX_TOUR_CONNECTION`, task 665: starting is gone before a screenshot
+    /// and the tour's maxd cannot mismatch the app); `approvals` has a card
+    /// waiting and walks it with the Approvals inspector. `MAX_E2E_TOUR` picks
+    /// the pass, and each test runs both appearances, so one `xcodebuild` run
+    /// keeps one language's pages in light and dark.
+    /// `apps/scripts/mac-screen-tour.sh` runs the four combinations and
+    /// exports the PNGs.
     ///
     /// The stops assert accessibility identifiers only, never words: a page is
     /// reached when its own identifier is there, so the tour does not fail on a
@@ -35,7 +39,19 @@
             static let settingsDevices = "settings-devices"
             static let settingsPermissions = "settings-permissions"
             static let settingsAppearance = "settings-appearance"
+            static let settingsDictation = "settings-dictation"
+            static let settingsAbout = "settings-about"
+            static let settingsEngine = "settings-engine"
+            static let settingsQuickAsk = "settings-quick-ask"
+            static let settingsClaude = "settings-claude"
+            static let settingsReports = "settings-reports"
+            static let settingsSetup = "settings-setup"
             static let menuBar = "menu-bar"
+            static let starting = "starting"
+            static let notRunning = "not-running"
+            static let needsUpdate = "needs-update"
+            static let pairingSheet = "pairing-sheet"
+            static let pairingPrompt = "pairing-prompt"
         }
 
         /// The two appearances, in the order the tour keeps them.
@@ -74,6 +90,7 @@
                 self.appearance = appearance
                 let dataDirectory = try E2EHarness.requireDataDirectory()
                 captureOnboarding(dataDirectory: dataDirectory)
+                captureConnectionScreens(dataDirectory: dataDirectory)
                 let app = launch(dataDirectory: dataDirectory, onboardingDismissed: true)
                 try await walkChatPages(in: app)
                 app.terminate()
@@ -110,7 +127,7 @@
         @MainActor
         private func walkChatPages(in app: XCUIApplication) async throws {
             E2EHarness.assertExists(E2EHarness.ID.composer, in: app)
-            E2EHarness.sendMessageAndAwaitReply(in: app)
+            try E2EHarness.sendMessageAndAwaitReply(in: app)
             capture(Page.chat)
 
             E2EHarness.activate(app.buttons["mac-chats-pill"].firstMatch)
@@ -133,15 +150,19 @@
             capture(Page.memoryInspector)
             closeInspector(app)
 
-            captureDestination("activity", Page.activity, in: app)
-            captureDestination("feed", Page.feed, in: app)
-            captureDestination("ideas", Page.ideas, in: app)
-            captureDestination("goals", Page.goals, in: app)
-            captureDestination("schedules", Page.schedules, in: app)
+            // The framed pages prove themselves by their frame title
+            // before the screenshot, so a page that never loaded
+            // cannot pass as its own picture (steps 5 and 6).
+            captureDestination("activity", Page.activity, title: "activity-page-title", in: app)
+            captureDestination("feed", Page.feed, title: "feed-page-title", in: app)
+            captureDestination("ideas", Page.ideas, title: "ideas-page-title", in: app)
+            captureDestination("goals", Page.goals, title: "goals-page-title", in: app)
+            captureDestination("schedules", Page.schedules, title: "schedules-page-title", in: app)
             // The page's one add control, the plus in its title row (task 596).
             E2EHarness.assertExists("schedules-create", in: app)
 
             captureSettings(in: app)
+            try await capturePairingPrompt(in: app)
             captureMenuBar(in: app)
         }
 
@@ -150,7 +171,7 @@
         /// screenshot shows.
         @MainActor
         private func captureDestination(
-            _ destination: String, _ page: String, in app: XCUIApplication
+            _ destination: String, _ page: String, title: String, in app: XCUIApplication
         ) {
             E2EHarness.openRailDestination(destination, in: app)
             let row = app.buttons[E2EHarness.ID.rail(destination)].firstMatch
@@ -162,11 +183,14 @@
                 row.isSelected,
                 "the rail icon '\(destination)' is not the selected one"
             )
+            E2EHarness.assertExists(title, in: app)
             capture(page)
         }
 
-        /// Settings is a `Settings` scene: ⌘, opens it, and each section is its
-        /// own row with an identifier.
+        /// Settings is a modal card (step 7): ⌘, opens it over the window,
+        /// each built section is its own row with an identifier, and Esc
+        /// closes it. Privacy and Skills join when the engine lists them,
+        /// so the tour does not require their rows.
         @MainActor
         private func captureSettings(in app: XCUIApplication) {
             app.typeKey(",", modifierFlags: .command)
@@ -174,6 +198,13 @@
                 ("devices", Page.settingsDevices),
                 ("permissions", Page.settingsPermissions),
                 ("appearance", Page.settingsAppearance),
+                ("dictation", Page.settingsDictation),
+                ("about", Page.settingsAbout),
+                ("engine", Page.settingsEngine),
+                ("quickAsk", Page.settingsQuickAsk),
+                ("claude", Page.settingsClaude),
+                ("reports", Page.settingsReports),
+                ("setup", Page.settingsSetup),
             ] {
                 let row = app.descendants(matching: .any)["settings-section-\(section)"]
                     .firstMatch
@@ -183,8 +214,57 @@
                 )
                 row.click()
                 capture(page)
+                if section == "devices" {
+                    capturePairingSheet(in: app)
+                }
             }
-            app.typeKey("w", modifierFlags: .command)
+            app.typeKey(.escape, modifierFlags: [])
+        }
+
+        /// The pairing sheet over Settings → Devices. The tour's maxd has
+        /// no public URL, so the sheet shows its Tailscale setup state;
+        /// that state is the stop until a public-URL fixture exists.
+        @MainActor
+        private func capturePairingSheet(in app: XCUIApplication) {
+            E2EHarness.activate(app.buttons["devices-pair-iphone"].firstMatch)
+            E2EHarness.assertExists("pairing-needs-tailscale", in: app)
+            capture(Page.pairingSheet)
+            E2EHarness.activate(app.buttons["pairing-sheet-done"].firstMatch)
+            XCTAssertTrue(
+                E2EHarness.element("pairing-needs-tailscale", in: app)
+                    .waitForNonExistence(timeout: 10),
+                "the pairing sheet stayed up after Done"
+            )
+        }
+
+        /// The pairing prompt: a code exchanged over the local API, as the
+        /// phone does (`PairingAPI`), brings the panel up; the tour answers
+        /// Don't pair, so no device is left paired in the fixture. The
+        /// script gives maxd and the runner the pairing windows
+        /// (`MAX_PAIRING_CODE_SECONDS` / `MAX_PAIRING_CONFIRM_SECONDS`).
+        @MainActor
+        private func capturePairingPrompt(in app: XCUIApplication) async throws {
+            let api = try PairingAPI()
+            let code = try await api.createCode()
+            let status = try await api.exchange(code: code.code, deviceName: "Tour iPhone")
+            XCTAssertEqual(status, 200, "exchange of a fresh code failed")
+            E2EHarness.assertExists("pairing-prompt-title", in: app)
+            capture(Page.pairingPrompt)
+            let deny = app.buttons["pairing-prompt-deny"].firstMatch
+            let hittable = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "isHittable == true AND isEnabled == true"),
+                object: deny
+            )
+            XCTAssertEqual(
+                XCTWaiter().wait(for: [hittable], timeout: 10), .completed,
+                "the pairing prompt's Don't pair never became clickable"
+            )
+            E2EHarness.activate(deny)
+            XCTAssertTrue(
+                E2EHarness.element("pairing-prompt-title", in: app)
+                    .waitForNonExistence(timeout: 15),
+                "the pairing prompt stayed up after Don't pair"
+            )
         }
 
         /// The menu bar panel: the app's own status item, found by identifier,
@@ -207,10 +287,18 @@
         /// The app in the tour's language and the current appearance, without the
         /// windows of an earlier launch. `onboardingDismissed` false leaves the
         /// first-launch window to open, which is the tour's first stop.
+        /// `tourConnection` pins one connection screen through the test-mode
+        /// fixture (`MAX_TOUR_CONNECTION`) instead of connecting.
         @MainActor
-        private func launch(dataDirectory: String, onboardingDismissed: Bool) -> XCUIApplication {
+        private func launch(
+            dataDirectory: String, onboardingDismissed: Bool, tourConnection: String? = nil
+        ) -> XCUIApplication {
             let app = XCUIApplication()
             E2EHarness.pointAtTestMaxd(app, dataDirectory: dataDirectory)
+            if let tourConnection {
+                app.launchEnvironment["MAX_TEST_MODE"] = "1"
+                app.launchEnvironment["MAX_TOUR_CONNECTION"] = tourConnection
+            }
             app.launchArguments += [
                 "-AppleLanguages", "(\(language))",
                 "-AppleLocale", locale,
@@ -237,6 +325,42 @@
             )
             capture(Page.onboarding)
             app.terminate()
+        }
+
+        /// The three connection screens, one launch each, pinned by the
+        /// test-mode fixture. Identifiers only: each screen's own, the
+        /// sleeping avatar on not-running alone, and the Try again action
+        /// where one is offered.
+        @MainActor
+        private func captureConnectionScreens(dataDirectory: String) {
+            for (fixture, page, identifier) in [
+                ("starting", Page.starting, "engine-starting"),
+                ("not-running", Page.notRunning, "engine-not-running"),
+                ("needs-update", Page.needsUpdate, "engine-needs-update"),
+            ] {
+                let app = launch(
+                    dataDirectory: dataDirectory, onboardingDismissed: true,
+                    tourConnection: fixture
+                )
+                E2EHarness.assertExists(identifier, in: app)
+                if fixture == "not-running" {
+                    E2EHarness.assertExists("state-avatar", in: app)
+                } else {
+                    XCTAssertFalse(
+                        E2EHarness.element("state-avatar", in: app).exists,
+                        "the \(fixture) screen shows the avatar; only not-running may"
+                    )
+                }
+                if fixture != "starting" {
+                    XCTAssertTrue(
+                        app.buttons[E2EHarness.ID.stateAction].firstMatch
+                            .waitForExistence(timeout: 10),
+                        "the \(fixture) screen has no Try again action"
+                    )
+                }
+                capture(page)
+                app.terminate()
+            }
         }
 
         @MainActor

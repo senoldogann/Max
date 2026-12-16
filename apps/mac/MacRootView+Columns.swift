@@ -31,9 +31,9 @@ extension MacRootView {
     /// "Chats" top-left; top-right the status pill while the inspector is
     /// closed (its header shows the status while it is open, so the pill
     /// stands down, decision 3317) and the inspector's one toggle at the
-    /// trailing edge in both states (task 534). Other destinations carry
-    /// their own titles until the page frame lands (step 5), and the rail
-    /// avatar's dot and badge carry the state there.
+    /// trailing edge in both states (task 534). Every content page
+    /// sits in the page frame (steps 5 and 6), and the rail avatar's
+    /// dot and badge carry the state there.
     var column: some View {
         detail
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -53,22 +53,26 @@ extension MacRootView {
             }
             .overlay(alignment: .topTrailing) {
                 if selection == .chat {
-                    HStack(spacing: 8) {
-                        if !showInspector {
-                            MacStatusPill(
-                                session: connection.session,
-                                connectionState: railConnectionState,
-                                pendingApprovals: approvalNotifier.pendingCount,
-                                isInspectorShown: showInspector,
-                                onOpenInspector: toggleInspector,
-                                onOpenApprovals: { openApprovalsPanel(approvalID: nil) },
-                                onReconnect: retry
-                            )
-                        }
-                        if showsInspectorToggle {
-                            MacInspectorTogglePill(
-                                isInspectorShown: showInspector, action: toggleInspector
-                            )
+                    // The status pill and the inspector toggle are
+                    // neighbouring glass, so they share one container.
+                    MaxGlassContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            if !(showInspector && inspectorAvailable) {
+                                MacStatusPill(
+                                    session: connection.session,
+                                    connectionState: railConnectionState,
+                                    pendingApprovals: approvalNotifier.pendingCount,
+                                    isInspectorShown: showInspector,
+                                    onOpenInspector: toggleInspector,
+                                    onOpenApprovals: { openApprovalsPanel(approvalID: nil) },
+                                    onReconnect: retry
+                                )
+                            }
+                            if showsInspectorToggle {
+                                MacInspectorTogglePill(
+                                    isInspectorShown: showInspector, action: toggleInspector
+                                )
+                            }
                         }
                     }
                     .padding(.trailing, 16)
@@ -94,14 +98,19 @@ extension MacRootView {
                     session: connection.session,
                     connectionState: railConnectionState,
                     pendingApprovals: approvalNotifier.pendingCount,
-                    showsAvatarStatus: selection != .chat && !showInspector,
+                    // The dot and badge ride the rail mascot wherever
+                    // it shows, so the state has one home in every
+                    // connection state (task 795).
+                    showsAvatarStatus: railMascotIsShown,
+                    showsMascot: railMascotIsShown,
                     isInspectorShown: showInspector,
                     canStartNewChat: sideChatListAvailable,
                     onSelect: { selection = $0 },
-                    onSearch: openChatsPanel,
+                    onSearch: toggleCommandPalette,
                     onNewChat: startNewChat,
                     onAvatar: toggleInspector,
-                    onStopEverything: stopEverythingAction
+                    onStopEverything: stopEverythingAction,
+                    onSettings: { showSettings.toggle() }
                 )
                 Rectangle()
                     .fill(MaxTheme.ColorToken.separator.color)
@@ -117,7 +126,7 @@ extension MacRootView {
                     }
                     column
                 }
-                if showInspector, !overlays {
+                if showInspector, inspectorAvailable, !overlays {
                     Rectangle()
                         .fill(MaxTheme.ColorToken.separator.color)
                         .frame(width: 1)
@@ -126,7 +135,7 @@ extension MacRootView {
                         .transition(inspectorTransition)
                 }
             }
-            if showInspector, overlays {
+            if showInspector, inspectorAvailable, overlays {
                 Color.black.opacity(MaxTheme.Shadow.modalScrimOpacity)
                     .ignoresSafeArea()
                     .onTapGesture { showInspector = false }
@@ -140,7 +149,12 @@ extension MacRootView {
                     )
                     .transition(inspectorTransition)
             }
-            if showInspector {
+            if showSettings {
+                MacSettingsCard(dependencies: settingsDependencies) {
+                    showSettings = false
+                }
+            }
+            if showInspector, inspectorAvailable, !showSettings {
                 // `Esc` closes the panel, wherever focus sits in it.
                 Button("") { showInspector = false }
                     .keyboardShortcut(.cancelAction)
@@ -151,6 +165,9 @@ extension MacRootView {
         }
         .animation(
             reduceMotion ? nil : .easeOut(duration: 0.2), value: showInspector
+        )
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.2), value: showSettings
         )
     }
 
@@ -208,7 +225,7 @@ extension MacRootView {
         case (.chat, .ready(let session, _, _, _, _)):
             liveChat(session: session)
         case (.goals, .ready(_, _, _, let goals, _)):
-            GoalsScreen(session: goals, onCompose: composeInChat)
+            MacGoalsPage(session: goals, onCompose: composeInChat)
         case (.schedules, .ready(_, _, _, _, _)):
             schedulesColumn
         case (.chat, .offline(let session)):
@@ -238,24 +255,41 @@ extension MacRootView {
         MacNotRunningScreen(problem: .notAnswering, isRetrying: isRetrying, onTryAgain: retry)
     }
 
-    /// The live chat. The inspector is the root frame's panel now
-    /// (`windowFrame`), beside whichever column shows; the floating
-    /// pill at the chat column's trailing edge toggles it in both
-    /// states (task 534), and the status pill's menu shares the chat,
-    /// so the chat itself carries no toolbar.
-    /// The chat column with the large mascot where the window's state
-    /// puts it: the inspector header while that panel is open, else the
-    /// middle of an empty chat. The rail keeps its own smaller mascot
-    /// either way (task 537).
+    /// Whether the chat column itself is on screen: the chat
+    /// destination with a live or cached session. On the starting,
+    /// update and not-running screens no chat mascot shows, so the
+    /// rail keeps its own (task 795).
+    private var railMascotIsShown: Bool {
+        railShowsMascot(
+            isChatShown: chatColumnIsShown,
+            inspectorIsOpen: showInspector && inspectorAvailable
+        )
+    }
+
+    private var chatColumnIsShown: Bool {
+        guard selection == .chat else { return false }
+        switch connection {
+        case .ready, .offline: return true
+        case .starting, .needsUpdate, .unavailable: return false
+        }
+    }
+
+    /// The chat column with the mascot where the window's state puts
+    /// it: the inspector header while that panel is open; while it is
+    /// closed, the middle of an empty chat or the top centre of one
+    /// with messages. The rail mascot stands down in both states, so
+    /// it never shows twice (task 795).
     private func chatColumn(session: ChatSession, hasInspector: Bool) -> ChatScreen {
         let placement = chatMascotPlacement(
             isChatShown: selection == .chat,
             inspectorIsOpen: hasInspector && showInspector,
             showsEmptyChat: session.showsEmptyChat
         )
-        return ChatScreen(session: session, showsEmptyChatMascot: placement == .emptyChat)
+        return ChatScreen(session: session, mascotPlacement: placement)
     }
 
+    /// The live chat: no toolbar of its own, the root frame's floating
+    /// pill toggles the inspector in both states (task 534).
     private func liveChat(session: ChatSession) -> some View {
         chatColumn(session: session, hasInspector: true)
             .onChange(of: session.connectionState) { _, state in
@@ -281,7 +315,9 @@ extension MacRootView {
         // No inspector here, so an empty chat centres its mascot.
         chatColumn(session: session, hasInspector: false)
             .onChange(of: session.isConnected) { _, connected in
-                if connected { Task { await connect(recoveringChat: session) } }
+                if connected {
+                    Task { await connect(request: .connect(recoverOfflineChat: true, retry: false)) }
+                }
             }
             .onChange(of: session.connectionState) { _, state in
                 if state == .staleToken { Task { await connect() } }
@@ -297,7 +333,7 @@ extension MacRootView {
     @ViewBuilder
     var schedulesColumn: some View {
         if let schedulesSession {
-            SchedulesScreen(
+            MacSchedulesPage(
                 session: schedulesSession,
                 onOpenConversation: { openSideChat($0) }
             )
@@ -311,7 +347,7 @@ extension MacRootView {
     @ViewBuilder
     var activityColumn: some View {
         if let activitySession {
-            ActivityScreen(
+            MacActivityPage(
                 session: activitySession,
                 onOpenApproval: openApprovalFromActivity,
                 onOpenConversation: { openSideChat($0) }
@@ -326,7 +362,7 @@ extension MacRootView {
     @ViewBuilder
     var feedColumn: some View {
         if let feedSession {
-            MacFeedScreen(
+            MacFeedPage(
                 session: feedSession,
                 onOpenConversation: { openSideChat($0, runID: $1) },
                 onOpenSchedules: { selection = .schedules }
@@ -341,7 +377,7 @@ extension MacRootView {
     @ViewBuilder
     var ideasColumn: some View {
         if let ideasSession {
-            MacIdeasScreen(session: ideasSession, onCompose: composeInChat)
+            MacIdeasPage(session: ideasSession, onCompose: composeInChat, onStart: composeInNewChat)
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

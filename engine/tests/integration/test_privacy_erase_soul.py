@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import ToolResult
 from maxd.erase_generation import ERASE_GENERATION
@@ -56,7 +56,7 @@ def test_a_run_soul_write_read_before_the_erase_is_refused_after_it(
     behind the erase, matched the reseeded template and wrote its SOUL.md."""
     client, settings, local = erase_app(tmp_path / "data")
     race = Race()
-    _ = _paused_before(monkeypatch, "soul_write", race)
+    _ = _paused_before(monkeypatch, "standing_write", race)
     with client:
         files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
         assert files.read().soul == _template_soul()
@@ -70,7 +70,13 @@ def test_a_run_soul_write_read_before_the_erase_is_refused_after_it(
             results.append(
                 asyncio.run(
                     tools.call(
-                        RunContext("stopped-run", "full_auto", None, "erased-chat"),
+                        RunContext(
+                            "stopped-run",
+                            "full_auto",
+                            None,
+                            "erased-chat",
+                            ConversationTaint(False),
+                        ),
                         "memory_write",
                         {"file": "soul", "revision": revision, "content": ERASED_SOUL},
                     )

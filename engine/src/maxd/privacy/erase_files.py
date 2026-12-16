@@ -9,6 +9,8 @@ import logging
 import shutil
 from pathlib import Path
 
+from maxd.diagnostics.download_files import BUNDLE_DIRECTORY
+from maxd.nightly_health import HEALTH_REPORT_DIR
 from maxd.private_data import remove_stale_system_prompt_files
 
 logger = logging.getLogger(__name__)
@@ -19,24 +21,33 @@ ERASE_PATHS: tuple[str, ...] = (
     "ideas.json",
     "memory-backups",
     "reports",
+    HEALTH_REPORT_DIR,
+    BUNDLE_DIRECTORY,
     "backups",
     "chrome-profile",
     "attachments",
+    # Fetched card pictures, one file per ``media`` row (task 626).
+    "artifacts",
     "runs",
     "workspace",
     "browser-actions",
     "browser-tabs.json",
     "database-replaced-*",
+    "IDENTITY.md",
     "SOUL.md",
     "MEMORY.md",
-    # Temp copies a crashed atomic write left beside SOUL.md, MEMORY.md and
-    # ideas.json; settings.json's own temp copy stays with the settings.
+    # Temp copies a crashed atomic write left beside IDENTITY.md, SOUL.md,
+    # MEMORY.md and ideas.json; settings.json's own temp copy stays with the settings.
+    ".IDENTITY.md.*.tmp",
     ".SOUL.md.*.tmp",
     ".MEMORY.md.*.tmp",
     ".ideas-*.tmp",
     # The Mac app's unsent messages, text recovered from a deleted chat
     # included (ChatCacheStore.swift, PendingChatStore).
     "PendingChat",
+    # The Mac app's answers typed on notifications and not delivered yet
+    # (NotificationReplyStore.swift, task 733).
+    "NotificationReplies",
     # Undelivered problem reports and their screenshots (ReportOutbox.swift).
     "ReportOutbox",
     # Whole store copies a crashed update or restore leaves until the

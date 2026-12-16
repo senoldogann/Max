@@ -56,6 +56,8 @@ class _Windows:
     kCGWindowListExcludeDesktopElements = 16
     kCGWindowLayer = _LAYER
     kCGWindowOwnerPID = _PID
+    kCGWindowNumber = "kCGWindowNumber"
+    kCGWindowBounds = "kCGWindowBounds"
 
     def __init__(self, windows: list[dict[str, object]] | None) -> None:
         self.windows = windows
@@ -170,3 +172,22 @@ def test_prepare_rejects_a_target_app_that_moved_on(
     snapshot = Snapshot("test.editor", 7, AxNode("AXButton", 42, title="Send"), False)
     with pytest.raises(DesktopError, match="changed while waiting"):
         driver.prepare(snapshot, 42, Step(action="click", ref="a1"), lambda: True)
+
+
+def test_window_of_takes_the_first_layer_zero_window_of_the_pid() -> None:
+    from maxd.desktop.front import window_of
+
+    bounds = {"X": 10, "Y": 20, "Width": 800, "Height": 600}
+    windows: list[dict[str, object]] = [
+        {_LAYER: 24, _PID: 42, "n": 1, "b": bounds},
+        {_LAYER: 0, _PID: 43, "n": 2, "b": bounds},
+        {_LAYER: 0, _PID: 42, "n": 3, "b": bounds},
+        {_LAYER: 0, _PID: 42, "n": 4, "b": bounds},
+    ]
+    assert window_of(windows, _LAYER, _PID, "n", "b", 42) == (3, (10.0, 20.0, 800.0, 600.0))
+    assert window_of(windows, _LAYER, _PID, "n", "b", 99) is None
+    # A malformed first window answers None, never the window behind it.
+    windows[2] = {_LAYER: 0, _PID: 42, "n": 3, "b": {"X": 0}}
+    assert window_of(windows, _LAYER, _PID, "n", "b", 42) is None
+    windows[2] = {_LAYER: 0, _PID: 42, "n": True, "b": bounds}
+    assert window_of(windows, _LAYER, _PID, "n", "b", 42) is None

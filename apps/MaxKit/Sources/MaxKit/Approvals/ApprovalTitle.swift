@@ -15,7 +15,7 @@ public func approvalTitleText(
     // A category this build does not know cannot be described, so no
     // title key may word it as a specific action.
     if category.isUnknown {
-        return titleText("Approval needed", locale: locale)
+        return titleText("Approval needed", table: "Shared", locale: locale)
     }
     switch key ?? .generic {
     case .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm:
@@ -24,13 +24,15 @@ public func approvalTitleText(
         return desktopTitleText(key ?? .generic, args: args, locale: locale)
     case .memoryAppend, .memoryEdit, .goalRead, .goalUpdate:
         return memoryGoalTitleText(key ?? .generic, args: args, locale: locale)
+    case .calendarCreateEvent, .calendarCreateReminder:
+        return calendarTitleText(key ?? .generic, args: args, category: category, locale: locale)
     case .generic, .unknown:
         return genericTitleText(category: category, locale: locale)
     }
 }
 
-private func titleText(_ value: String.LocalizationValue, locale: Locale) -> String {
-    String(localized: LocalizedStringResource(value, locale: locale, bundle: .module))
+private func titleText(_ value: String.LocalizationValue, table: String = "Approvals", locale: Locale) -> String {
+    String(localized: LocalizedStringResource(value, table: table, locale: locale, bundle: .module))
 }
 
 private func browserTitleText(
@@ -137,6 +139,27 @@ private func memoryGoalTitleText(
     }
 }
 
+private func calendarTitleText(
+    _ key: ApprovalTitleKey, args: ApprovalTitleArgs, category: ApprovalCategory, locale: Locale
+) -> String {
+    switch key {
+    case .calendarCreateEvent:
+        return args.control.isEmpty
+            ? titleText("Allow Max to add an event to your calendar?", locale: locale)
+            : titleText(
+                "Allow Max to add “\(args.control)” to your calendar?", locale: locale
+            )
+    case .calendarCreateReminder:
+        return args.control.isEmpty
+            ? titleText("Allow Max to add a reminder?", locale: locale)
+            : titleText("Allow Max to add “\(args.control)” to your reminders?", locale: locale)
+    default:
+        // No calendar kind to word it with: ask the category's question
+        // rather than name an action this build cannot confirm.
+        return genericTitleText(category: category, locale: locale)
+    }
+}
+
 private func genericTitleText(category: ApprovalCategory, locale: Locale) -> String {
     switch category {
     case .webBrowsing:
@@ -153,7 +176,9 @@ private func genericTitleText(category: ApprovalCategory, locale: Locale) -> Str
         return titleText("Allow Max to delete this?", locale: locale)
     case .systemSettings:
         return titleText("Allow Max to change system settings?", locale: locale)
+    case .runCommands:
+        return titleText("Allow Max to run a command?", locale: locale)
     case .unknown:
-        return titleText("Approval needed", locale: locale)
+        return titleText("Approval needed", table: "Shared", locale: locale)
     }
 }

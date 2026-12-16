@@ -10,7 +10,7 @@ the secret one character at a time, though every result line was redacted.
 import asyncio
 from time import monotonic
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.registry import JsonObject
 from maxd.desktop.service import DesktopService
@@ -49,11 +49,11 @@ def _code_window() -> AxNode:
 
 def test_a_filled_secret_in_a_plain_field_is_no_search_oracle() -> None:
     async def scenario() -> None:
-        run = RunContext("fixture", "full_auto", None, "fixture-chat")
+        run = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
         run.activity.add_secret(_SECRET)
         service = DesktopService(Driver(_code_window()), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             arguments: JsonObject = {"app": "test.editor", "query": "one-time"}
             label_only = await tools.call(run, "desktop_search", arguments)
             assert "# search: 1 match" in label_only.text

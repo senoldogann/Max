@@ -1,15 +1,15 @@
 import Foundation
 
-/// How one approval row draws itself: the status words, their color and the
-/// category glyph.
+/// How one approval row draws itself: the status words, the status dot
+/// beside them and the category glyph.
 public struct ApprovalRowPresentation: Equatable, Sendable {
     public var statusText: String
-    public var statusColor: MaxTheme.ColorToken
+    public var statusDot: MaxTheme.ColorToken
     public var icon: MaxIcon
 
-    public init(statusText: String, statusColor: MaxTheme.ColorToken, icon: MaxIcon) {
+    public init(statusText: String, statusDot: MaxTheme.ColorToken, icon: MaxIcon) {
         self.statusText = statusText
-        self.statusColor = statusColor
+        self.statusDot = statusDot
         self.icon = icon
     }
 }
@@ -25,37 +25,79 @@ public func approvalCategoryIcon(_ category: ApprovalCategory) -> MaxIcon {
     case .send: return .send
     case .delete: return .fileText
     case .systemSettings: return .settings
+    case .runCommands: return .laptop
     case .unknown: return .more
     }
 }
 
 /// The presentation of one approval row. A pending row is still the owner's
-/// to decide, so it carries the waiting tint; history reads by its outcome.
+/// to decide, so it carries the amber waiting dot; history reads by its outcome.
+/// The glyph is the connector or app kind the engine named, as on the chat
+/// card; an older engine that sent no icon reads by category.
 public func approvalRowPresentation(for approval: Approval) -> ApprovalRowPresentation {
     let statusText: String
-    let statusColor: MaxTheme.ColorToken
+    let statusDot: MaxTheme.ColorToken
     switch approval.status {
     case .pending:
-        statusText = String(localized: "Pending", bundle: .module)
-        statusColor = .badgeYellow
+        statusText = String(localized: "Pending", table: "Approvals", bundle: .module)
+        statusDot = .statusAmber
     case .allowed:
-        statusText = String(localized: "Allowed", bundle: .module)
-        statusColor = .statusGreen
+        statusText = String(localized: "Allowed", table: "Shared", bundle: .module)
+        statusDot = .statusGreen
     case .denied:
-        statusText = String(localized: "Denied", bundle: .module)
-        statusColor = .destructive
+        statusText = String(localized: "Denied", table: "Shared", bundle: .module)
+        statusDot = .destructive
     case .expired:
-        statusText = String(localized: "Expired", bundle: .module)
-        statusColor = .textSecondary
+        statusText = String(localized: "Expired", table: "Shared", bundle: .module)
+        statusDot = .textSecondary
     case .unknown:
-        statusText = String(localized: "Unknown", bundle: .module)
-        statusColor = .textSecondary
+        statusText = String(localized: "Unknown", table: "Shared", bundle: .module)
+        statusDot = .textSecondary
     }
     return ApprovalRowPresentation(
         statusText: statusText,
-        statusColor: statusColor,
-        icon: approvalCategoryIcon(approval.category)
+        statusDot: statusDot,
+        icon: approval.icon.map(approvalIconGlyph)
+            ?? approvalCategoryIcon(approval.category)
     )
+}
+
+/// Where one approval acted, for the history rows: the site it touched, or
+/// the app by its known name, from the title arguments or the Site/App
+/// detail row. A target whose detail row is sensitive is never named;
+/// nil when the engine named none, so no place is invented.
+public func approvalTargetText(for approval: Approval) -> String? {
+    let sensitive = Set((approval.details ?? []).filter(\.sensitive).map(\.label))
+    if !sensitive.contains("Site"),
+        let site = approval.titleArgs?.site, let text = oneLineText(site)
+    {
+        return text
+    }
+    if !sensitive.contains("App"),
+        let app = approval.titleArgs?.app, let text = oneLineText(app)
+    {
+        return displayName(forBundleID: text)
+    }
+    for label in ["Site", "App"] where !sensitive.contains(label) {
+        let detail = approval.details?.first { $0.label == label }
+        if let detail, let text = oneLineText(detail.value) {
+            return label == "App" ? appDetailName(text) : text
+        }
+    }
+    return nil
+}
+
+/// The name in an App detail row: the engine writes "Name (bundle.id)",
+/// so the name wins; "(bundle.id)" or a bare id reads by display name.
+private func appDetailName(_ text: String) -> String {
+    if let open = text.range(of: " (", options: .backwards) {
+        let name = String(text[..<open.lowerBound])
+        if !name.isEmpty { return name }
+    }
+    if text.hasPrefix("("), text.hasSuffix(")") {
+        return displayName(forBundleID: String(text.dropFirst().dropLast()))
+    }
+    return displayName(forBundleID: text)
 }
 
 /// The headline of an approval in the lists: the same localized question
@@ -122,11 +164,11 @@ public func approvalSourceText(for approval: Approval, locale: Locale) -> String
         ?? fallbackApprovalSourceTitle(scheduled: approval.scheduleID != nil, locale: locale)
     if approval.scheduleID != nil {
         return String(
-            localized: LocalizedStringResource("Scheduled: \(title)", locale: locale, bundle: .module)
+            localized: LocalizedStringResource("Scheduled: \(title)", table: "Approvals", locale: locale, bundle: .module)
         )
     }
     return String(
-        localized: LocalizedStringResource("Chat: \(title)", locale: locale, bundle: .module)
+        localized: LocalizedStringResource("Chat: \(title)", table: "Approvals", locale: locale, bundle: .module)
     )
 }
 
@@ -135,11 +177,11 @@ public func approvalSourceText(for approval: Approval, locale: Locale) -> String
 private func fallbackApprovalSourceTitle(scheduled: Bool, locale: Locale) -> String {
     if scheduled {
         return String(
-            localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module)
+            localized: LocalizedStringResource("Scheduled work", table: "Shared", locale: locale, bundle: .module)
         )
     }
     return String(
-        localized: LocalizedStringResource("New chat", locale: locale, bundle: .module)
+        localized: LocalizedStringResource("New chat", table: "Shared", locale: locale, bundle: .module)
     )
 }
 
@@ -153,6 +195,7 @@ public func approvalIconGlyph(_ icon: ApprovalIcon) -> MaxIcon {
     case .memory: return .fileText
     case .goal: return .goals
     case .settings: return .settings
+    case .calendar: return .calendar
     case .generic: return .shieldCheck
     case .unknown: return .shieldCheck
     }
@@ -184,6 +227,46 @@ public func approvalDetailRows(
     }
 }
 
+/// Whether a notification for this title kind may offer Allow, or must
+/// offer Open and Deny only (task 319 round 2). The notification body
+/// is only the summary, so an approval whose card promises the whole
+/// stored text -- a memory, goal or schedule write, the SOUL.md write
+/// among them -- is opened and read on the card, never allowed from
+/// the summary. The generic card and any kind this build does not know
+/// (including a missing kind from an older engine) open too:
+/// only the kinds whose summary names the whole action offer Allow.
+/// The engine applies the same rule to the push category; both apps
+/// apply it here, the Mac when posting, iOS when an Allow arrives.
+public func approvalNotificationOffersAllow(_ titleKey: ApprovalTitleKey?) -> Bool {
+    switch titleKey {
+    case .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm,
+        .desktopReadApp, .desktopControlApp, .settingsChange, .goalRead:
+        return true
+    case .memoryAppend, .memoryEdit, .goalUpdate, .calendarCreateEvent, .calendarCreateReminder,
+        .generic, .unknown, nil:
+        return false
+    }
+}
+
+/// Whether a pending-approval list row shows the approval's detail rows
+/// in full before its Allow button (task 319 round 3). A notification's
+/// Open lands on the approvals list, not the chat card, so for every
+/// kind whose notification may not offer Allow -- the summary alone
+/// does not name the whole action -- the list row itself must show
+/// what the owner is allowing, uncut, exactly as the card does.
+public func approvalListRowShowsDetails(_ titleKey: ApprovalTitleKey?) -> Bool {
+    !approvalNotificationOffersAllow(titleKey)
+}
+
+/// Whether an Allow tapped on a notification may decide the approval,
+/// from the title kind the notification carries (task 319 round 3).
+/// The Mac re-checks this when the action arrives, as iOS does: a
+/// notification an older app posted, with no title kind in it, opens
+/// the app instead of allowing from the summary alone.
+public func approvalNotificationAllowPermitted(titleKeyRawValue: String?) -> Bool {
+    approvalNotificationOffersAllow(titleKeyRawValue.map { ApprovalTitleKey(rawValue: $0) })
+}
+
 /// The value the card shows for one detail row: a mask for a sensitive
 /// value, words for an action id, and any other value verbatim. The App
 /// row keeps the exact bundle id: a name guessed from it can be wrong, so
@@ -194,8 +277,20 @@ private func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> St
     }
     switch detail.label {
     case "Action": return approvalActionLabel(detail.value, locale: locale)
+    case "Risky actions": return approvalModeLabel(detail.value, locale: locale)
     default: return detail.value
     }
+}
+
+/// A schedule card's mode row: the mode id in the words the schedule menu uses.
+private func approvalModeLabel(_ value: String, locale: Locale) -> String {
+    let key: String.LocalizationValue
+    switch value {
+    case "ask_risky": key = "Ask before risky actions"
+    case "full_auto": key = "Run without asking"
+    default: return value
+    }
+    return String(localized: LocalizedStringResource(key, table: "Schedules", locale: locale, bundle: .module))
 }
 
 private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
@@ -211,11 +306,29 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     case "Typed text": key = "Typed text"
     case "File": key = "File"
     case "Goal": key = "Goal"
-    case "Category": key = "Category"
+    case "Title": key = "Title"
+    case "Prompt": key = "Prompt"
+    case "Progress note": key = "Progress note"
+    case "When": key = "When"
+    case "List": key = "List"
+    case "Timezone": key = "Timezone"
+    case "Goal category": key = "Goal category"
+    case "Status": key = "Status"
+    case "Schedule": key = "Schedule"
+    case "Risky actions":
+        return String(localized: LocalizedStringResource("Risky actions", table: "Schedules", locale: locale, bundle: .module))
+    case "Category":
+        return String(localized: LocalizedStringResource("Category", table: "Shared", locale: locale, bundle: .module))
+    case "Calendar":
+        // The Permissions table already owns this word (one key, one table per bundle).
+        return String(localized: LocalizedStringResource("Calendar", table: "Permissions", locale: locale, bundle: .module))
+    case "Location":
+        // The Privacy table already owns this word (one key, one table per bundle).
+        return String(localized: LocalizedStringResource("Location", table: "Privacy", locale: locale, bundle: .module))
     default: key = nil
     }
     guard let key else { return label }
-    return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+    return String(localized: LocalizedStringResource(key, table: "Approvals", locale: locale, bundle: .module))
 }
 
 /// The categories of one approval as one caption line for the lists, in
@@ -243,7 +356,7 @@ public func approvalCardRows(
     let categoryRows = categories.map { category in
         ApprovalDetailRow(
             label: String(
-                localized: LocalizedStringResource("Category", locale: locale, bundle: .module)
+                localized: LocalizedStringResource("Category", table: "Shared", locale: locale, bundle: .module)
             ),
             value: category.label(locale: locale)
         )
@@ -264,6 +377,58 @@ public func approvalCardRows(
         rows.insert(contentsOf: categoryRows, at: 0)
     }
     return rows
+}
+
+/// The lines a compact chat approval card shows under its title (task
+/// 718): the command or target itself, and the folder only when it is
+/// not the owner's home folder. No category line: the title already
+/// says what Max wants to do. A chunked shell command reads as one
+/// command again; a sensitive target stays masked. The full detail
+/// rows remain one tap away on the card, so nothing the owner allows
+/// is hidden, only folded.
+public func approvalCompactLines(
+    details: [ApprovalDetail], locale: Locale
+) -> [String] {
+    var lines: [String] = []
+    let commands = details.filter { $0.kind == "command" }
+    if !commands.isEmpty {
+        lines.append(commands.map(\.value).joined())
+    } else if let target = details.first(where: {
+        $0.label != "Category" && $0.label != "Folder"
+    }) {
+        lines.append(approvalDetailRows([target], locale: locale)[0].value)
+    }
+    if let folder = details.first(where: { $0.label == "Folder" }),
+        !isHomeFolderPath(folder.value)
+    {
+        lines.append(folder.value)
+    }
+    return lines
+}
+
+/// Whether a folder path is the owner's home folder: "~", or one
+/// component under /Users (the Mac) or /home. The engine sends the
+/// Mac path, so the phone cannot compare against its own container.
+public func isHomeFolderPath(_ path: String) -> Bool {
+    let trimmed = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
+    if trimmed == "~" { return true }
+    let parts = trimmed.split(separator: "/")
+    return parts.count == 2 && (parts[0] == "Users" || parts[0] == "home")
+}
+
+/// The detail rows the compact card shows when expanded: every row
+/// except the category and a home folder, which the folded card also
+/// leaves out (task 718).
+public func approvalExpandedRows(
+    details: [ApprovalDetail], locale: Locale
+) -> [ApprovalDetailRow] {
+    approvalDetailRows(
+        details.filter {
+            $0.label != "Category"
+                && !($0.label == "Folder" && isHomeFolderPath($0.value))
+        },
+        locale: locale
+    )
 }
 
 /// Which waiting approvals an inspector segment lists, in order: every

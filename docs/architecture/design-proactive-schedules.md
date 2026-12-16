@@ -20,7 +20,7 @@ designs complement each other and neither builds on the other's rows.
 | Storage run discriminator `runs.run_kind` | Task 404 (shared with 242) | 613 command and loop runs have a conversation, so they are `conversation` in storage. `command` is only a watchdog `RunKind` in `api/run_limits.py`. |
 | Quiet hours, push interruption levels, lock-screen text, delivery budget | **Task 211** | 613 builds none of it. One `quiet_hours` setting from 211 is read by watchers and by #480. Until it lands, 613 pushes with today's levels. |
 | Device proof for more unsolicited behaviour | `device-proof.md` | `watcher_enable` (613) and `initiative_enable` (#480) follow one rule: turning on unsolicited reading or delivery needs proof, turning it off never does. |
-| Stop everything | `agent.md` | One written rule: it ends loops, cancels initiative plans and skips waiting schedule slots. |
+| Stop everything | `agent/runs.md` | One written rule: it ends loops, cancels initiative plans and skips waiting schedule slots. |
 | Settings surface | `mac-design.md` / apps | One "Proactive" pane on the Mac and one section on the iPhone: builtins, watchers and, later, #480's "Prepare for upcoming plans" switch. General links to it. |
 | Naming | 613: version feature `proactive_schedules`; 242: `initiative` | Neither uses the other's name. |
 

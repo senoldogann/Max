@@ -2,21 +2,25 @@
 
 import asyncio
 import logging
+import sqlite3
 from collections.abc import Callable
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StrictBool
 
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.not_started import not_started
 from maxd.api.responses import CreatedRun
 from maxd.api.run_launch import RunLauncher
-from maxd.engine_closing import EngineClosing
+from maxd.engine_closing import EngineClosing, EngineErasing
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.ideas.models import StoredIdea
+from maxd.ideas.push_settings import IdeaPushSettings
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
 from maxd.ideas.store import IdeaStoreError
+from maxd.response_model import ResponseModel
 from maxd.schedules.models import ProviderName as ScheduleProviderName
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import ProviderName as EngineProviderName
@@ -24,6 +28,15 @@ from maxd.store.chat_queue import accept_new_chat
 from maxd.store.goals import ScheduleStore
 
 _LOG = logging.getLogger(__name__)
+
+
+class DailyIdeaNotificationSettingsOut(ResponseModel):
+    enabled: bool
+
+
+class DailyIdeaNotificationSettingsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
 
 
 class IdeaOut(BaseModel):
@@ -96,6 +109,7 @@ def _accept(
     spec = idea.spec
     launcher = ideas.launcher
     if spec.kind == "schedule":
+        launcher.refuse_when_closing()
         try:
             provider = schedule_provider(launcher.settings.provider)
         except UnsupportedScheduleProviderError:
@@ -154,9 +168,35 @@ def _new_chat(launcher: RunLauncher, title: str, text: str) -> tuple[str, str]:
     return conversation_id, run_id
 
 
+def _register_daily_idea_settings(
+    router: APIRouter, ideas: IdeaGeneration, push: IdeaPushSettings
+) -> None:
+    @router.get("/v1/settings/daily-ideas")
+    def daily_idea_notification_settings() -> DailyIdeaNotificationSettingsOut:
+        return DailyIdeaNotificationSettingsOut(enabled=push.enabled())
+
+    @router.put("/v1/settings/daily-ideas", status_code=204)
+    def set_daily_idea_notification_settings(body: DailyIdeaNotificationSettingsBody) -> Response:
+        with ideas.store.locked():
+            push.set_enabled(body.enabled, ideas.clock.now())
+        return Response(status_code=204)
+
+
+def _respond_to_idea(ideas: IdeaGeneration, push: IdeaPushSettings, read_at: int) -> None:
+    with ideas.store.locked():
+        if not ERASE_GENERATION.moved_since(read_at):
+            try:
+                push.responded(ideas.clock.now())
+            except sqlite3.Error:
+                _LOG.exception("idea_notification_response_unrecorded")
+
+
 def register_ideas(
     router: APIRouter, ideas: IdeaGeneration, schedules: ScheduleStore, changed: asyncio.Event
 ) -> None:
+    push = IdeaPushSettings(ideas.launcher.settings.database_path)
+    _register_daily_idea_settings(router, ideas, push)
+
     async def take(idea_id: str) -> StoredIdea:
         idea = await _off_loop(lambda: ideas.store.take(idea_id, MORNING_SUMMARY_VARIANTS))
         if idea is None:
@@ -183,18 +223,33 @@ def register_ideas(
 
     @router.post("/v1/ideas/{idea_id}/dismiss", status_code=204)
     async def dismiss_idea(idea_id: str) -> Response:
+        read_at = ERASE_GENERATION.current()
         if await _off_loop(lambda: ideas.store.dismiss(idea_id)) is None:
             raise HTTPException(404, detail="Idea not found.")
+        await _off_loop(lambda: _respond_to_idea(ideas, push, read_at))
         return Response(status_code=204)
 
     @router.post("/v1/ideas/{idea_id}/accept")
     async def accept_idea(idea_id: str) -> AcceptedChatIdea | AcceptedScheduleIdea:
-        idea = await take(idea_id)
+        # No idea accept while the owner's erase runs: the idea it would take
+        # belongs to the data being removed (recheck-386-r3).
         try:
-            return _accept(ideas, idea, schedules, changed)
+            ideas.launcher.erase_gate.refuse()
+        except EngineErasing as error:
+            raise not_started(error) from None
+        read_at = ERASE_GENERATION.current()
+        idea = await take(idea_id)
+        if ERASE_GENERATION.moved_since(read_at):
+            # The erase removed the ideas this accept took from; never restore
+            # or dispatch an erased idea.
+            raise HTTPException(404, detail="Idea not found.")
+        try:
+            accepted = _accept(ideas, idea, schedules, changed)
         except EngineClosing as error:
-            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS))
+            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS, read_at))
             raise not_started(error) from None
         except Exception:
-            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS))
+            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS, read_at))
             raise
+        await _off_loop(lambda: _respond_to_idea(ideas, push, read_at))
+        return accepted

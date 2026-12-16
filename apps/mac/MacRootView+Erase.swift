@@ -14,6 +14,9 @@ extension MacRootView {
         eraseGeneration += 1
         let erased = connection.session
         connection = .starting
+        // The live models held through an offline spell hold the erased
+        // session's last frames; the reconnect must not adopt them.
+        heldLive = nil
         dropSessions()
         chatSearchText = ""
         // The share inbox clears with the erase (task 673), before
@@ -22,6 +25,6 @@ extension MacRootView {
         // this waits for it rather than clearing twice.
         await shareDrain.clearInbox()
         await erased?.forgetAfterOwnerErase()
-        if isConnecting { reconnectWhenIdle = true } else { await connect() }
+        await connect(request: .afterErase)
     }
 }

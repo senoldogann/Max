@@ -19,7 +19,7 @@ from fastapi.responses import HTMLResponse
 from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
@@ -27,6 +27,7 @@ from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, PROVIDER_CALL_ID_META, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import create_app_with_mcp
+from maxd.api.auth import API_VERSION
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.model_choice import CLI_DEFAULT, ModelChoice
@@ -121,34 +122,38 @@ async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) 
         "browser_upload",
     }
     navigated = await client.call_tool("browser_navigate", {"url": url})
-    assert not navigated.isError
+    assert not navigated.is_error
     assert "Max fixture heading" in _text(navigated)
     looked = await client.call_tool("browser_look", {})
-    assert not looked.isError
+    assert not looked.is_error
     button = next(
         ref for ref, target in parse_snapshot_refs(_text(looked)).items() if target.name == "Change"
     )
     action = {"steps": [{"action": "click", "ref": button}]}
     denied = await client.call_tool("browser_act", action)
-    assert denied.isError and _text(denied) == "Fixture action stopped"
-    assert gate.targets[-1] == ("browser_act", ToolTarget(url, "click", "button", "Change"))
+    assert denied.is_error and _text(denied) == "Fixture action stopped"
+    # The fixture is served from loopback, so the act's target says so (task 246).
+    assert gate.targets[-1] == (
+        "browser_act",
+        ToolTarget(url, "click", "button", "Change", local_network=True),
+    )
     assert "Max fixture heading" in _text(await client.call_tool("browser_look", {}))
     gate.block_changes = False
     clicked = await client.call_tool("browser_act", action)
-    assert not clicked.isError
+    assert not clicked.is_error
     assert "Max fixture clicked" in _text(clicked)
     await client.call_tool("browser_navigate", {"url": url.removesuffix("/fixture") + "/stubborn"})
     checked = await client.call_tool("browser_check", {"timeout_s": 3})
-    assert not checked.isError
+    assert not checked.is_error
     assert _text(checked).startswith("unfinished:")
     images = [item for item in checked.content if isinstance(item, types.ImageContent)]
     assert len(images) == 1
-    assert images[0].mimeType == "image/jpeg"
+    assert images[0].mime_type == "image/jpeg"
     assert base64.b64decode(images[0].data)[:2] == b"\xff\xd8"
     shot = await client.call_tool("browser_screenshot", {})
-    assert not shot.isError
+    assert not shot.is_error
     [png] = [item for item in shot.content if isinstance(item, types.ImageContent)]
-    assert png.mimeType == "image/png"
+    assert png.mime_type == "image/png"
     assert base64.b64decode(png.data)[:8] == b"\x89PNG\r\n\x1a\n"
 
 
@@ -160,7 +165,9 @@ async def _integration(tmp_path: Path) -> None:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
         endpoint = site + MCP_PATH
-        token = mcp.tokens.mint(RunContext("fixture", "full_auto", None, "fixture-chat"))
+        token = mcp.tokens.mint(
+            RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
+        )
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         async with _serve(listener, _app(settings, mcp, provider)):
             async with httpx.AsyncClient(timeout=HANG_GUARD_SECONDS, trust_env=False) as client:
@@ -182,7 +189,7 @@ async def _integration(tmp_path: Path) -> None:
                 assert wrong_host.status_code == 421
             async with (
                 mcp_http_client(token) as authorized,
-                streamable_http_client(endpoint, http_client=authorized) as (read, write, _),
+                streamable_http_client(endpoint, http_client=authorized) as (read, write),
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()
@@ -211,7 +218,9 @@ async def _live(tmp_path: Path, executable: Path) -> None:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        token = mcp.tokens.mint(RunContext("live-fixture", "full_auto", None, "fixture-chat"))
+        token = mcp.tokens.mint(
+            RunContext("live-fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
+        )
         connection = McpConnection(site + MCP_PATH, token)
         provider = ClaudeSubscriptionProvider(executable, tmp_path)
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
@@ -265,14 +274,14 @@ class _McpProvider:
         yield ToolCall(call_id, "echo_context", "{}")
         async with (
             mcp_http_client(mcp.token) as authorized,
-            streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
+            streamable_http_client(mcp.url, http_client=authorized) as (read, write),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
             result = await session.call_tool(
                 "echo_context", {"run_id": "untrusted"}, meta={PROVIDER_CALL_ID_META: call_id}
             )
-        assert not result.isError
+        assert not result.is_error
         await self.results.put((owner_text(messages[-1]), mcp, _text(result)))
         await self.finish.wait()
         yield Done()
@@ -301,7 +310,7 @@ async def _assert_terminal_revocation(
         run_id, conversation_id = runs[prompt]
         assert json.loads(observed) == [run_id, "full_auto", None]
         assert mcp.tokens.resolve(credential.token) == RunContext(
-            run_id, "full_auto", None, conversation_id
+            run_id, "full_auto", None, conversation_id, ConversationTaint(False)
         )
         credentials.append(credential)
     assert len({credential.token for credential in credentials}) == 2
@@ -352,7 +361,7 @@ async def _concurrent_runs(tmp_path: Path) -> None:
             asyncio.timeout(HANG_GUARD_SECONDS),
             httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{settings.port}",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
                 timeout=HANG_GUARD_SECONDS,
                 trust_env=False,
             ) as client,
@@ -408,7 +417,11 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         connection = McpConnection(
             f"http://127.0.0.1:{settings.port}{MCP_PATH}",
-            mcp.tokens.mint(RunContext("long-probe", "ask_risky", None, "fixture-chat")),
+            mcp.tokens.mint(
+                RunContext(
+                    "long-probe", "ask_risky", None, "fixture-chat", ConversationTaint(False)
+                )
+            ),
         )
         async with _serve(listener, _app(settings, mcp, provider)):
             try:

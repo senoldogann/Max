@@ -17,6 +17,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.api.listeners import Listeners
 from maxd.providers.base import TextDelta
 from maxd.settings import Settings
@@ -80,7 +81,10 @@ def test_removing_a_phone_ends_sse_and_live_websocket(tmp_path: Path) -> None:
 
     async def check() -> None:
         async with _serve(app) as (mac_url, phone_url):
-            auth = {"X-Max-API": "3", "Authorization": f"Bearer {file.read_text().strip()}"}
+            auth = {
+                "X-Max-API": str(API_VERSION),
+                "Authorization": f"Bearer {file.read_text().strip()}",
+            }
             async with (
                 httpx.AsyncClient(
                     base_url=mac_url, headers=auth, timeout=HANG_GUARD_SECONDS, trust_env=False
@@ -90,10 +94,12 @@ def test_removing_a_phone_ends_sse_and_live_websocket(tmp_path: Path) -> None:
                 ) as phone,
             ):
                 device, token = await _pair(mac, phone)
-                phone_auth = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+                phone_auth = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
                 ws_url = phone_url.replace("http://", "ws://", 1) + "/v1/live"
                 async with (
-                    connect(ws_url, proxy=None, additional_headers={"X-Max-API": "3"}) as live,
+                    connect(
+                        ws_url, proxy=None, additional_headers={"X-Max-API": str(API_VERSION)}
+                    ) as live,
                     phone.stream("GET", f"/v1/runs/{run.id}/events", headers=phone_auth) as sse,
                 ):
                     await live.send(json.dumps({"token": token}))
@@ -128,7 +134,10 @@ def test_mac_receives_a_pending_pairing_snapshot(tmp_path: Path) -> None:
 
     async def check() -> None:
         async with _serve(app) as (mac_url, phone_url):
-            auth = {"X-Max-API": "3", "Authorization": f"Bearer {file.read_text().strip()}"}
+            auth = {
+                "X-Max-API": str(API_VERSION),
+                "Authorization": f"Bearer {file.read_text().strip()}",
+            }
             async with (
                 httpx.AsyncClient(
                     base_url=mac_url, headers=auth, timeout=HANG_GUARD_SECONDS, trust_env=False
@@ -174,7 +183,10 @@ def test_pending_stream_carries_proof_key(tmp_path: Path) -> None:
 
     async def check() -> None:
         async with _serve(app) as (mac_url, phone_url):
-            auth = {"X-Max-API": "3", "Authorization": f"Bearer {file.read_text().strip()}"}
+            auth = {
+                "X-Max-API": str(API_VERSION),
+                "Authorization": f"Bearer {file.read_text().strip()}",
+            }
             async with (
                 httpx.AsyncClient(
                     base_url=mac_url, headers=auth, timeout=HANG_GUARD_SECONDS, trust_env=False

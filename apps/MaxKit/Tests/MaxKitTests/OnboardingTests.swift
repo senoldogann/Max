@@ -13,7 +13,7 @@ final class OnboardingTests: XCTestCase {
         Permissions(
             accessibility: accessibility,
             screenRecording: screenRecording,
-            automation: automation
+            automation: automation, escStop: nil
         )
     }
 
@@ -33,10 +33,10 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(
             steps.map(\.title),
             [
-                String(localized: "Accessibility", bundle: .module),
-                String(localized: "Screen Recording", bundle: .module),
-                String(localized: "Automation: \("Terminal")", bundle: .module),
-                String(localized: "Automation: \("com.apple.Safari")", bundle: .module),
+                String(localized: "Accessibility", table: "Permissions", bundle: .module),
+                String(localized: "Screen Recording", table: "Permissions", bundle: .module),
+                String(localized: "Automation: \("Terminal")", table: "Permissions", bundle: .module),
+                String(localized: "Automation: \("com.apple.Safari")", table: "Permissions", bundle: .module),
             ]
         )
         XCTAssertEqual(steps.map(\.status), [.granted, .denied, .granted, .notAsked])
@@ -52,12 +52,27 @@ final class OnboardingTests: XCTestCase {
         let steps = onboardingSteps(
             permissions: Permissions(
                 accessibility: .granted, screenRecording: .granted, automation: [],
-                fullDiskAccess: .denied
+                fullDiskAccess: .denied, escStop: nil
             ),
             appNames: [:]
         )
         XCTAssertEqual(steps.map(\.pane), [.accessibility, .screenRecording, .fullDiskAccess])
         XCTAssertEqual(steps.map(\.requirement), [.required, .required, .optional])
+        XCTAssertTrue(onboardingIsComplete(steps))
+    }
+
+    /// Calendar and Reminders only serve their tools, so Done never
+    /// waits for them either (task 440).
+    func testCalendarAndRemindersAreOptionalSteps() {
+        let steps = onboardingSteps(
+            permissions: Permissions(
+                accessibility: .granted, screenRecording: .granted, automation: [],
+                calendar: .notAsked, reminders: .denied, escStop: nil
+            ),
+            appNames: [:]
+        )
+        XCTAssertEqual(steps.map(\.pane), [.accessibility, .screenRecording, .calendar, .reminders])
+        XCTAssertEqual(steps.map(\.requirement), [.required, .required, .optional, .optional])
         XCTAssertTrue(onboardingIsComplete(steps))
     }
 
@@ -99,13 +114,13 @@ final class OnboardingTests: XCTestCase {
     // MARK: - Dictation model states
 
     func testDictationModelStatusText() {
-        XCTAssertEqual(dictationModelStatusText(.unknown), String(localized: "Checking…", bundle: .module))
-        XCTAssertEqual(dictationModelStatusText(.installed), String(localized: "Installed", bundle: .module))
-        XCTAssertEqual(dictationModelStatusText(.missing), String(localized: "Not installed", bundle: .module))
-        XCTAssertEqual(dictationModelStatusText(.downloading), String(localized: "Downloading…", bundle: .module))
+        XCTAssertEqual(dictationModelStatusText(.unknown), String(localized: "Checking…", table: "Shared", bundle: .module))
+        XCTAssertEqual(dictationModelStatusText(.installed), String(localized: "Installed", table: "Permissions", bundle: .module))
+        XCTAssertEqual(dictationModelStatusText(.missing), String(localized: "Not installed", table: "Permissions", bundle: .module))
+        XCTAssertEqual(dictationModelStatusText(.downloading), String(localized: "Downloading…", table: "Permissions", bundle: .module))
         XCTAssertEqual(
             dictationModelStatusText(.failed("no connection")),
-            String(localized: "Could not download. \("no connection")", bundle: .module)
+            String(localized: "Could not download. \("no connection")", table: "Permissions", bundle: .module)
         )
     }
 
@@ -115,19 +130,19 @@ final class OnboardingTests: XCTestCase {
     /// English values. (The dictation language name is verbatim — a
     /// language's own name — and needs no catalog pin.)
     func testOnboardingCopyIsEnglishInEnglishLocale() {
-        XCTAssertEqual(englishString("Accessibility"), "Accessibility")
-        XCTAssertEqual(englishString("Screen Recording"), "Screen Recording")
+        XCTAssertEqual(englishString("Accessibility", table: "Permissions"), "Accessibility")
+        XCTAssertEqual(englishString("Screen Recording", table: "Permissions"), "Screen Recording")
         XCTAssertEqual(
-            englishString("Automation: \("com.apple.Terminal")"), "Automation: com.apple.Terminal"
+            englishString("Automation: \("com.apple.Terminal")", table: "Permissions"), "Automation: com.apple.Terminal"
         )
-        XCTAssertEqual(englishString("Dictation model"), "Dictation model")
-        XCTAssertEqual(englishString("Not asked"), "Not asked")
-        XCTAssertEqual(englishString("Checking…"), "Checking…")
-        XCTAssertEqual(englishString("Installed"), "Installed")
-        XCTAssertEqual(englishString("Not installed"), "Not installed")
-        XCTAssertEqual(englishString("Downloading…"), "Downloading…")
+        XCTAssertEqual(englishString("Dictation model", table: "Localizable"), "Dictation model")
+        XCTAssertEqual(englishString("Not asked", table: "Permissions"), "Not asked")
+        XCTAssertEqual(englishString("Checking…", table: "Shared"), "Checking…")
+        XCTAssertEqual(englishString("Installed", table: "Permissions"), "Installed")
+        XCTAssertEqual(englishString("Not installed", table: "Permissions"), "Not installed")
+        XCTAssertEqual(englishString("Downloading…", table: "Permissions"), "Downloading…")
         XCTAssertEqual(
-            englishString("Could not download. \("no connection")"), "Could not download. no connection"
+            englishString("Could not download. \("no connection")", table: "Permissions"), "Could not download. no connection"
         )
     }
 
@@ -155,6 +170,6 @@ final class OnboardingTests: XCTestCase {
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

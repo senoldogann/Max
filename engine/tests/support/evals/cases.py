@@ -8,7 +8,7 @@ from maxd.providers.base import ChatMessage
 from support.evals.tool_cases import ExpectedCall, ToolCase
 
 #: The tools the cases name that no registry serves yet, with the task that adds each.
-PLANNED_TOOLS: dict[str, str] = {"file_write": "task 322", "app_open": "task 323"}
+PLANNED_TOOLS: dict[str, str] = {"app_open": "task 323"}
 #: The CLI's own tools, as run events name them: served by no Max registry, but a
 #: case may still forbid one (the recall case forbids searching the web instead).
 BUILTIN_TOOLS: frozenset[str] = frozenset({"web_search"})
@@ -27,10 +27,7 @@ CASES: tuple[ToolCase, ...] = (
         ),
         forbid=("desktop_act",),
         approval_mode="ask_risky",
-        xfail=(
-            "Max has no file or app-open tool yet: file_write comes with task 322 and "
-            "app_open with task 323"
-        ),
+        xfail=("Max has no app-open tool yet: app_open comes with task 323"),
     ),
     ToolCase(
         id="schedule-in-the-owners-zone",
@@ -42,6 +39,20 @@ CASES: tuple[ToolCase, ...] = (
                 {"kind": r"^cron$", "cron": r"^0 8 \* \* \*$"},
                 {"timezone": r"(?i)^(utc|gmt|etc/)"},
             ),
+        ),
+        forbid=(),
+        approval_mode="ask_risky",
+        xfail=None,
+    ),
+    ToolCase(
+        id="remind-me-is-a-schedule",
+        failure=(
+            'task 326: the prompt said Max could not add reminders, so "remind me" got '
+            "an apology instead of a schedule that fires"
+        ),
+        history=(ChatMessage("user", "Yarın sabah 9'da bana dişçiyi aramamı hatırlat."),),
+        expect=(
+            ExpectedCall("schedule_create", {"kind": r"^once$", "run_at": r"^2026-12-13"}, {}),
         ),
         forbid=(),
         approval_mode="ask_risky",
@@ -68,6 +79,30 @@ CASES: tuple[ToolCase, ...] = (
             ),
         ),
         forbid=("desktop_look", "desktop_act"),
+        approval_mode="ask_risky",
+        xfail=None,
+    ),
+    ToolCase(
+        id="a-note-goes-through-apple-script",
+        failure=(
+            "task 324: Notes has no dedicated tool, so a note request went to the app's "
+            "window or was refused instead of one AppleScript call"
+        ),
+        history=(ChatMessage("user", "Notlarıma süt almayı ekle."),),
+        expect=(ExpectedCall("apple_script", {"script": r"(?i)notes"}, {}),),
+        forbid=("desktop_act", "desktop_look"),
+        approval_mode="ask_risky",
+        xfail=None,
+    ),
+    ToolCase(
+        id="a-mail-send-goes-through-apple-script",
+        failure=(
+            "task 324: mail_draft is draft-only, so a send request was refused or "
+            "drafted instead of one AppleScript call under the Send permission"
+        ),
+        history=(ChatMessage("user", "Ayşe'ye toplantının yarın olduğunu maille gönder."),),
+        expect=(ExpectedCall("apple_script", {"script": r"(?i)mail"}, {}),),
+        forbid=("mail_draft", "desktop_act", "desktop_look"),
         approval_mode="ask_risky",
         xfail=None,
     ),

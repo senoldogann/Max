@@ -2,7 +2,9 @@
 
 import asyncio
 import logging
+import threading
 from collections.abc import AsyncIterator, Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import cast
 
@@ -10,16 +12,18 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
+from maxd.api.auth import API_VERSION
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.erase_gate import EraseGate
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
@@ -41,7 +45,7 @@ from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("owner-chat", "full_auto", None, "fixture-chat")
+_RUN = RunContext("owner-chat", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def _never_refuses() -> None:
@@ -113,7 +117,7 @@ async def _scenario(tmp_path: Path) -> None:
     setup = _Setup(tmp_path, provider)
     app = setup.app
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://max"
@@ -143,7 +147,13 @@ async def _scenario(tmp_path: Path) -> None:
         assert len(app.state.run_tasks) == 1
         [tidy_run] = RunStore(settings.database_path).list_in_flight()
         edit = await setup.restricted.call(
-            RunContext(tidy_run.id, "full_auto", None, tidy_run.conversation_id),
+            RunContext(
+                tidy_run.id,
+                "full_auto",
+                None,
+                tidy_run.require_conversation_id(),
+                ConversationTaint(False),
+            ),
             "memory_write",
             {"file": "memory", "content": "stale rewrite"},
         )
@@ -211,11 +221,11 @@ async def _exercise_mcp_boundary(setup: _Setup, provider: WaitingProvider) -> No
         listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         connection = provider.connections[0]
         assert connection is not None
-        limited = {"X-Max-API": "3", "Authorization": f"Bearer {connection.token}"}
+        limited = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {connection.token}"}
         chat_token = setup.mcp.tokens.mint(
-            RunContext("chat-run", "full_auto", None, "fixture-chat")
+            RunContext("chat-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
         )
-        broad = {"X-Max-API": "3", "Authorization": f"Bearer {chat_token}"}
+        broad = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {chat_token}"}
         assert (await client.post(MEMORY_MCP_PATH, json=listing)).status_code == 401
         assert (await client.post(MEMORY_MCP_PATH, json=listing, headers=broad)).status_code == 401
         assert (await client.post(MCP_PATH, json=listing, headers=limited)).status_code == 401
@@ -416,6 +426,131 @@ def test_tidy_still_over_budget_after_finish_rechecks_on_its_own(tmp_path: Path)
     asyncio.run(scenario())
 
 
+def _over_budget_consolidation(
+    tmp_path: Path, cooldown: timedelta
+) -> tuple[MemoryFiles, MemoryConsolidation]:
+    files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+    files.ensure_seeded()
+    (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
+    consolidation = MemoryConsolidation(
+        tmp_path,
+        files,
+        PolicyStore(tmp_path / "maxd.sqlite3"),
+        cooldown,
+        MemoryWriter.production(
+            files, MemoryHistoryStore(tmp_path / "maxd.sqlite3"), tmp_path / BACKUP_DIR_NAME
+        ),
+    )
+    return files, consolidation
+
+
+def _tidy_backups(tmp_path: Path) -> list[Path]:
+    return list((tmp_path / BACKUP_DIR_NAME).glob("MEMORY-*.md"))
+
+
+def test_tidy_recheck_survives_an_erase_refusal(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 637 item 3: a recheck timer firing during an erase hit the
+    EngineErasing refusal, was caught as shutdown, and the recheck was
+    lost, so over-budget memory never tidied until the next change."""
+
+    async def scenario() -> None:
+        from datetime import UTC, datetime
+
+        _files, consolidation = _over_budget_consolidation(tmp_path, timedelta(seconds=0.05))
+        gate = EraseGate()
+        launched: list[str] = []
+        launched_event = asyncio.Event()
+
+        def launch(snapshot: str) -> asyncio.Task[None]:
+            launched.append(snapshot)
+            launched_event.set()
+            return asyncio.create_task(asyncio.sleep(0))
+
+        # Last finish is now, so the change lands inside the cooldown
+        # and arms the recheck timer instead of launching.
+        consolidation.start_with(launch, datetime.now(UTC), gate.refuse)
+        with gate.held():
+            consolidation.changed(17000)
+            assert launched == []
+            assert _tidy_backups(tmp_path) == []
+            # The timer fires while the erase still holds the gate: a
+            # second erasing refusal (the first was the change above),
+            # with no launch and no backup.
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                while (
+                    sum(
+                        record.message == "memory_consolidation_skipped_erasing"
+                        for record in caplog.records
+                    )
+                    < 2
+                ):
+                    await asyncio.sleep(0.01)
+            assert launched == []
+            assert _tidy_backups(tmp_path) == []
+        # The gate is down and nothing else changes: the recheck the
+        # erasing refusal re-armed launches the tidy on its own.
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await launched_event.wait()
+        assert len(launched) == 1
+        assert len(_tidy_backups(tmp_path)) == 1
+
+    with caplog.at_level(logging.INFO):
+        asyncio.run(scenario())
+
+
+def test_tidy_timer_does_not_block_on_the_memory_lock_during_an_erase(tmp_path: Path) -> None:
+    """Task 637 item 3 guard: with the erase gate up, the tidy timer
+    refuses before the memory write lock, so a writer holding that lock
+    on another thread cannot stall the event loop."""
+
+    async def scenario() -> None:
+        files, consolidation = _over_budget_consolidation(tmp_path, timedelta(seconds=0.05))
+        gate = EraseGate()
+        launched: list[str] = []
+
+        def launch(snapshot: str) -> asyncio.Task[None]:
+            launched.append(snapshot)
+            return asyncio.create_task(asyncio.sleep(0))
+
+        consolidation.start_with(launch, None, gate.refuse)
+        lock_held = threading.Event()
+        release_lock = threading.Event()
+
+        def hold_lock() -> None:
+            with files.locked():
+                lock_held.set()
+                assert release_lock.wait(HANG_GUARD_SECONDS)
+
+        worker = threading.Thread(target=hold_lock)
+        worker.start()
+        try:
+            assert await asyncio.to_thread(lock_held.wait, HANG_GUARD_SECONDS)
+            with gate.held():
+                fired = asyncio.Event()
+
+                def fire() -> None:
+                    consolidation.changed(17000)
+                    fired.set()
+
+                asyncio.get_running_loop().call_later(0, fire)
+                sentinel = asyncio.create_task(asyncio.sleep(0))
+                async with asyncio.timeout(HANG_GUARD_SECONDS):
+                    await fired.wait()
+                    await sentinel
+                # The loop ran both while the worker still holds the lock.
+                assert worker.is_alive()
+                assert launched == []
+                assert _tidy_backups(tmp_path) == []
+        finally:
+            release_lock.set()
+            worker.join(HANG_GUARD_SECONDS)
+        assert not worker.is_alive()
+
+    asyncio.run(scenario())
+
+
 def _started_tidy(
     tmp_path: Path, launch: Callable[[str], asyncio.Task[None]]
 ) -> tuple[MemoryConsolidation, list[asyncio.Task[None]]]:
@@ -498,5 +633,52 @@ def test_a_finished_tidy_leaves_no_in_flight_value(tmp_path: Path, ending: str) 
         await asyncio.sleep(0)
         assert consolidation.snapshot_text() is None
         assert consolidation.rewrite("late") is not None
+
+    asyncio.run(scenario())
+
+
+def test_an_oversized_owner_save_schedules_the_tidy(tmp_path: Path) -> None:
+    """Task 779: an owner PUT over budget starts the tidy by itself;
+    nothing calls changed() by hand."""
+
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        provider = WaitingProvider()
+        setup = _Setup(tmp_path, provider)
+        token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=setup.app), base_url="http://max"
+        ) as client:
+            before = await client.get("/v1/memory/memory", headers=headers)
+            assert before.status_code == 200
+            saved = await client.put(
+                "/v1/memory/memory",
+                headers=headers,
+                json={"content": "a" * 17001, "base_sha256": before.json()["sha256"]},
+            )
+            assert saved.status_code == 200
+            assert saved.json()["bytes"] > MEMORY_BUDGET_BYTES
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                await provider.started.wait()
+            assert len(setup.app.state.run_tasks) == 1
+            provider.finish.set()
+            await asyncio.gather(*setup.app.state.run_tasks)
+
+    asyncio.run(scenario())
+
+
+def test_an_oversized_memory_at_startup_schedules_the_tidy(tmp_path: Path) -> None:
+    """Task 779: reconstruction over budget rechecks without a write."""
+
+    async def scenario() -> None:
+        (tmp_path / "MEMORY.md").write_text("a" * 17001 + "\n", encoding="utf-8")
+        provider = WaitingProvider()
+        setup = _Setup(tmp_path, provider)
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await provider.started.wait()
+        assert len(setup.app.state.run_tasks) == 1
+        provider.finish.set()
+        await asyncio.gather(*setup.app.state.run_tasks)
 
     asyncio.run(scenario())

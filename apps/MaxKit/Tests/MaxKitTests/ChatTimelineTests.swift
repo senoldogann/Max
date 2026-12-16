@@ -5,9 +5,9 @@ import XCTest
 final class ChatTimelineTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 100)
 
-    /// A reply being collected has no row; it pops in whole when the next
-    /// non-text event or the end of the run completes its segment.
-    func testReplyPopsInWholeWhenItsSegmentCompletes() {
+    /// While work runs, its provisional text has no row. Only the
+    /// answer is shown at completion.
+    func testOnlyTheFinalCandidatePopsInAtCompletion() {
         let started = startingRun(with: "Open the page", at: now, in: .idle(messages: []))
         let owner = ChatTimelineRow.ID.message(started.messages[0].id)
 
@@ -24,23 +24,23 @@ final class ChatTimelineTests: XCTestCase {
         let byTool = applying(
             .toolCall(id: "read", name: "browser_look", argumentsJSON: nil), at: now, to: usage
         )
-        XCTAssertEqual(chatTimelineRows(byTool).map(\.id), [owner, reply])
-        XCTAssertEqual(byTool.completedReplyID, stillCollecting.messages[1].id)
+        XCTAssertEqual(chatTimelineRows(byTool).map(\.id), [owner])
+        XCTAssertNil(byTool.completedReplyID)
 
         let byDone = applying(.done, at: now, to: stillCollecting)
         XCTAssertEqual(chatTimelineRows(byDone).map(\.id), [owner, reply])
         XCTAssertEqual(byDone.completedReplyID, stillCollecting.messages[1].id)
         XCTAssertFalse(showsChatTypingIndicator(byDone))
 
-        // A segment after a tool call collects, then pops in on its own.
+        // Only the candidate after the tool call can pop in.
         let next = applying(.textDelta("More."), at: now, to: byTool)
-        XCTAssertEqual(chatTimelineRows(next).map(\.id), [owner, reply])
+        XCTAssertEqual(chatTimelineRows(next).map(\.id), [owner])
         let finished = applying(.done, at: now, to: next)
         XCTAssertEqual(
             chatTimelineRows(finished).map(\.id),
-            [owner, reply, .message(next.messages[2].id)]
+            [owner, .message(next.messages[1].id)]
         )
-        XCTAssertEqual(finished.completedReplyID, next.messages[2].id)
+        XCTAssertEqual(finished.completedReplyID, next.messages[1].id)
     }
 
     /// Tool calls leave no row of their own, live or summarized.
@@ -56,7 +56,7 @@ final class ChatTimelineTests: XCTestCase {
         XCTAssertEqual(chatTimelineRows(finished).map(\.id), messageIDs)
     }
 
-    func testApprovalCompletesTheSegmentAndStaysByItsMessage() {
+    func testApprovalStaysVisibleWithoutPublishingTheCandidate() {
         let started = startingRun(with: "Send it", at: now, in: .idle(messages: []))
         let collecting = applying(.textDelta("Sending."), at: now, to: started)
         let waiting = requestingApproval(ApprovalRequestedEvent(id: "one", category: .send, categories: [.send], summary: "Send"), in: collecting)
@@ -64,8 +64,31 @@ final class ChatTimelineTests: XCTestCase {
 
         let owner = ChatTimelineRow.ID.message(started.messages[0].id)
         let reply = ChatTimelineRow.ID.message(collecting.messages[1].id)
-        XCTAssertEqual(chatTimelineRows(waiting).map(\.id), [owner, reply, .approval("one")])
-        XCTAssertEqual(chatTimelineRows(stopped).map(\.id), [owner, reply, .approval("one")])
+        XCTAssertEqual(chatTimelineRows(waiting).map(\.id), [owner, .approval("one")])
+        XCTAssertEqual(chatTimelineRows(stopped).map(\.id), [owner, .approval("one"), reply])
         XCTAssertFalse(showsChatTypingIndicator(waiting))
+    }
+
+    /// Task 718: an allowed approval folds away, so the chat list
+    /// has no row for it; a denied or expired one stays as its one
+    /// muted line, and a pending one keeps its card.
+    func testDecidedApprovalsFoldAwayFromTheChatList() {
+        let started = startingRun(with: "Run it", at: now, in: .idle(messages: []))
+        let waiting = requestingApproval(
+            ApprovalRequestedEvent(id: "one", category: .runCommands, categories: [.runCommands], summary: "Run"),
+            in: started
+        )
+        let owner = ChatTimelineRow.ID.message(started.messages[0].id)
+        XCTAssertEqual(chatTimelineRows(waiting).map(\.id), [owner, .approval("one")])
+
+        let allowed = resolvingApproval(id: "one", status: .allowed, in: waiting)
+        XCTAssertEqual(chatTimelineRows(allowed).map(\.id), [owner])
+        XCTAssertFalse(showsChatEmptyState(allowed))
+
+        let denied = resolvingApproval(id: "one", status: .denied, in: waiting)
+        XCTAssertEqual(chatTimelineRows(denied).map(\.id), [owner, .approval("one")])
+
+        let expired = resolvingApproval(id: "one", status: .expired, in: waiting)
+        XCTAssertEqual(chatTimelineRows(expired).map(\.id), [owner, .approval("one")])
     }
 }

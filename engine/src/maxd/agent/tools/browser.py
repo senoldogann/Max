@@ -34,6 +34,7 @@ from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView, ViewToken
+from maxd.desktop.escape_stop import bind_input
 from maxd.local_network import is_engine_url
 
 _LOG = logging.getLogger(__name__)
@@ -108,8 +109,8 @@ class BrowserTools:
         self._gate = gate
         self._trail = trail
 
-    def _view(self, run_id: str) -> BrowserView:
-        view = self._browser.view(run_id)
+    def _view(self, run: RunContext) -> BrowserView:
+        view = self._browser.view(run.run_id, run.activity.redact)
         view.track_replay = self._trail is not None
         return view
 
@@ -190,7 +191,7 @@ class BrowserTools:
             # Hard deny before the gate: no policy choice or approval opens it.
             return ToolResult(ENGINE_PAGE, True)
         async with self._browser.actions(run.run_id):
-            view = self._view(run.run_id)
+            view = self._view(run)
             previous = view.token()
         decision = await self._gate.check(run, "browser_navigate", ToolTarget(url, "navigate"))
         async with self._browser.actions(run.run_id):
@@ -212,13 +213,18 @@ class BrowserTools:
                 return ToolResult(
                     f"The browser could not open this page: {reason}.{closed_hint(reason)}", True
                 )
+            except BrowserDriverError as error:
+                _LOG.warning(
+                    "browser_tool_failed", extra={"tool": "browser_navigate", "error": str(error)}
+                )
+                return ToolResult(f"The browser could not open this page: {error}.", True)
 
     async def look(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             _NoArguments.model_validate(arguments)
         except ValidationError:
             return ToolResult("browser_look takes no arguments.", True)
-        self._view(run.run_id)
+        self._view(run)
         return await gated_read(
             self._browser,
             self._gate,
@@ -233,7 +239,7 @@ class BrowserTools:
             text = _Find.model_validate(arguments).text
         except ValidationError:
             return ToolResult("Give browser_find the text to search for.", True)
-        self._view(run.run_id)
+        self._view(run)
         return await gated_read(
             self._browser,
             self._gate,
@@ -252,6 +258,7 @@ class BrowserTools:
             return ToolResult("Open or look at a page before using browser_act.", True)
         targets: list[ToolTarget] = []
         identities: list[ActionIdentity] = []
+        local_network = await view.served_locally(url)
         for step in steps:
             ref = view.issued_ref(step.ref) if step.ref is not None else None
             if step.ref is not None and ref is None:
@@ -271,6 +278,10 @@ class BrowserTools:
                     key=step.key,
                     text=step.text,
                     fields=live.fields,
+                    # A public name served from a local address is a LAN
+                    # panel (task 246): the gate must see it, so a site
+                    # rule is never offered for or matched on it.
+                    local_network=local_network,
                 )
             )
         if view.changed_since(token):
@@ -291,7 +302,7 @@ class BrowserTools:
             steps = _Act.model_validate(arguments).steps
         except ValidationError:
             return ToolResult("Give browser_act between one and ten valid steps.", True)
-        view = self._view(run.run_id)
+        view = self._view(run)
         decisions: list[GateDecision] = []
         replay = REPLAY_BATCH.get()
         if replay is not None and len(steps) != len(replay.steps):
@@ -330,11 +341,12 @@ class BrowserTools:
                     return changed()
                 if replay is not None and not await self._still_replay(view, replay, steps):
                     return changed()
-                result = text_result(
-                    await view.act_checked(
-                        steps, planned.identities, [item.live for item in decisions], commits
+                with bind_input(self._browser.escape_stop, run.run_id):
+                    result = text_result(
+                        await view.act_checked(
+                            steps, planned.identities, [item.live for item in decisions], commits
+                        )
                     )
-                )
                 if self._trail is not None and replay is None:
                     keep_capture(self._trail, run, view, recorded)
                 return result
@@ -383,7 +395,7 @@ class BrowserTools:
             timeout_s = _Check.model_validate(arguments).timeout_s
         except ValidationError:
             return ToolResult("Give browser_check a timeout in seconds.", True)
-        view = self._view(run.run_id)
+        view = self._view(run)
         async with self._browser.actions(run.run_id):
             previous = view.token()
             url = view.issued_url()

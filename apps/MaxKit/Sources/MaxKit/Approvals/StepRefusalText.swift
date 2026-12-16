@@ -57,6 +57,10 @@ public func stepRefusalTitleText(_ refusal: StepRefusal, locale: Locale) -> Stri
         return refusalText("Reading your goals", locale: locale)
     case .goalUpdate:
         return refusalText("Updating this goal’s progress", locale: locale)
+    case .calendarCreateEvent:
+        return refusalText("Adding an event to your calendar", locale: locale)
+    case .calendarCreateReminder:
+        return refusalText("Adding a reminder", locale: locale)
     case .generic, .unknown:
         return refusalText("This step", locale: locale)
     }
@@ -98,5 +102,5 @@ public func stepRefusalLineText(_ refusal: StepRefusal, locale: Locale) -> Strin
 }
 
 private func refusalText(_ value: String.LocalizationValue, locale: Locale) -> String {
-    String(localized: LocalizedStringResource(value, locale: locale, bundle: .module))
+    String(localized: LocalizedStringResource(value, table: "Approvals", locale: locale, bundle: .module))
 }

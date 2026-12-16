@@ -66,6 +66,22 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(schedule.runAt, "2026-12-31T10:00:00Z")
     }
 
+    /// Task 326: a schedule the agent created says so; an older engine
+    /// sends no `created_by`, and the row reads as the owner's.
+    func testAgentCreatedScheduleIsMarked() throws {
+        let agent = try decode(
+            Schedule.self,
+            from: #"{"approval_mode":"ask_risky","created_at":"2026-12-10T03:30:15.438988Z","created_by":"agent","cron":null,"enabled":true,"goal_id":null,"id":"901cea2873124360866bd3a081619945","kind":"once","last_slot":null,"needs_desktop":false,"prompt":"Call the dentist","provider":"claude-subscription","run_at":"2026-12-31T10:00:00Z","source_conversation_id":"c1","timezone":"Europe/Istanbul"}"#
+        )
+        XCTAssertTrue(agent.createdByMax)
+        let older = try decode(
+            Schedule.self,
+            from: #"{"approval_mode":"ask_risky","created_at":"2026-12-10T03:30:15.438988Z","cron":null,"enabled":true,"goal_id":null,"id":"901cea2873124360866bd3a081619945","kind":"once","last_slot":null,"needs_desktop":false,"prompt":"Plan the week","provider":"claude-subscription","run_at":"2026-12-31T10:00:00Z","timezone":"Europe/Istanbul"}"#
+        )
+        XCTAssertFalse(older.createdByMax)
+        XCTAssertNil(older.createdBy)
+    }
+
     func testScheduleListDecodesFromRealMaxd() throws {
         let schedules = try decode(
             [Schedule].self,
@@ -133,9 +149,9 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(
             sections.map(\.title),
             [
-                String(localized: "Tracking", bundle: .module),
-                String(localized: "Goals", bundle: .module),
-                String(localized: "Completed", bundle: .module),
+                String(localized: "Tracking", table: "Goals", bundle: .module),
+                String(localized: "Goals", table: "Shared", bundle: .module),
+                String(localized: "Completed", table: "Goals", bundle: .module),
             ]
         )
         XCTAssertEqual(sections.map(\.kind), [.tracking, .goals, .done])
@@ -222,22 +238,65 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(editedGoalStatus(current: .done, tracking: false), .done)
     }
 
+    /// Found by dot's audit of main d7a237a5 (task 741): the edit sheet sent
+    /// title, category and status from the goal it opened with, so an iPhone
+    /// rename undid a newer completion made on the Mac.
+    func testEditSendsOnlyChangedFieldsAndKeepsANewerCompletion() {
+        let opened = goal("Ship", .active)
+        var completed = opened
+        completed.status = .done
+        let renamed = goalEditOutcome(
+            opened: opened, current: completed, title: "Ship it", category: "Work", tracking: false
+        )
+        XCTAssertEqual(renamed, .patch(GoalPatch(title: "Ship it", category: nil, status: nil, progressNote: nil)))
+        XCTAssertEqual(
+            goalEditOutcome(opened: opened, current: completed, title: "Ship", category: "Work", tracking: false),
+            .unchanged
+        )
+        XCTAssertEqual(
+            goalEditOutcome(opened: opened, current: opened, title: "Ship", category: "Learning", tracking: true),
+            .patch(GoalPatch(title: nil, category: "Learning", status: .tracking, progressNote: nil))
+        )
+    }
+
+    /// Found by dot's audit of main d7a237a5 (task 741): a field changed on
+    /// both devices to different values is a conflict, not a silent overwrite.
+    func testEditOfAFieldChangedElsewhereIsAConflict() {
+        let opened = goal("Ship", .active)
+        var renamedElsewhere = opened
+        renamedElsewhere.title = "Ship v2"
+        XCTAssertEqual(
+            goalEditOutcome(opened: opened, current: renamedElsewhere, title: "Ship it", category: "Work", tracking: false),
+            .conflict
+        )
+        XCTAssertEqual(
+            goalEditOutcome(opened: opened, current: renamedElsewhere, title: "Ship v2", category: "Work", tracking: false),
+            .unchanged
+        )
+        var completed = opened
+        completed.status = .done
+        XCTAssertEqual(
+            goalEditOutcome(opened: opened, current: completed, title: "Ship", category: "Work", tracking: true),
+            .conflict
+        )
+    }
+
     func testSectionsKeepEmptyTrackingAndOmitEmptyGoalsAndDone() {
         // Tracking stays, empty, so the screen says no goal is tracked yet.
         let empty = goalSections([])
-        XCTAssertEqual(empty.map(\.title), [String(localized: "Tracking", bundle: .module)])
+        XCTAssertEqual(empty.map(\.title), [String(localized: "Tracking", table: "Goals", bundle: .module)])
         XCTAssertEqual(empty[0].goals, [])
         XCTAssertEqual(
             goalSections([goal("only-tracking", .tracking)]).map(\.title),
-            [String(localized: "Tracking", bundle: .module)]
+            [String(localized: "Tracking", table: "Goals", bundle: .module)]
         )
         XCTAssertEqual(
             goalSections([goal("only-active", .active)]).map(\.title),
-            [String(localized: "Tracking", bundle: .module), String(localized: "Goals", bundle: .module)]
+            [String(localized: "Tracking", table: "Goals", bundle: .module), String(localized: "Goals", table: "Shared", bundle: .module)]
         )
         XCTAssertEqual(
             goalSections([goal("only-done", .done)]).map(\.title),
-            [String(localized: "Tracking", bundle: .module), String(localized: "Completed", bundle: .module)]
+            [String(localized: "Tracking", table: "Goals", bundle: .module), String(localized: "Completed", table: "Goals", bundle: .module)]
         )
     }
 
@@ -245,14 +304,14 @@ final class GoalTests: XCTestCase {
     /// en_US: the titles above compare against the catalog in the
     /// machine's locale, so this test pins the keys' English values.
     func testSectionTitlesAreEnglishInEnglishLocale() {
-        XCTAssertEqual(englishString("Tracking"), "Tracking")
-        XCTAssertEqual(englishString("Goals"), "Goals")
-        XCTAssertEqual(englishString("Done"), "Done")
+        XCTAssertEqual(englishString("Tracking", table: "Goals"), "Tracking")
+        XCTAssertEqual(englishString("Goals", table: "Shared"), "Goals")
+        XCTAssertEqual(englishString("Done", table: "Shared"), "Done")
     }
 }
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

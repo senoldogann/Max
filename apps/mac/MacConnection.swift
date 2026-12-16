@@ -19,6 +19,23 @@ enum MacConnection {
     /// maxd listens on loopback only; the app reads the device token maxd writes for it.
     static var engineURL: URL { LocalEngine.baseURL(environment: ProcessInfo.processInfo.environment) }
 
+    /// The screen tour's pinned connection screen, when it asked for one
+    /// (`LocalEngine.tourConnectionFixture`, test mode only); nil connects
+    /// for real. The needs-update side is `.mac`, the background-update
+    /// wording the owner meets first.
+    static var tourFixture: MacConnection? {
+        switch LocalEngine.tourConnectionFixture(environment: ProcessInfo.processInfo.environment) {
+        case .starting:
+            return .starting
+        case .notRunning:
+            return .unavailable(.notAnswering)
+        case .needsUpdate:
+            return .needsUpdate(.mac)
+        case nil:
+            return nil
+        }
+    }
+
     /// A client with the token maxd last wrote, without the version check or
     /// the chat: for background pollers that only need a few API calls and
     /// reconnect often.
@@ -121,7 +138,11 @@ enum MacConnection {
             client: LiveClient(session: .shared), baseURL: liveBaseURL, token: token,
             maxWidth: 1280, maxHeight: 800
         )
-        return .ready(session, live, desktop, GoalsSession(client: client), client)
+        // A goal the owner marks done plays the avatar's `goal_achieved`
+        // once, through the chat that owns the reactions.
+        let goals = GoalsSession(client: client)
+        goals.onGoalAchieved = { [weak session] in session?.addReaction(.goalAchieved) }
+        return .ready(session, live, desktop, goals, client)
     }
 
     /// The app's chat: replies spoken through the system voice, history cached

@@ -1,9 +1,10 @@
 import XCTest
 
-/// The Mac's large mascot (task 537): in the inspector header while that
-/// panel is open, centred above the quiet prompt of an empty chat while
-/// it is closed, and gone once the chat has messages. The rail's smaller
-/// mascot stays throughout.
+/// The Mac's mascot (tasks 537 and 795): in the inspector header while
+/// that panel is open; while it is closed, centred above the quiet
+/// prompt of an empty chat and at the top centre once the chat has
+/// messages. The rail's smaller mascot stands down throughout, so the
+/// mascot is never on screen twice.
 /// Each test also leaves a screenshot in the result bundle for the owner.
 /// Every test skips when the runner passed no data directory.
 final class MaxMacMascotUITests: XCTestCase {
@@ -14,8 +15,8 @@ final class MaxMacMascotUITests: XCTestCase {
 
     /// The empty chat, the panel, and then a chat with messages, in light
     /// mode. The centre mascot stands down while the panel header shows
-    /// its own, comes back when the panel closes, and leaves for good
-    /// once a message lands; the rail mascot never leaves.
+    /// its own, comes back when the panel closes, and moves to the top
+    /// centre once a message lands; the rail mascot never joins it.
     @MainActor
     func testMascotMovesBetweenTheInspectorAndTheChat() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
@@ -27,9 +28,9 @@ final class MaxMacMascotUITests: XCTestCase {
             "the empty chat has no mascot above its prompt. Accessibility tree:\n\(app.debugDescription)"
         )
         attach(app, named: "mascot-empty-chat-panel-closed")
-        XCTAssertTrue(
+        XCTAssertFalse(
             E2EHarness.element(E2EHarness.ID.railAvatar, in: app).exists,
-            "the rail mascot is gone while the panel is closed"
+            "the rail mascot shows beside the empty chat's mascot"
         )
 
         openInspector(in: app)
@@ -54,7 +55,7 @@ final class MaxMacMascotUITests: XCTestCase {
             "the inspector kept its mascot after it closed"
         )
 
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
         XCTAssertTrue(
             emptyChat.waitForNonExistence(timeout: 10),
             "a chat with messages still shows the empty chat's centre mascot"
@@ -64,8 +65,13 @@ final class MaxMacMascotUITests: XCTestCase {
             "a chat with messages and a closed panel shows an inspector mascot"
         )
         XCTAssertTrue(
+            E2EHarness.element(E2EHarness.ID.mascotChatHeader, in: app)
+                .waitForExistence(timeout: 10),
+            "a chat with messages and a closed panel shows no top-centre mascot"
+        )
+        XCTAssertFalse(
             E2EHarness.element(E2EHarness.ID.railAvatar, in: app).exists,
-            "the rail mascot is gone once the chat has messages"
+            "the rail mascot shows beside the chat header's mascot"
         )
         attach(app, named: "mascot-chat-with-messages-panel-closed")
     }

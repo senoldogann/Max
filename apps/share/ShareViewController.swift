@@ -135,34 +135,28 @@ final class ShareModel {
                 if let fileType = [UTType.movie, UTType.fileURL].first(where: {
                     provider.hasItemConformingToTypeIdentifier($0.identifier)
                 }) {
-                    let url = try await provider.loadFileRepresentation(
-                        forTypeIdentifier: fileType.identifier
-                    )
-                    let name = url.lastPathComponent
-                    let contentType = UTType(filenameExtension: url.pathExtension)?
-                        .preferredMIMEType ?? "application/octet-stream"
-                    let kind = ShareFileKind.of(name: name, contentType: contentType)
-                    guard let kind else {
+                    let loaded = try await loadFile(provider, typeIdentifier: fileType.identifier)
+                    let name = loaded.name
+                    guard let kind = loaded.kind else {
                         problems.append(ShareAdmissionRefusal.unsupported.message(fileName: name))
                         continue
                     }
-                    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                    guard size <= ShareAdmission.maxTotalBytes else {
+                    guard let kept = loaded.kept else {
                         problems.append(ShareAdmissionRefusal.tooLarge.message(fileName: name))
                         continue
                     }
-                    if kind == .video {
+                    switch kept {
+                    case .file(let copy):
                         // Never read into the extension's memory: check
-                        // the limits on its size, then copy the file.
+                        // the limits on its size, then keep the copy.
                         try keepVideo(
-                            name: name, contentType: contentType, url: url,
-                            bytes: size, admission: &admission, problems: &problems
+                            name: name, contentType: loaded.contentType, copy: copy,
+                            bytes: loaded.size, admission: &admission, problems: &problems
                         )
-                    } else {
+                    case .data(let data):
                         try keep(
-                            name: name, contentType: contentType, kind: kind,
-                            data: Data(contentsOf: url), admission: &admission,
-                            problems: &problems
+                            name: name, contentType: loaded.contentType, kind: kind,
+                            data: data, admission: &admission, problems: &problems
                         )
                     }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
@@ -234,20 +228,19 @@ final class ShareModel {
         ))
     }
 
-    /// Checks a video against the limits on its size and copies it to
-    /// a file this sheet owns, without reading its bytes. Send copies
-    /// it into the inbox; the copy here is dropped with the sheet.
+    /// Checks a video against the limits on its size. `copy` is a
+    /// file this sheet owns, made without reading the video's bytes;
+    /// Send copies it into the inbox and the copy is dropped with the
+    /// sheet. A refused video's copy is dropped at once.
     private func keepVideo(
-        name: String, contentType: String, url: URL, bytes: Int,
+        name: String, contentType: String, copy: URL, bytes: Int,
         admission: inout ShareAdmission, problems: inout [String]
     ) throws {
         if let refusal = admission.admit(kind: .video, bytes: bytes) {
+            try? FileManager.default.removeItem(at: copy)
             problems.append(refusal.message(fileName: name))
             return
         }
-        let copy = FileManager.default.temporaryDirectory.appending(
-            path: "share-video-\(UUID().uuidString)-\(name)")
-        try FileManager.default.copyItem(at: url, to: copy)
         ownedCopies.append(copy)
         files.append((
             SharedFile(
@@ -293,6 +286,58 @@ final class ShareModel {
         } catch {
             problem = ShareInbox.keepFailedMessage
             isSending = false
+        }
+    }
+}
+
+/// A shared file read while the system still holds its copy.
+private struct LoadedFile {
+    let name: String
+    let contentType: String
+    /// nil when maxd cannot take the file.
+    let kind: ShareFileKind?
+    let size: Int
+    /// The bytes, or for a video a copy this sheet owns; nil when the
+    /// file is unsupported or over the sheet's total, so nothing of it
+    /// is read or copied.
+    let kept: ShareKeptFile?
+}
+
+/// Reads a shared file inside the completion handler: the copy the
+/// system hands over is deleted when the handler returns, so it cannot
+/// be read afterwards. A video is copied to a file of the sheet's own,
+/// never read into memory; a file over the sheet's total is neither.
+private func loadFile(_ provider: NSItemProvider, typeIdentifier: String) async throws
+    -> LoadedFile
+{
+    try await withCheckedThrowingContinuation { continuation in
+        _ = provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
+            do {
+                guard let url else {
+                    throw error ?? CocoaError(.fileReadUnknown)
+                }
+                let name = url.lastPathComponent
+                let contentType = UTType(filenameExtension: url.pathExtension)?
+                    .preferredMIMEType ?? "application/octet-stream"
+                let kind = ShareFileKind.of(name: name, contentType: contentType)
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                var kept: ShareKeptFile?
+                if let kind, size <= ShareAdmission.maxTotalBytes {
+                    if kind == .video {
+                        let copy = FileManager.default.temporaryDirectory.appending(
+                            path: "share-video-\(UUID().uuidString)-\(name)")
+                        try FileManager.default.copyItem(at: url, to: copy)
+                        kept = .file(copy)
+                    } else {
+                        kept = .data(try Data(contentsOf: url))
+                    }
+                }
+                continuation.resume(returning: LoadedFile(
+                    name: name, contentType: contentType, kind: kind, size: size, kept: kept
+                ))
+            } catch {
+                continuation.resume(throwing: error)
+            }
         }
     }
 }

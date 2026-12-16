@@ -4,7 +4,7 @@ the character cap and fence, expand age and refusals, carried refs."""
 import asyncio
 from time import monotonic
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, Snapshot
@@ -12,7 +12,7 @@ from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 from unit.test_desktop_look import DenseDriver
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def _region_ref(text: str, label: str) -> str:
@@ -43,7 +43,7 @@ def test_every_presentation_fits_the_cap_with_its_marker_outside_the_fence() -> 
         driver.truncated = True
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             skeleton = await tools.call(_RUN, "desktop_look", {})
             assert not skeleton.is_error and len(skeleton.text) <= 8500
             _assert_marker_outside_fence(skeleton.text, "# dense window")
@@ -79,7 +79,7 @@ def test_expand_is_refused_once_the_snapshot_is_too_old() -> None:
         now = [1000.0]
         service = DesktopService(driver, lambda: now[0])
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
             region = _region_ref(looked.text, "Mailboxes")
             now[0] += 10.0
@@ -101,7 +101,7 @@ def test_expand_is_refused_after_the_front_app_changed() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
             region = _region_ref(looked.text, "Messages")
             driver.front = "test.other"
@@ -123,7 +123,7 @@ def test_expand_after_desktop_act_recovers_on_the_next_look() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
             messages = _region_ref(looked.text, "Messages")
             expanded = await tools.call(
@@ -163,7 +163,7 @@ def test_desktop_act_succeeds_on_a_ref_carried_through_a_diff() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
             expanded = await tools.call(
                 _RUN, "desktop_look", {"expand": _region_ref(looked.text, "Mailboxes")}
@@ -194,7 +194,7 @@ def test_desktop_act_is_refused_for_a_carried_ref_that_became_disabled_or_secure
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
             expanded = await tools.call(
                 _RUN, "desktop_look", {"expand": _region_ref(looked.text, "Mailboxes")}
@@ -228,7 +228,7 @@ def test_expand_is_refused_after_the_window_changed_in_the_same_app() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
             messages = _region_ref(looked.text, "Messages")
             driver.window_key_value = 999  # same app, another window in front
@@ -251,7 +251,7 @@ def test_diff_region_notes_survive_a_second_look() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             assert "# dense window" in (await tools.call(_RUN, "desktop_look", {})).text
             driver.status = "Inbox (3)"
             first = await tools.call(_RUN, "desktop_look", {})
@@ -290,7 +290,7 @@ def test_escaping_fence_tags_in_labels_stays_within_the_cap() -> None:
     async def scenario() -> None:
         service = DesktopService(_FenceDriver(), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
             assert not looked.is_error
             assert len(looked.text) <= 8500

@@ -8,7 +8,7 @@ import AppKit
 /// The raw value is the imageset name in
 /// `Resources/Media.xcassets`. Every imageset is a template image, so the icon takes
 /// the color of the surrounding foreground style. Icons are added here together with
-/// the screen that uses them; `docs/design.md` lists the full plan.
+/// the screen that uses them; `docs/design/icons.md` lists the full plan.
 public enum MaxIcon: String, CaseIterable, Sendable {
     // Tab bar
     case chat = "message-circle"
@@ -42,6 +42,14 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     // Chat
     /// The send state of the composer, in place of the microphone.
     case send = "arrow-up"
+    /// Taking a photo to attach, in the composer's attach menu.
+    case camera = "camera"
+    /// Choosing a photo to attach, and an image attachment's glyph.
+    case image = "image"
+    /// Choosing a file to attach, and a file attachment's glyph.
+    case paperclip = "paperclip"
+    /// Saving a photo from the media viewer.
+    case download = "download"
     /// Copying a message from its Mac hover actions.
     case copy = "copy"
 
@@ -102,15 +110,28 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     /// down to its latest message.
     case collapse = "chevron-down"
     case circlePlay = "circle-play"
+    /// Playing a video attachment, on its poster in the bubble.
+    case play = "play"
+    /// A video attachment's glyph, where it has no poster.
+    case video = "video"
     case zap = "zap"
     case check = "check"
     /// Asking Max for a fresh batch, such as "New ideas".
     case refresh = "refresh-cw"
     case calendar = "calendar"
-    /// A finished scheduled run, in the feed; tinted by its status.
+    /// A finished scheduled run, in the feed; its status is a small dot.
     case clock = "clock"
     /// A run that ended badly, in the activity feed.
     case alert = "circle-alert"
+
+    // Result cards, the product detail and the in-app browser (task 642)
+    case arrowLeft = "arrow-left"
+    case arrowRight = "arrow-right"
+    /// Opening a card's page in the in-app browser.
+    case externalLink = "external-link"
+    case reply = "reply"
+    /// "Buy with Max".
+    case shoppingBag = "shopping-bag"
 
     /// The Lucide icon name, as published by the Lucide project.
     public var lucideName: String {
@@ -127,7 +148,7 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     public static let renderedSize: CGFloat = 24
 
     /// The stroke width of the shipped SVGs, in points at the 24 pt size.
-    public static let strokeWidth: CGFloat = 1.75
+    public static let strokeWidth: CGFloat = 2.25
 
     /// The icon as a template image that follows the surrounding foreground style.
     ///

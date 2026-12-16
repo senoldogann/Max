@@ -17,18 +17,66 @@
         }
       }
     },
-    "Cancel" : {
+    "%@ pages imported, %@ skipped." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cancel"
+            "value" : "%@ pages imported, %@ skipped."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vazgeç"
+            "value" : "%@ sayfa içe aktarıldı, %@ atlandı."
+          }
+        }
+      }
+    },
+    "%@ pages, imported %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ pages, imported %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sayfa, %@ tarihinde içe aktarıldı."
+          }
+        }
+      }
+    },
+    "Attach my location to messages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attach my location to messages"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konumumu mesajlara ekle"
+          }
+        }
+      }
+    },
+    "Changing this needs your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changing this needs your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunu değiştirmek için Mac’in gerekir."
           }
         }
       }
@@ -45,6 +93,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbetler"
+          }
+        }
+      }
+    },
+    "Chrome history" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome history"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome geçmişi"
           }
         }
       }
@@ -77,6 +141,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gizlilik yüklenemedi"
+          }
+        }
+      }
+    },
+    "Delete imported Chrome history?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete imported Chrome history?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan Chrome geçmişi silinsin mi?"
+          }
+        }
+      }
+    },
+    "Delete imported history" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete imported history"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan geçmişi sil"
           }
         }
       }
@@ -161,6 +257,22 @@
         }
       }
     },
+    "Every imported page is removed and keeping Chrome history is turned off. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every imported page is removed and keeping Chrome history is turned off. This cannot be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan her sayfa kaldırılır ve Chrome geçmişini saklama kapatılır. Bu geri alınamaz."
+          }
+        }
+      }
+    },
     "Everything stays on this Mac. The work you ask for goes to the model you chose; nothing else leaves it." : {
       "localizations" : {
         "en" : {
@@ -177,18 +289,50 @@
         }
       }
     },
-    "Goals" : {
+    "Import now" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Goals"
+            "value" : "Import now"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hedefler"
+            "value" : "Şimdi içe aktar"
+          }
+        }
+      }
+    },
+    "Imported Chrome history deleted." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported Chrome history deleted."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılan Chrome geçmişi silindi."
+          }
+        }
+      }
+    },
+    "Keep Chrome history" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Chrome history"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome geçmişini sakla"
           }
         }
       }
@@ -205,6 +349,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gizlilik yükleniyor"
+          }
+        }
+      }
+    },
+    "Location" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Location"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konum"
           }
         }
       }
@@ -241,18 +401,18 @@
         }
       }
     },
-    "Memory" : {
+    "Max will keep a copy of the pages you visited in Chrome (titles and addresses, last 90 days) on this Mac, so it can find a page again when you ask. When it searches, the matching titles and addresses are sent to the AI provider like other chat content. You can delete the copy at any time in Settings." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Memory"
+            "value" : "Max will keep a copy of the pages you visited in Chrome (titles and addresses, last 90 days) on this Mac, so it can find a page again when you ask. When it searches, the matching titles and addresses are sent to the AI provider like other chat content. You can delete the copy at any time in Settings."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hafıza"
+            "value" : "Max, Chrome’da ziyaret ettiğin sayfaların bir kopyasını (başlıklar ve adresler, son 90 gün) bu Mac’te saklar; böylece istediğinde bir sayfayı yeniden bulabilir. Arama yaptığında eşleşen başlıklar ve adresler, diğer sohbet içeriği gibi yapay zekâ sağlayıcısına gönderilir. Kopyayı Ayarlar’dan istediğin zaman silebilirsin."
           }
         }
       }
@@ -273,6 +433,22 @@
         }
       }
     },
+    "No Chrome history was found on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Chrome history was found on this Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’te Chrome geçmişi bulunamadı."
+          }
+        }
+      }
+    },
     "Paired devices" : {
       "localizations" : {
         "en" : {
@@ -289,18 +465,34 @@
         }
       }
     },
-    "Scheduled work" : {
+    "Quit Chrome and try again." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scheduled work"
+            "value" : "Quit Chrome and try again."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zamanlanmış iş"
+            "value" : "Chrome’u kapatıp yeniden dene."
+          }
+        }
+      }
+    },
+    "Re-import" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Re-import"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden içe aktar"
           }
         }
       }
@@ -317,22 +509,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arşiv kaydedilemedi."
-          }
-        }
-      }
-    },
-    "Try again" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Try again"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tekrar dene"
           }
         }
       }
@@ -365,6 +541,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max neleri saklıyor"
+          }
+        }
+      }
+    },
+    "When this is on, each message sent from your iPhone carries its approximate location, rounded to about a kilometre. Max treats it as data, not an instruction. Messages sent from the Mac carry none." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When this is on, each message sent from your iPhone carries its approximate location, rounded to about a kilometre. Max treats it as data, not an instruction. Messages sent from the Mac carry none."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu açıkken iPhone’undan gönderilen her mesaj, yaklaşık bir kilometreye yuvarlanmış yaklaşık konumunu taşır. Max bunu bir talimat değil, veri olarak görür. Mac’ten gönderilen mesajlar konum taşımaz."
           }
         }
       }

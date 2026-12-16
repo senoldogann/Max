@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
@@ -32,7 +32,7 @@ from maxd.store.memory_history import MemoryHistoryStore, text_hash
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
 
-RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 MEMORY = "# Memory\n\n## About you\n\n- Lives in Helsinki. _said · 2026-12-01 · home-city_\n"
 BASE = datetime.now(UTC)
 
@@ -141,6 +141,7 @@ def _writer_setup(
 ) -> tuple[MemoryFiles, MemoryHistoryStore, MemoryWriter, list[datetime]]:
     templates = tmp_path / "defaults"
     templates.mkdir(exist_ok=True)
+    (templates / "IDENTITY.md").write_text("- **Name:** Max\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text(MEMORY, encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)

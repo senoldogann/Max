@@ -1,9 +1,13 @@
-"""Memory tools: SOUL.md and MEMORY.md through the gate (task 543).
+"""Memory tools: IDENTITY.md, SOUL.md and MEMORY.md through the gate (task 543).
 
 MEMORY.md changes are keyed ops (``memory_edit``; ``memory_append`` is an
-alias adding into Preferences); ``memory_write`` is SOUL.md only. Writes
+alias adding into Preferences); ``memory_write`` is IDENTITY.md or SOUL.md. Writes
 go through ``MemoryWriter`` under the one lock, with history in the store.
-Scheduled runs are refused every memory write tool.
+Scheduled runs are refused every memory write tool. An IDENTITY.md or
+SOUL.md write, and any write while the conversation is tainted, must be
+small enough for the approval card to show every line it adds and removes
+(``memory_card``, task 319); an approved one notifies the owner. The
+whole-file write body is ``memory_standing_write``.
 """
 
 import asyncio
@@ -12,15 +16,20 @@ import sqlite3
 from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, datetime
-from functools import partial
 from hashlib import sha256
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from pydantic import BaseModel, ValidationError
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import TAINTED_CARD_REFUSAL
 from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.memory_card import (
+    scheduled_result,
+    tainted_write_refusal,
+    unshowable_result,
+)
 from maxd.agent.tools.memory_edit import (
     MAX_CONTENT_BYTES,
     AppendRequest,
@@ -32,15 +41,14 @@ from maxd.agent.tools.memory_edit import (
     full_text_result,
     outside_copy,
     parse_ops,
-    parse_write,
     refusal_result,
     success_result,
     visible_keys,
 )
-from maxd.agent.tools.memory_refusals import scheduled_result, soul_too_large_result
+from maxd.agent.tools.memory_standing_write import UNREADABLE, UNWRITABLE, StandingWrite
 from maxd.agent.tools.memory_tidy import consolidation_registry
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.approvals.presentation import change_fits_card
+from maxd.approvals.card_fit import stored_text_fits_card
 from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
 from maxd.memory.backups import back_up
@@ -56,8 +64,6 @@ _LOG = logging.getLogger(__name__)
 #: How many recent (run, file) pairs remember the hash of what the run wrote.
 WRITES_REMEMBERED = 256
 
-_UNREADABLE = "The memory file could not be read."
-_UNWRITABLE = "The memory file could not be written."
 _STALE = "Memory was not changed: op 1 was refused (stale_base). Nothing was written."
 
 
@@ -80,7 +86,18 @@ class MemoryTools:
         self._writer = MemoryWriter.production(files, self._store, backups)
         self._lock = asyncio.Lock()
         self._changed: Callable[[int], None] | None = None
-        self._soul_changed: Callable[[str, str], None] | None = None
+        self._standing_changed: Callable[[Literal["identity", "soul"], str, str], None] | None = (
+            None
+        )
+        self._standing = StandingWrite(
+            files,
+            gate,
+            self._writer,
+            self._lock,
+            remember=self._remember,
+            keep_copy=self._keep_copy,
+            changed=self._notify_standing,
+        )
         self._written: OrderedDict[tuple[str, MemoryFile], str] = OrderedDict()
         #: (run, revision) pairs handed MEMORY.md's full text because the
         #: prompt copy was cut; their next edit may proceed.
@@ -93,8 +110,10 @@ class MemoryTools:
     def on_memory_change(self, callback: Callable[[int], None]) -> None:
         self._changed = callback
 
-    def on_soul_change(self, callback: Callable[[str, str], None]) -> None:
-        self._soul_changed = callback
+    def on_standing_change(
+        self, callback: Callable[[Literal["identity", "soul"], str, str], None]
+    ) -> None:
+        self._standing_changed = callback
 
     def registry(self) -> ToolRegistry:
         return ToolRegistry(
@@ -102,11 +121,12 @@ class MemoryTools:
                 (
                     _spec(
                         "memory_write",
-                        "Replace SOUL.md with new nonempty Markdown content, at most "
-                        "64 KB. Pass the revision you last read; if the file changed "
-                        "since, nothing is written and you get its current text to "
-                        "read again. Make one small change per write: the owner must "
-                        "see all of it. For MEMORY.md use memory_edit.",
+                        "Replace IDENTITY.md (file='identity', at most 8 KB) or SOUL.md "
+                        "(file='soul', at most 64 KB) with new nonempty Markdown. Pass the "
+                        "revision you last read; if the file changed since, nothing is "
+                        "written and you "
+                        "get its current text to read again. Make one small change per "
+                        "write: the owner must see all of it. For MEMORY.md use memory_edit.",
                         WriteRequest,
                     ),
                     self.memory_write,
@@ -139,63 +159,18 @@ class MemoryTools:
         )
 
     async def memory_write(self, run: RunContext, arguments: JsonObject) -> ToolResult:
-        if run.schedule_id is not None:
-            return scheduled_result("memory_write")
-        request = parse_write(arguments)
-        if isinstance(request, ToolResult):
-            return request
-        # A write that read SOUL.md before an owner erase is refused as
-        # changed, as memory edits are (recheck-386-r2, fix 2).
-        read_at = ERASE_GENERATION.current()
-        try:
-            current = self._files.snapshot("soul")
-            previous = current.data.decode("utf-8")
-        except (OSError, UnicodeDecodeError):
-            return ToolResult(_UNREADABLE, True)
-        if current.revision != request.revision:
-            return changed_result("soul", current)
-        change = await asyncio.to_thread(line_change, previous, request.content)
-        if not change_fits_card(change):
-            return soul_too_large_result()
-        target = ToolTarget("", "memory_write", name="soul", text=request.content, change=change)
-        decision = await self._gate.check(run, "memory_write", target)
-        try:
-            async with self._lock:
-                if denied := decision.refused_result("Max did not allow this action."):
-                    return denied
-                keep = partial(self._keep_copy, run.run_id, "soul")
-                try:
-                    written = await asyncio.to_thread(
-                        self._writer.soul_write, request.content, current.sha256, keep, read_at
-                    )
-                except MemoryChangedError:
-                    return changed_result("soul", self._files.snapshot("soul"))
-                self._remember(run.run_id, "soul", written.sha256)
-        except (OSError, UnicodeDecodeError, sqlite3.Error) as error:
-            _LOG.warning(
-                "memory_tool_failed",
-                extra={"tool": "memory_write", "error": type(error).__name__},
-            )
-            return ToolResult(_UNWRITABLE, True)
-        if self._soul_changed is not None:
-            soul_changed = self._soul_changed
-            self._notify("soul", lambda: soul_changed(run.run_id, run.conversation_id))
-        return ToolResult(
-            f"SOUL.md updated, revision {written.revision}. "
-            "Tell the owner what changed in one sentence.",
-            False,
-        )
+        return await self._standing.write(run, arguments)
 
     async def memory_edit(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
-            return scheduled_result("memory_edit")
+            return scheduled_result("memory_edit", None)
         read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
             messages = await asyncio.to_thread(self._store.owner_messages, run.conversation_id)
         except (OSError, UnicodeDecodeError, sqlite3.Error):
-            return ToolResult(_UNREADABLE, True)
+            return ToolResult(UNREADABLE, True)
         evidence = messages[-1][1] if messages else None
         ops = parse_ops(arguments, text, evidence)
         if isinstance(ops, ToolResult):
@@ -229,6 +204,11 @@ class MemoryTools:
         if forgotten:
             return refusal_result(Applied(text, (), (Dropped(forgotten[0], "forgotten"),)))
         change, forgotten_keys = await asyncio.to_thread(card_change, text, dry)
+        if run.taint.is_set() and (
+            refusal := await asyncio.to_thread(tainted_write_refusal, text, dry.text, change)
+        ):
+            # The owner approves the diff itself (task 319).
+            return unshowable_result("memory_edit", "MEMORY.md", refusal)
         target = ToolTarget(
             "",
             "memory_edit",
@@ -260,7 +240,7 @@ class MemoryTools:
                 "memory_tool_failed",
                 extra={"tool": "memory_edit", "error": type(error).__name__},
             )
-            return ToolResult(_UNWRITABLE, True)
+            return ToolResult(UNWRITABLE, True)
         if outcome.applied.dropped and not outcome.applied.rows:
             if all(drop.reason == "unchanged" for drop in outcome.applied.dropped):
                 return success_result(outcome.applied, outcome.snapshot)
@@ -271,20 +251,22 @@ class MemoryTools:
 
     async def memory_append(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
-            return scheduled_result("memory_append")
+            return scheduled_result("memory_append", None)
         try:
             request = AppendRequest.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
+        if run.taint.is_set() and not stored_text_fits_card(request.text):
+            return unshowable_result("memory_append", "MEMORY.md", TAINTED_CARD_REFUSAL)
         read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
             messages = await asyncio.to_thread(self._store.owner_messages, run.conversation_id)
         except (OSError, UnicodeDecodeError, sqlite3.Error):
-            return ToolResult(_UNREADABLE, True)
+            return ToolResult(UNREADABLE, True)
         evidence = messages[-1][1] if messages else None
         op = alias_op(request.text, text, evidence)
         dry = apply_ops(
@@ -331,7 +313,7 @@ class MemoryTools:
                 "memory_tool_failed",
                 extra={"tool": "memory_append", "error": type(error).__name__},
             )
-            return ToolResult(_UNWRITABLE, True)
+            return ToolResult(UNWRITABLE, True)
         if outcome.applied.dropped and not outcome.applied.rows:
             if all(drop.reason == "key_exists" for drop in outcome.applied.dropped):
                 return ToolResult(
@@ -352,6 +334,11 @@ class MemoryTools:
                 False,
             )
         return ToolResult(f"{prefix} MEMORY.md is {byte_count} bytes.", False)
+
+    def _notify_standing(self, file: Literal["identity", "soul"], run: RunContext) -> None:
+        if self._standing_changed is not None:
+            changed = self._standing_changed
+            self._notify(file, lambda: changed(file, run.run_id, run.conversation_id))
 
     def _notify_memory(self, byte_count: int) -> None:
         if self._changed is not None:

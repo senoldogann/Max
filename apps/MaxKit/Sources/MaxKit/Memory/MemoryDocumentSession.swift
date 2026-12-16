@@ -1,12 +1,12 @@
 import Foundation
 import Observation
 
-/// One Soul or Memory document: loading it, editing a draft, and saving
+/// One Identity, Soul or Memory document: loading it, editing a draft, and saving
 /// the draft back through `MaxClient`.
 ///
 /// Shared by the Mac inspector and the iOS profile segment, so both save
 /// the same way: a conflict (409) keeps the draft and offers a reload,
-/// an oversized file (413) and an empty SOUL.md (422) name their cause,
+/// an oversized file (413) and an empty IDENTITY.md or SOUL.md (422) name their cause,
 /// and any other failure keeps the draft with a plain message.
 @MainActor
 @Observable
@@ -23,6 +23,10 @@ public final class MemoryDocumentSession: Identifiable {
     public private(set) var conflict = false
     /// Why the last load or save failed, or nil.
     public private(set) var issue: String?
+    /// True when the engine does not serve this document yet: an older
+    /// engine without IDENTITY.md, discovered from `GET /v1/version`
+    /// before the document is ever asked for (task 540).
+    public private(set) var unsupported = false
 
     private let client: MaxClient
 
@@ -64,6 +68,19 @@ public final class MemoryDocumentSession: Identifiable {
         let editingAtStart = editing
         let draftAtStart = draft
         do {
+            // Only a version answer that lacks IDENTITY.md means the engine is too old;
+            // a failed check is a real error and shows as one (review-423).
+            unsupported = false
+            if file == .identity {
+                let info = try await client.serverInfo()
+                guard info.identityFile == true else {
+                    unsupported = true
+                    issue = String(
+                        localized: "Update Max on your Mac to edit Identity.", table: "Memory", bundle: .module
+                    )
+                    return
+                }
+            }
             let loaded = try await client.readMemory(file: file)
             guard !Task.isCancelled, editing == editingAtStart, draft == draftAtStart
             else { return }
@@ -75,7 +92,7 @@ public final class MemoryDocumentSession: Identifiable {
         } catch {
             if !Task.isCancelled, editing == editingAtStart, draft == draftAtStart {
                 issue = conflict && editing
-                    ? String(localized: "Couldn’t load the new version. Your draft is still here.", bundle: .module)
+                    ? String(localized: "Couldn’t load the new version. Your draft is still here.", table: "Memory", bundle: .module)
                     : ownerFacingErrorText(for: error)
             }
         }
@@ -84,9 +101,11 @@ public final class MemoryDocumentSession: Identifiable {
     /// Saves the draft against the loaded document's hash. Typing
     /// while the save is in flight is newer than the save: the saved
     /// document lands, and the newer draft stays open on top of it
-    /// instead of being wiped (task 434).
-    public func save() async {
-        guard !working, !conflict, let document else { return }
+    /// instead of being wiped (task 434). Returns how it ended, so a
+    /// rename can word it and retry a conflict (review-423).
+    @discardableResult
+    public func save() async -> MemorySaveOutcome {
+        guard !working, !conflict, let document else { return .notSent }
         working = true
         defer { working = false }
         let savedDraft = draft
@@ -99,20 +118,58 @@ public final class MemoryDocumentSession: Identifiable {
                 editing = false
             }
             issue = nil
-        } catch MaxClientError.http(let status, _) {
-            switch status {
-            case 409:
-                conflict = true
-                issue = String(localized: "Max changed this file while you were editing.", bundle: .module)
-            case 413:
-                issue = String(localized: "This file is over 64 KB. Shorten it before saving.", bundle: .module)
-            case 422 where file == .soul:
-                issue = String(localized: "Soul can’t be empty.", bundle: .module)
-            default:
-                issue = String(localized: "Couldn’t save. Your draft is still here.", bundle: .module)
-            }
+            return .saved
         } catch {
-            issue = String(localized: "Couldn’t save. Your draft is still here.", bundle: .module)
+            let outcome = memorySaveOutcome(for: error)
+            if outcome == .conflict {
+                conflict = true
+            }
+            issue = memorySaveIssue(outcome, file: file)
+            return outcome
+        }
+    }
+
+    /// Whether the rename pencil is enabled (see `identityRenameEnabled`).
+    public var renameEnabled: Bool {
+        identityRenameEnabled(
+            hasDocument: document != nil, working: working, editing: editing,
+            conflict: conflict, unsupported: unsupported
+        )
+    }
+
+    /// Writes `name` into IDENTITY.md's Name line, the iPhone's and the
+    /// Mac's rename (review-423). A conflict reloads the file once and
+    /// writes the name into the fresh text, so a change Max or the other
+    /// device made meanwhile is kept. A rename that does not land keeps
+    /// the loaded document and says why in `issue`; a conflict that is
+    /// still there leaves `conflict` set until a reload clears it.
+    @discardableResult
+    public func rename(to name: String) async -> MemorySaveOutcome {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard file == .identity, !trimmed.isEmpty, renameEnabled else { return .notSent }
+        var retried = false
+        while true {
+            guard let document else { return .notSent }
+            draft = withIdentityName(content: document.content, name: trimmed)
+            let outcome = await save()
+            switch identityRenameStep(after: outcome, retried: retried) {
+            case .finish:
+                if outcome != .saved {
+                    draft = ""
+                }
+                if let notice = identityRenameNotice(outcome) {
+                    issue = notice
+                }
+                return outcome
+            case .reloadAndRetry:
+                retried = true
+                draft = ""
+                await load()
+                if conflict {
+                    issue = identityRenameNotice(.conflict)
+                    return .conflict
+                }
+            }
         }
     }
 }

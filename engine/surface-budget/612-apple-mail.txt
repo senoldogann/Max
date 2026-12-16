@@ -1,0 +1,1 @@
++1800 task 612: mail_search, mail_read and mail_draft joined main's vault and present_page tools: the run sends 45,839, and the three compact schemas plus the two-line rule are what tell the model Max can never send mail and that mail text is data.
