@@ -2,17 +2,20 @@
 
 import asyncio
 import threading
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
 from maxd.providers.base import Done
 from maxd.rich_items import Card, CardImage, cards_item, encode_items
-from maxd.store import ConversationStore, RunStore, db
+from maxd.secret_requests.types import SecretRequestInput
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore, db
 from maxd.store.chat_queue import accept_chat_message
 from maxd.store.conversation_delete import delete_conversation
 from maxd.store.mail_drafts import MailDraftStore, ReplyNotice
 from maxd.store.media import MediaStore
 from maxd.store.run_wake import RunChangeWaiter
+from maxd.store.secret_requests import SecretRequestStore
 from support.run_store import finish_run
 
 _PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -197,3 +200,67 @@ def test_deleting_a_chat_deletes_its_mail_drafts_and_routed_replies(tmp_path: Pa
             ("reply-d2@mac",)
         ]
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def _chat_with_secret_card(path: Path) -> tuple[str, str, str]:
+    """A chat whose running run asked for a secret: (chat, run, card) ids."""
+    chat = ConversationStore(path).create_conversation(None)
+    run = RunStore(path).create_run(chat.id)
+    card = SecretRequestStore(path).open(
+        SecretRequestInput(run.id, "GitHub token", "to push", "github.com", "api_key")
+    )
+    assert card is not None
+    return chat.id, run.id, card.id
+
+
+def _secret_status(path: Path, card_id: str) -> tuple[str] | None:
+    with closing(db.connect(path)) as connection:
+        return connection.execute(
+            "SELECT status FROM secret_requests WHERE id = ?", (card_id,)
+        ).fetchone()
+
+
+def test_deleting_a_stopped_chat_with_an_expired_secret_card_keeps_other_chats(
+    tmp_path: Path,
+) -> None:
+    """Found by dot's audit of main d7a237a5 (task 737).
+
+    Stopping a run expires its pending secret card, and the card row
+    kept its foreign key to the run, so the delete failed on it.
+    """
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    runs = RunStore(path)
+    chat, run, card = _chat_with_secret_card(path)
+    other_chat, other_run, other_card = _chat_with_secret_card(path)
+    assert runs.try_interrupt_run(run, "Stopped.")
+    assert _secret_status(path, card) == ("expired",)
+
+    assert delete_conversation(path, path.parent / "attachments", chat) == "deleted"
+
+    assert _secret_status(path, card) is None
+    assert runs.get_run(run) is None
+    assert _secret_status(path, other_card) == ("pending",)
+    assert runs.get_run(other_run) is not None
+    assert ConversationStore(path).get_conversation(other_chat) is not None
+
+
+def test_deleting_a_chat_with_a_cancelled_secret_card(tmp_path: Path) -> None:
+    """Found by dot's audit of main d7a237a5 (task 737).
+
+    A card the owner cancelled holds the same foreign key to its run.
+    """
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    runs = RunStore(path)
+    chat, run, card = _chat_with_secret_card(path)
+    tokens = DeviceTokenStore(path)
+    device_id = tokens.device_id(tokens.create_device_token("phone"))
+    assert device_id is not None
+    assert SecretRequestStore(path).cancel(card, device_id) is not None
+    finish_run(runs, run, Done())
+
+    assert delete_conversation(path, path.parent / "attachments", chat) == "deleted"
+
+    assert _secret_status(path, card) is None
+    assert runs.get_run(run) is None

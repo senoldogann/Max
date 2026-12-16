@@ -1,0 +1,38 @@
+{
+  "name": "file_edit",
+  "description": "Replace exact text in a file; it must be unique unless replace_all. Outside the workspace it asks. Undo with file_undo for 24 h.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "title": "Path",
+        "type": "string"
+      },
+      "old": {
+        "maxLength": 10485760,
+        "minLength": 1,
+        "title": "Old",
+        "type": "string"
+      },
+      "new": {
+        "maxLength": 10485760,
+        "title": "New",
+        "type": "string"
+      },
+      "replace_all": {
+        "default": false,
+        "title": "Replace All",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "path",
+      "old",
+      "new"
+    ],
+    "title": "FileEditArgs",
+    "type": "object"
+  }
+}
