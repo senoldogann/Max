@@ -7682,10 +7682,13 @@
             "default": ""
           },
           "to": {
-            "type": "string",
-            "maxLength": 240,
-            "title": "To",
-            "default": ""
+            "items": {
+              "type": "string",
+              "maxLength": 240
+            },
+            "type": "array",
+            "maxItems": 1,
+            "title": "To"
           },
           "preview": {
             "type": "string",
@@ -7704,7 +7707,7 @@
           "preview"
         ],
         "title": "MessageDraftItem",
-        "description": "One entry of the stored array: an iMessage draft Max saved (task 866).\n\nThe card shows the recipient and the start of Max's own text; Send\nsends through the gated ``messages_send`` path, Edit changes the\ntext, and Discard closes the draft without sending."
+        "description": "One entry of the stored array: an iMessage draft Max saved (task 866).\n\nThe card shows the recipient and the start of Max's own text. ``to``\nis a list holding the one recipient: every shipped app decodes the\n``to`` key of any item as a list of strings, as ``mail_draft`` sends\nit, so a string there failed the whole history (task 883)."
       },
       "MessageFailureOut": {
         "properties": {
