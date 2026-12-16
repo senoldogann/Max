@@ -127,7 +127,7 @@ def _sink_step(
             tool,
             "error" if result.is_error else "ok",
             round((perf_counter() - started) * 1000, 3),
-            None,
+            result.error_code if result.is_error else None,
         )
     )
 
@@ -166,6 +166,7 @@ async def _record_step(
         reason=reason,
         started_at=started_at,
         duration_ms=round((perf_counter() - started) * 1000),
+        error_code=result.error_code if outcome == "failed" else None,
     )
     timings = take_call_timings()
     if step is not None and timings:

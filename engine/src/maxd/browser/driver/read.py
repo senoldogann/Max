@@ -281,7 +281,13 @@ async def read_snapshot(page: Page, timeout_ms: int, served_from: str | None) ->
     value, so the view can hide them before the model reads it.
     """
     text = await page.aria_snapshot(mode="ai", boxes=True, timeout=timeout_ms)
-    view = cast(_PageView, await page.evaluate(_VIEWPORT_SCRIPT))
+    # Page.evaluate takes no timeout; bound it like the snapshot above,
+    # or a hung page holds the session lock after answering it (task 745).
+    try:
+        async with asyncio.timeout(timeout_ms / 1000):
+            view = cast(_PageView, await page.evaluate(_VIEWPORT_SCRIPT))
+    except TimeoutError as error:
+        raise PlaywrightError("the page did not answer the viewport read") from error
     return RawSnapshot(
         text=text,
         url=page.url,

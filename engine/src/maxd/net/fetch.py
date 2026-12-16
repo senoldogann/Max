@@ -39,6 +39,7 @@ import logging
 import socket
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
+from typing import Literal
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -78,8 +79,15 @@ _HEADERS: dict[str, str] = {
 _LOG = logging.getLogger(__name__)
 
 
+type FetchErrorKind = Literal["timeout", "network", "other"]
+
+
 class FetchError(Exception):
     """A fetch that was refused or that failed; the text is the owner's answer."""
+
+    def __init__(self, message: str, kind: FetchErrorKind = "other") -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,7 +191,7 @@ async def resolve_public_address(host: str, port: int) -> tuple[str | None, str]
 def _refuse(host: str, reason: str) -> FetchError:
     """The one refusal, with the reason kept for the log and not for the model."""
     _LOG.warning("web_fetch_address_refused", extra={"host": host, "reason": reason})
-    return FetchError(REFUSED_TEXT)
+    return FetchError(REFUSED_TEXT, "network")
 
 
 def _request_url(target: _Target) -> str:
@@ -237,7 +245,8 @@ class WebFetcher:
         except TimeoutError as error:
             raise FetchError(
                 "Reading that address took longer than "
-                f"{self._limits.total_timeout_seconds:g} seconds, so it was not read."
+                f"{self._limits.total_timeout_seconds:g} seconds, so it was not read.",
+                "timeout",
             ) from error
 
     async def _follow(self, url: str, authorize: FetchAuthorizer | None = None) -> Fetched:
@@ -313,10 +322,16 @@ class WebFetcher:
                     )
         except TimeoutError as error:
             raise FetchError(
-                f"That address did not answer within {self._limits.timeout_seconds:g} seconds."
+                f"That address did not answer within {self._limits.timeout_seconds:g} seconds.",
+                "timeout",
             ) from error
         except httpx.HTTPError as error:
-            raise FetchError(f"That address could not be read ({type(error).__name__}).") from error
+            kind: FetchErrorKind = (
+                "timeout" if isinstance(error, httpx.TimeoutException) else "network"
+            )
+            raise FetchError(
+                f"That address could not be read ({type(error).__name__}).", kind
+            ) from error
 
     async def _read(self, response: httpx.Response) -> tuple[bytes, bool]:
         """The decoded body up to the size limit, and whether more would have followed."""

@@ -66,8 +66,11 @@ async def frame_offset(frame: Frame) -> tuple[float, float] | None:
     does not shift the point; ``None`` for a frame that is not drawn."""
     if frame.parent_frame is None:
         return (0.0, 0.0)
-    element = await frame.frame_element()
-    box = await element.bounding_box()
+    # Bounded here, not only by callers: the covering check reads offsets
+    # with no deadline of its own, and a hung frame must not hold it
+    # (task 745). The probe path's tighter deadline still wins.
+    element = await asyncio.wait_for(frame.frame_element(), _PROBE_TIMEOUT_S)
+    box = await asyncio.wait_for(element.bounding_box(), _PROBE_TIMEOUT_S)
     if box is None:
         return None
     inset: object = await asyncio.wait_for(element.evaluate(_FRAME_INSET_SCRIPT), _PROBE_TIMEOUT_S)
