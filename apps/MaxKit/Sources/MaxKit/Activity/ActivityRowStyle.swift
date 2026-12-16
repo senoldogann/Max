@@ -64,6 +64,40 @@ public func activityDays(_ items: [ActivityItem], calendar: Calendar) -> [Activi
     return days
 }
 
+/// One calendar day of rows for a Mac content page, in the activity
+/// timeline's grouping (`docs/mac-design.md` step 6): the day's start
+/// and its rows in arrival order.
+public struct MaxDayGroup<Item>: Identifiable {
+    public var id: Date { start }
+    public var start: Date
+    public var items: [Item]
+
+    public init(start: Date, items: [Item]) {
+        self.start = start
+        self.items = items
+    }
+}
+
+/// Rows grouped by the calendar day of `date`, days in the order they
+/// first arrive and rows in arrival order within a day. A day whose
+/// rows arrive apart (the ideas list is in the engine's order, not
+/// sorted by time) still forms one group, so no day header repeats.
+/// Pure: the caller passes the calendar.
+public func maxDayGroups<Item>(
+    _ items: [Item], calendar: Calendar, date: (Item) -> Date
+) -> [MaxDayGroup<Item>] {
+    var groups: [MaxDayGroup<Item>] = []
+    for item in items {
+        let start = calendar.startOfDay(for: date(item))
+        if let index = groups.firstIndex(where: { $0.start == start }) {
+            groups[index].items.append(item)
+        } else {
+            groups.append(MaxDayGroup(start: start, items: [item]))
+        }
+    }
+    return groups
+}
+
 /// The header over one day of activity: "Today", "Yesterday", then the
 /// day and month, with the year only when it is not the current one.
 public func activityDayTitle(_ day: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
