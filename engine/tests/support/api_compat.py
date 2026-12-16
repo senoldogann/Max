@@ -188,6 +188,11 @@ def _operation(
         differences += _w.schema(
             context, f"{route} request", "request", base_body, head_body, frozenset()
         )
+    if "requestBody" in base and "requestBody" in head:
+        base_required = _s.obj(base.get("requestBody")).get("required") is True
+        head_required = _s.obj(head.get("requestBody")).get("required") is True
+        if base_required != head_required:
+            differences += _r.required_changed(f"{route} request body", "request", head_required)
     base_responses = _s.obj(base.get("responses"))
     head_responses = _s.obj(head.get("responses"))
     for status in sorted(set(base_responses) | set(head_responses)):

@@ -24,6 +24,7 @@ from maxd.store.device_proof import (
     new_nonce,
     verify_and_consume_proof,
 )
+from maxd.store.site_rules import SiteRule, list_site_rules, remove_site_rule
 
 type CategoryId = Literal[
     "web_browsing",
@@ -59,7 +60,8 @@ _ASK_RISKY_ASKS: frozenset[CategoryId] = frozenset(
 )
 #: What a tainted conversation asks for even where the policy resolves to
 #: Allow, Full Auto included (docs/architecture/hands.md, task 319): a
-#: command an injected page could have written. ``system_settings`` is
+#: command an injected page could have written, and a delete (a move to
+#: the Trash, task 322) it could have asked for. ``system_settings`` is
 #: also where the desktop steps the classifier recognizes land: a submit
 #: key (Return, Enter, Cmd+Return) in a terminal, Cmd+R or a Run item in a
 #: script editor, opening a local page, a settings change (fix-312-r4
@@ -70,7 +72,7 @@ _ASK_RISKY_ASKS: frozenset[CategoryId] = frozenset(
 #: keyboard shortcut, an editor's built-in terminal, a Save panel); they
 #: predate taint and are a follow-up task. Memory writes ask by tool name
 #: instead (``maxd.agent.taint``), since a memory read never asks.
-_TAINT_ASKS: frozenset[CategoryId] = frozenset({"run_commands", "system_settings"})
+_TAINT_ASKS: frozenset[CategoryId] = frozenset({"run_commands", "system_settings", "delete"})
 _RANK: dict[EffectiveResult, int] = {"allow": 0, "ask": 1, "block": 2}
 # Column names are fixed here, never built from request input.
 _COLUMNS: dict[CategoryId, str] = {category: f'"{category}"' for category in CATEGORIES}
@@ -270,6 +272,19 @@ class PolicyStore:
         self.initialize()
         with closing(connect(self.database_path)) as connection:
             return _read(connection)
+
+    def site_rules(self) -> tuple[SiteRule, ...]:
+        """The stored per-site Web rules (task 246), host order."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            return list_site_rules(connection)
+
+    def remove_site_rule(self, rule: SiteRule) -> bool:
+        """Remove one per-site rule; tightening, so no proof is needed."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            return remove_site_rule(connection, rule)
 
     def patch(self, category: CategoryId, choice: Choice, expected_revision: int) -> Policy:
         """Tighten one category and bump the revision in the same transaction.

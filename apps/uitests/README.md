@@ -30,31 +30,39 @@ mutate engine state:
    test keeps the short window, so a long one there fails it instead of
    hiding an expiry regression. The Mac act window also runs the menu bar
    status test (task 446), which needs one waiting approval to see the
-   needs-you state.
+   needs-you state. The Mac waiting-approval phase follows on the same
+   fixture, on a fresh maxd, with the longest window (`600`): the script seeds a one-off
+   `ask_risky` schedule naming the scripted provider, waits until its
+   run pends on an approval, then runs
+   `testWaitingScheduledRunRowOpensApprovals` alone with
+   `MAX_E2E_WAITING_APPROVAL=1`.
 3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
 4. The bubbles fixture (`fixtures/long-reply.json`, `MAX_E2E_BUBBLES=1`) per
    platform: one ~1,800-character reply, counted as two or three part bubbles by
    accessibility identifier (task 575).
-5. The pictures phase per platform (`MAX_E2E_PICTURES=1`) on the chat
+5. The attachments phase per platform (`MAX_E2E_ATTACHMENTS=1`): a fresh
+   maxd on the chat fixture each, because seeding the image message
+   consumes one scripted turn and leaves a chat behind (task 574).
+6. The pictures phase per platform (`MAX_E2E_PICTURES=1`) on the chat
    fixture: the test seeds a chat carrying a picture over the API
    (consuming a scripted turn), then opens the bubble picture large
    and closes it, by accessibility identifier (task 623). The seeded
    picture is the owner's own upload, since the scripted provider cannot
    run `generate_image`; a drawn picture in Max's reply goes through
    the same shared bubble view and viewer.
-6. The permissions phase per platform:
+7. The permissions phase per platform:
    a fresh maxd per platform, because the policy is engine state and the
    test expects revision 1 before it tightens Send to Block.
-7. The pairing phase (see below).
-8. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
+8. The pairing phase (see below).
+9. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
    caches the history, the script kills maxd through the pid file
    `e2e-maxd.sh` writes in the data directory (the Mac test runner may not
    be allowed to signal another process), and the offline test
    (`MAX_E2E_OFFLINE=1`) relaunches onto the cache, where the
    existing chat's composer stays writable.
-9. The Mac live-offline phase: one test
+10. The Mac live-offline phase: one test
    (`MAX_E2E_OFFLINE_LIVE=1`), one `xcodebuild` invocation. The test
    sends one turn against the live maxd, POSTs `offline-live-ready`
    to the script's one-shot signal listener on 127.0.0.1:8772 (the
@@ -64,14 +72,14 @@ mutate engine state:
    within 10 s of the signal. Two invocations cannot work: the first
    invocation's app quits when the session ends, so no attach test can
    join it.
-10. The Mac stopped phase: no
+11. The Mac stopped phase: no
    maxd at all first. The script proves 8770/8771 are free (it never
    kills a maxd it did not start), hands the test an empty data
    directory, and runs it through the same `run_signalled_test`
    helper; the test POSTs `stopped-ready` to the signal listener,
    the script starts maxd on that directory, and the test recovers
    in the same app instance.
-11. Last, the recover phases: one test per platform
+12. Last, the recover phases: one test per platform
    (`MAX_E2E_OFFLINE_RECOVER=1`), one `xcodebuild` invocation each,
    on the chat fixture. The test sends one turn, types a draft,
    signals the kill and waits for the not-reachable line, sends the
@@ -144,6 +152,13 @@ holds the findings read from that artifact.
 
 The tour needs Automation Mode, like the other Mac UI tests, and 8770/8771 free.
 No Mac UI test runs on the owner's Mac: CI only.
+
+`apps/scripts/ios-screen-tour.sh` is the iOS mirror (task 299): pairing, the
+chat, a long chat at its bottom, the keyboard up, the drawer, Feed, Ideas,
+Goals, the profile sheet's five segments, the schedule editor and Settings,
+light and dark, Turkish and English, exported by the same script into
+`UI_TEST_ARTIFACTS_DIR/ios-screen-tour` and uploaded by the `ui tests (ios)`
+job as the `ios-screen-tour` artifact, pass or fail.
 
 ## What a failed phase keeps
 
@@ -237,7 +252,7 @@ TEST_RUNNER_MAX_DATA_DIR="$data_dir" xcodebuild test \
 Stop maxd afterwards with `kill %1`. Without `MAX_DATA_DIR` every test
 skips instead of failing.
 
-The fixture scripts eight identical reply turns, because each chat send
+The fixture scripts twelve identical reply turns, because each chat send
 consumes one turn and both platforms may share one maxd. The reply text
 must match `E2EHarness.defaultReplyText`; override it per run with
 `TEST_RUNNER_MAX_E2E_REPLY_TEXT` when using a different script.
@@ -246,7 +261,7 @@ must match `E2EHarness.defaultReplyText`; override it per run with
 
 `continueAfterFailure = false` does not stop a Swift async test, so the
 shared flows (`RecoverFlow`, `PermissionFlow`, `MessagePictureFlow`,
-`ReplyBubblesFlow`) and the harness steps they take check through
+`ReplyBubblesFlow`, `ReplyGestureFlow`) and the harness steps they take check through
 `check(_:_:)` and `checkEqual(_:_:_:)` in `shared/FlowCheck.swift`
 instead of `XCTAssert…` (task 476). A failed check records the XCTest
 failure at its own line and throws `FlowStopped`, which ends the flow and
@@ -280,8 +295,9 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   button plus the empty state or a row; a failed load shows an error line
   instead and fails the test).
 - `testWaitingScheduledRunRowOpensApprovals` — taps a waiting scheduled
-  run's activity row and asserts the Onaylar panel opens on its pending
-  section. Guarded, see below.
+  run's activity row (`activity-row-approval`) and asserts the Onaylar
+  panel opens on its pending section. It runs in the waiting-approval
+  phase above and skips without `MAX_E2E_WAITING_APPROVAL=1`.
 
 Mac approvals (`MaxMacApprovalUITests`; fixture
 `fixtures/approvals.json`, every turn asks through the real approval
@@ -464,17 +480,33 @@ and `-ApplePersistenceIgnoreState YES` so macOS restores no window of an
 earlier launch; every launch then fails unless the main window is the only
 one (`E2EHarness.assertOnlyMainWindow`).
 
+Image attachment (`MaxMacAttachmentUITests` and
+`MaxIOSAttachmentUITests`, shared flow in `shared/AttachmentFlow.swift`,
+seeding in `shared/AttachmentAPI.swift`, guarded by
+`MAX_E2E_ATTACHMENTS=1`, task 574): the test seeds a chat through the API
+as an app sends one — create the conversation, `PUT` a PNG to
+`/v1/attachments/{id}`, `POST` the message with `attachment_ids` — then
+launches onto that chat, asserts the bubble's picture
+(`chat-message-picture`, drawn once: no `chat-message-image` beside it)
+and the composer's attach button (`chat-composer-attach`); the pictures
+phase opens and closes the same shared viewer. Seeding consumes one scripted turn and leaves a chat behind,
+so the phase needs a fresh maxd on the chat fixture per platform;
+`run-ui-tests.sh` arranges that (the `mac-attachments` and
+`ios-attachments` phases, after bubbles). By hand: start maxd with
+`fixtures/chat-reply.json`, pass
+`TEST_RUNNER_MAX_DATA_DIR` and `TEST_RUNNER_MAX_E2E_ATTACHMENTS=1`, with
+`-only-testing:MaxMacUITests/MaxMacAttachmentUITests` (or the iOS class).
+
 ## Known limits
 
-- These tests were written on Linux and have not run under Xcode yet; the
-  first Mac/CI run is the proof. CI wiring (`apps.yml`) is a separate
-  slice, after the targets run green on a Mac.
 - The waiting-approval test is guarded by `MAX_E2E_WAITING_APPROVAL=1`
-  (pass `TEST_RUNNER_MAX_E2E_WAITING_APPROVAL=1`). Seeding a scheduled run
-  that waits on an approval needs engine support that does not exist yet,
-  so the test skips unless the runner arranged that state itself. The row
-  it taps is matched by the engine's English waiting detail ("Waiting for
-  your approval: …"), which is not localized.
+  (pass `TEST_RUNNER_MAX_E2E_WAITING_APPROVAL=1`); `run-ui-tests.sh`
+  arranges that state in its waiting-approval phase. By hand, the seed
+  is a one-off `ask_risky` schedule that names `provider: "scripted"`
+  explicitly — a create body that omits the provider is refused while
+  maxd runs the scripted provider, because a schedule left to follow
+  settings could never run there. The row the test taps is matched by
+  accessibility identifier, never by its waiting detail text.
 - The ideas tests are guarded by `MAX_E2E_IDEAS=1`
   (`TEST_RUNNER_MAX_E2E_IDEAS=1`) and need a fresh maxd running
   `fixtures/ideas.json`; `run-ui-tests.sh` arranges that per platform.
@@ -515,6 +547,23 @@ one (`E2EHarness.assertOnlyMainWindow`).
   text, so a sidebar preview of the same reply also satisfies it. A stale
   cached history containing the identical reply text could satisfy it too;
   use a fresh data directory (as above) to avoid that.
+
+### Matched chat cadence (task 600)
+
+On an isolated test Mac, run `MAX_UI_CADENCE_ONLY=1 apps/scripts/run-ui-tests.sh`
+(both platforms; add `mac` or `ios` for one). The optional phase starts its own
+scripted maxd; no signed-in model or page navigation is run. Read
+`cadence-results/chat-cadence-{mac,ios}.json` in the UI test artifact directory.
+Only the bounded JSON attachment is exported on success, not the result bundle.
+Failed runs retain the existing failure evidence. No metric is written into the repo.
+
+For each of short reply, browser work and approval, time starts just before the
+Send control is pressed and ends when the corresponding UI feedback is visible.
+The times include UI automation observation overhead. Counts are visible owner
+and assistant bubbles plus the instrumented typing, browser and approval rows.
+The approval phase measures a specific older row before and after the test engine
+resolves the approval; a lost anchor is recorded rather than scrolled back into view.
+These are baseline observations, not latency or scroll-improvement thresholds.
 
 ## Reply timing baseline (Task 600, opt-in)
 

@@ -70,6 +70,11 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     /// older maxd and for a run still in flight.
     public var outcome: String? = nil
     public var narrative: String? = nil
+    /// What `outcome` is when the engine wrote it itself (task 684):
+    /// the ideas run's fixed reply, so the row words its second line
+    /// from the catalog instead of showing the stored English. Nil
+    /// for model text and from an older maxd that sends no key.
+    public var outcomeKind: EngineMessageKind? = nil
 
     public init(
         id: String,
@@ -119,6 +124,7 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case canResume = "can_resume"
         case outcome
         case narrative
+        case outcomeKind = "outcome_kind"
     }
 }
 
@@ -166,6 +172,7 @@ extension ActivityItem: Decodable {
         canResume = try container.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
         outcome = try container.decodeIfPresent(String.self, forKey: .outcome)
         narrative = try container.decodeIfPresent(String.self, forKey: .narrative)
+        outcomeKind = try container.decodeIfPresent(EngineMessageKind.self, forKey: .outcomeKind)
     }
 }
 
@@ -252,6 +259,29 @@ public func activityActionsText(for item: ActivityItem, locale: Locale) -> Strin
     item.actions.map { activityActionText(for: $0, locale: locale) }.joined(separator: ", ")
 }
 
+/// The outcome line a row or the run sheet shows, in the given locale.
+///
+/// An outcome the engine wrote itself (`outcomeKind`, task 684) words
+/// from the catalog, the same copy the chat bubble and the chat-list
+/// preview use, so a Turkish screen never reads the stored English
+/// under a Turkish title. An unknown kind has no words of its own, so
+/// the stored line reads instead, and model text stays as recorded.
+public func activityOutcomeText(for item: ActivityItem, locale: Locale) -> String? {
+    guard let outcome = item.outcome else { return nil }
+    let kindText = (item.outcomeKind?.text(locale: locale)).flatMap { $0.isEmpty ? nil : $0 }
+    return kindText ?? outcome
+}
+
+/// The narrative the run sheet shows, in the given locale. The ideas
+/// run's narrative is its fixed reply whole, the same sentence as its
+/// outcome, so it localizes with it; any other narrative is the
+/// model's own paragraph and stays as recorded.
+public func activityNarrativeText(for item: ActivityItem, locale: Locale) -> String? {
+    guard let narrative = item.narrative else { return nil }
+    guard narrative == item.outcome else { return narrative }
+    return activityOutcomeText(for: item, locale: locale) ?? narrative
+}
+
 /// The row's second line under what was asked: which side chat or
 /// schedule the run came from, then what Max did in words. Nil when the
 /// row has no actions and is not running, because then the detail (the
@@ -266,7 +296,9 @@ public func activityActionsText(for item: ActivityItem, locale: Locale) -> Strin
 public func activitySecondaryText(for item: ActivityItem, locale: Locale) -> String? {
     // The stored outcome line is the row's second line (task 539);
     // the action kinds are the fallback for older runs.
-    if let outcome = item.outcome, !outcome.isEmpty, item.state == .finished {
+    if let outcome = activityOutcomeText(for: item, locale: locale),
+        !outcome.isEmpty, item.state == .finished
+    {
         return outcome
     }
     var parts: [String] = []

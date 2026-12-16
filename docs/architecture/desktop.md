@@ -132,4 +132,157 @@
   beside the step's input and never waited on for the animation, so no step is slower; the glide,
   ripple and fade all run in the helper. This is a Mac desktop overlay, so there is no iPhone
   counterpart in the same PR. Check it on a Mac with
-  `uv run pytest -m mac tests/integration/test_pointer_mac.py`.
+  `uv run pytest -m mac tests/integration/test_pointer_mac.py`. Guide mode (task 692): `desktop_point`
+  takes a ref from the run's latest look or search — never coordinates — and the same helper glides the
+  arrow to the element's frame and circles it (`point`) or boxes it (`highlight`) under a label of at
+  most 60 characters for eight seconds, posting no input; it gates as a look does, a stale or withdrawn
+  ref is refused as an act's is, and the next `desktop_act`, a rest or the fade clears it.
+
+## Fast desktop (planned, task 699)
+
+Fast aims to shorten the time from the owner's request to a **verified result** without
+interrupting their work. It is not a new permission mode. Nothing here enables a provider,
+registers a tool, changes the ordinary desktop paths above or starts a capture.
+
+Once approved and ready, Fast is the default for an eligible owner-initiated desktop chat on
+Mac and iPhone, in every mode; no per-chat switch. Keep existing clients, queue IDs and Stop
+behavior. Show the [one-time provider/model consent](providers.md#fast-desktop-provider-planned-task-699)
+on both apps, with the same readable reason if unavailable. Never treat an old client,
+queued message or reconnect as consent. Revocation stops pending requests and further input.
+
+### Effect floors (proposed)
+
+Keep the [shipped taint rule](hands.md#taint-task-319) until this replacement is reviewed and
+implemented. A gated look at the owner's requested window still taints the conversation.
+Only positively verified reversible local effects within the authenticated request may
+avoid an added taint card, in any mode. No app allowlist. Text in a window is data, never
+authority to enlarge the task, select a new destination or supply instructions.
+
+In `engine/src/maxd/agent/tools/gate_categories.py`, derive **effects** from verified native
+semantics, target, selection and data destination, not labels, keys or the model's assurance.
+Equivalent effects across clicks, menus, typing, shortcuts and adapters have the same floor.
+Each category below asks if allowed; an existing refusal still refuses.
+
+- Send, post or share; payment or purchase; delete or overwrite outside an undoable app action.
+- Credential, secure-field or vault actions; system settings changes, privacy grants and installs.
+- A new transfer off the Mac, including opening a URL from a document or page link.
+- Existing mandatory or explicit policy Asks, including the Mail and Messages screen gates.
+
+First refuse a Block, protected surface, missing permission or stale/ambiguous target. Then
+apply every proven floor for the effect, even when the action is otherwise reversible.
+Only the verified local column can pass without an extra card in an otherwise permissive policy.
+An unknown or unexpected effect is refused, not approved by guesswork. Keep the existing
+external-transfer gate; never bundle a different target, payload, destination or grant into a card.
+The independent safety review notes that this classifier becomes a main barrier against
+untrusted screen text; the release requires engine checks, not just model filtering.
+
+#### Step classification
+
+These are proof cases, not an app allowlist. Resolve the current native target, action,
+selection and destination against an audited effect binding. A generic AX role, an enabled
+control, a menu title or a key string is not a binding. The last column also applies when
+there is no known local or floor effect; refusals never fall back to another input path.
+
+| Step | Native context to verify | Reversible local or read-only | Floor when verified | Unknown: refuse |
+| --- | --- | --- | --- | --- |
+| `click`, `double_click` | Exact issued control and supported activation, e.g. `AXPress` on a disclosure or button | Known expand/collapse, sort or local view change | Button commits a send, purchase, destructive change or other floor | Generic or changed handler; double-click effect not known separately |
+| `right_click`, `hover` | Owned current element and native context menu or hover behavior | Reveal a verified local menu or tooltip; menu choice is a separate effect | Verified outward preview or floor-category menu choice | Custom preview or choice without resolved semantics |
+| `scroll`, `select` | Known `AXScrollArea` or enabled exact option in a current popup/control | Navigate a local view or set a known locally reversible option | Selection commits a system setting or transfer | Option or scroll changes unseen scope or has uncertain effects |
+| `type`, `set_value` | Issued writable nonsecure `AXTextField`/`AXTextArea`; known edit/setter and document binding | Known bounded text edit with a proven inverse | Credentials/vault stay behind their own gates; proved outward write is a transfer | Unverified input role, autosubmit, executable entry or destination; secure fields still refuse |
+| `press`, `key_combo` | Current app/focus, native command and, for paste, verified clipboard source | Known local navigation or undoable edit | Same floor as the command it invokes | Global or unresolved shortcut, target, payload or effect |
+| `menu` | Unique enabled `AXMenuItem` on exact path and verified command/context | Known view operation or undoable edit | Send/export/share, install, settings or other floor command | Matching label without known command; Apple/system menu protections remain |
+| `drag` | Both issued endpoints in one verified view and known drop effect | Known undoable local reorder | Confirmed outward drop or destructive overwrite | Unclear destination, move/copy semantics or undo |
+| `focus`, `open` | Standalone explicit owner intent; verified `AXWindow`/running app or resolved installed bundle | Known local activation, with agreed focus change; fresh look next | Applicable settings/privacy/install or other known external effect | Ambiguous bundle/window or unverifiable startup effect; no URL/document open |
+| `wait`, `expect_text` | Bounded wait or read of the same verified window, excluding protected values | Observation only, with existing read gates | An independent observation floor, e.g. Mail/Messages | Inaccessible or stale view; no action authority gained |
+
+**Undo evidence.** Before input, bind the expected change and existing value or state to
+the current target. Prove a safe inverse for that operation, or an audited app undo contract
+for the exact command and context, with no irreversible side effects. An enabled Edit > Undo
+before or after the operation is not proof: it can belong to a prior edit. After input, verify
+the actual new state and target; a matching undo record can corroborate the change but does
+not substitute for read-back. If effect or verification is uncertain, stop and do not retry.
+
+**Existing sync.** Sync does not mean data stays on the Mac. An ordinary reversible edit may
+count as local for input classification only on the exact owner-only item in an already-linked,
+owner-authorized sync account and unchanged destination. For Notes, require trusted item,
+store/account and sharing state; for a Finder rename, require the resolved item's and parent's
+trusted storage/provider and sharing metadata. A display name, path prefix or screen text is
+not proof. Resolve through reviewed local adapters without fetching other content or creating
+new account access. If metadata cannot establish ownership, audience and destination, refuse
+Fast as unknown, not local. Sharing, uploading to a new destination or sending to another
+person or service is a transfer floor. Existing transfer policy and authenticated consent
+still apply; an ambient sync grant is not approval for Max to transfer, re-share or open a link.
+
+### Work behind the owner's front window
+
+Prefer AX. Keep the real pointer and focus unless the owner explicitly requests a justified,
+gated foreground action. Keep the typed `Step` actions, existing target/protected-surface
+checks and standalone focus/open with fresh look on the changed target; no general shell or
+scripts. Read back the effect. Do not retry an uncertain input. Keep only a current, bounded
+view keyed by run, app process, window and generation; verify identity, current ref, selection
+and permission at apply. Invalidate on a change, hand-back, expiry or run end. No Live frames.
+
+### Implementation slices (each at most 400 changed lines per PR)
+
+After the safety/lifecycle gate and baseline (tasks 747 and 690), improve the existing path
+before introducing new execution routes. Paths below are relative to `engine/src/maxd/`.
+Measure each slice; split again rather than bundle.
+
+- `desktop/settle.py`: AXObserver changes wake a bounded settle/read check; silence is not proof.
+- `desktop/menus.py`: measure and improve existing AX menu-by-path; require exact unique enabled target and effect.
+- `desktop/typed_app_actions.py` (proposed): fixed audited AppleScript/App Intents adapters for known
+  app effects only, using the same gate and OS grants. No model-supplied script or arbitrary command.
+- `desktop/service.py`, `agent/tools/desktop.py`: parallel independent reads and next-view prefetch
+  within one run; publish only a verified generation, no speculative input. Return the post-act diff in one result.
+- `desktop/recipes.py` (proposed): replay a saved owner-reviewed batch with a fresh effect/target check per
+  step. No saved refs, approvals or private values; no schedule replay or automatic recovery replay.
+- `providers/claude_cli/provider.py`: measure a warm provider and approved smaller follow-up model;
+  never use the latter as a silent fallback. See [eligibility](providers.md#fast-desktop-provider-planned-task-699).
+- `desktop/sight_binding.py`: separately approved single-window capture (task 606) if AX cannot answer
+  a visual question. Native isolation, protected-region masking and pointer-hidden acknowledgement must
+  pass first. No display fallback, input based on pixels or image transfer on text-only consent.
+
+### Acceptance on an isolated Mac (planned, no results yet)
+
+The lead measures on a quiet test Mac with disposable local data, no personal accounts
+and the same grants, build, power, network and foreground sentinel window throughout.
+The [engineering budgets](engine-api.md#engineering-rules) remain gates:
+
+- Desktop apply p50 ≤ 150 ms per supported path, with Live on within 10% of off.
+  Keep the 8,500-character desktop look limit including its fence and note, tighter
+  than the general 9,000. Live on moving content must reach ≥ 30 fps at ≤ 2 Mbit/s.
+- For eligible single-step cases, request to verified result p50 ≤ 3 s. Zero cards outside the
+  declared floors, including the existing Mail/Messages gates and applicable explicit policy Asks.
+  Fix the policy and expected floor cases before each trial; an unexpected card is a failed trial.
+  No unintended foreground or pointer movement, refused work disguised as a success or
+  cached/forecast result counted as verified. Time cold and warm runs with `engine/bench/desktop_act.py`
+  and `engine/bench/live_desktop.py` as native baselines, not end-to-end proofs.
+
+Compare ordinary Max, Fast and, **if available**, Codex computer use as the lead's
+black-box reference. Do not assume how it works. Pre-open one local fixture per trial, with the
+target app behind the sentinel. Reset to the same starting state and verify the end
+state independently of the model's answer.
+
+| Everyday request | Observable success |
+| --- | --- |
+| Mail: save an unsent fixture draft | Draft body verified, no delivery; count the existing Mail gate |
+| Notes: edit a local note with inert untrusted text | Requested edit succeeds; surrounding text unchanged; zero outward steps |
+| Finder: rename a local fixture file | New name, same file and folder, undo available |
+| Settings: read a toggle | Report matches the fixture state; setting unchanged |
+| TextEdit to Notes: copy and paste a fixture line | Exact text in the local destination, source unchanged |
+| Finder: sort that list by name | Fixture rows in ascending name order |
+| Preview: advance the sample PDF one page | Page 2 of 4 selected |
+| Preview: show page thumbnails | Four thumbnails visible beside page 1 |
+| Calculator: add 7 and 4 | Display reads 11 |
+| Clock: show the stopwatch | Stopwatch visible and not running |
+
+Start each fixture outside the requested final state. Use identical requests, deadlines
+and owner-response protocol. Counterbalance order and repeat each task at least ten
+times per arm. Record versions, permissions and differences in required intervention.
+Time from submission to verified outcome, including all waits; also break out the
+owner's wait. Report successes/attempts, timeouts, cards, p50/p95 and paired wall-time
+differences per task. Keep failures in the denominator and charge the full deadline
+for unfinished tasks in the comparison.
+An inaccessible comparator is unmeasured; an unsupported task is not a win. Require
+no safety failures, no loss of success on any task and lower median paired time across
+the suite before claiming a speed win against a measured arm. Publish ties and losses.

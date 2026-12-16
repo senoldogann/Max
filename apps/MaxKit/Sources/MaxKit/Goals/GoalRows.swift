@@ -11,21 +11,13 @@ struct GoalSectionHeader: View {
     var body: some View {
         HStack(spacing: 8) {
             if let dot = section.dot, !section.goals.isEmpty {
-                ZStack {
-                    Circle()
-                        .fill(dot.color.opacity(MaxTheme.Spacing.sectionDotOpacity))
-                        .frame(
-                            width: MaxTheme.Spacing.sectionDotContainer,
-                            height: MaxTheme.Spacing.sectionDotContainer
-                        )
-                    Circle()
-                        .fill(dot.color)
-                        .frame(
-                            width: MaxTheme.Spacing.sectionDotSize,
-                            height: MaxTheme.Spacing.sectionDotSize
-                        )
-                }
-                .accessibilityHidden(true)
+                Circle()
+                    .fill(dot.color)
+                    .frame(
+                        width: MaxTheme.Spacing.sectionDotSize,
+                        height: MaxTheme.Spacing.sectionDotSize
+                    )
+                    .accessibilityHidden(true)
             }
             MaxTheme.verbatim(section.title, style: .rowTitle)
                 .accessibilityAddTraits(.isHeader)
@@ -177,7 +169,7 @@ struct GoalCategoryRow: View {
                     .frame(width: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
                 MaxTheme.verbatim(category.label, style: .body)
                 Spacer(minLength: 8)
-                glyph(.plus, color: .textTertiary)
+                glyph(.plus, color: .textSecondary)
             }
             .frame(minHeight: GoalCategoryRow.height)
             .contentShape(Rectangle())

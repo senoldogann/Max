@@ -51,7 +51,12 @@ extension PermissionPolicyScreen {
     }
 
     private func macPolicyRow(_ category: PolicyCategory, revision: Int) -> some View {
-        HStack(spacing: 12) {
+        // The empty icon column keeps policy text on the grant rows'
+        // inset (16 pt glyph + 10 pt gap) instead of 26 pt left of it.
+        HStack(spacing: 10) {
+            Color.clear
+                .frame(width: MaxTheme.Spacing.smallIconSize, height: 1)
+                .accessibilityHidden(true)
             policyRowText(category)
             Spacer(minLength: 12)
             if changing == category.id {
@@ -76,7 +81,7 @@ extension PermissionPolicyScreen {
 
     private func macGrantRow(_ row: PermissionRow) -> some View {
         HStack(spacing: 10) {
-            grantIcon(row.pane).view(size: 16)
+            grantIcon(row.pane).view(size: MaxTheme.Spacing.smallIconSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             grantText(row)

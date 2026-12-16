@@ -59,7 +59,7 @@ struct SetupChecklist: View {
     private func sleepRow(_ setting: MacSleepSetting) -> some View {
         let copy = macSleepRowCopy(setting: setting, locale: locale)
         return HStack(spacing: 10) {
-            MaxIcon.moon.view(size: 16)
+            MaxIcon.moon.view(size: MaxTheme.Spacing.smallIconSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -85,8 +85,14 @@ struct SetupChecklist: View {
     /// the one way forward: approve it in Login Items, or start it here.
     private var agentRow: some View {
         HStack(spacing: 10) {
-            MaxIcon.circlePlay.view(size: 16)
-                .foregroundStyle(agent.status.glyphToken.color)
+            MaxIcon.circlePlay.view(size: MaxTheme.Spacing.smallIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(agent.status.dotToken.color)
+                        .frame(width: 6, height: 6)
+                        .offset(x: 2, y: 2)
+                }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: agent.status.label)
@@ -131,6 +137,11 @@ struct SetupChecklist: View {
     /// it back and the row says what to do.
     private var loginItemRow: some View {
         HStack(spacing: 10) {
+            // The empty icon column keeps this row's text on the inset
+            // of the icon rows around it (16 pt glyph + 10 pt gap).
+            Color.clear
+                .frame(width: MaxTheme.Spacing.smallIconSize, height: 1)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Toggle(isOn: loginItemSwitch) {
                     Text("Open Max at login")
@@ -190,8 +201,8 @@ struct SetupChecklist: View {
             }
         } else if let errorText = session.errorText {
             HStack(spacing: 10) {
-                MaxIcon.alert.view(size: 16)
-                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                MaxIcon.alert.view(size: MaxTheme.Spacing.smallIconSize)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .accessibilityHidden(true)
                 MaxTheme.verbatim(errorText, style: .caption)
                     .fixedSize(horizontal: false, vertical: true)
@@ -216,7 +227,7 @@ struct SetupChecklist: View {
 
     private func grantRow(_ step: OnboardingStep) -> some View {
         HStack(spacing: 10) {
-            setupGrantIcon(step.pane).view(size: 16)
+            setupGrantIcon(step.pane).view(size: MaxTheme.Spacing.smallIconSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -226,17 +237,40 @@ struct SetupChecklist: View {
             }
             Spacer(minLength: 12)
             PermissionStatusLabel(presentation: step.statusPresentation)
-            if step.showsSettingsButton, let url = step.pane.settingsURL {
-                Button("Open System Settings") {
-                    openURL(url)
-                }
-                .controlSize(.small)
-                .accessibilityLabel("Open System Settings for \(step.pane.label)")
-                .accessibilityIdentifier("permission-row-\(step.id)-grant")
-            }
+            grantControl(step)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("permission-row-\(step.id)")
+    }
+
+    /// A missing grant's one way forward. Calendar and Reminders can be
+    /// asked for here while macOS has not asked yet (task 440): their
+    /// Settings panes list only apps already prompted, so the button
+    /// would open a pane with no Max row. Once refused, the pane is the
+    /// way, as for every other grant.
+    @ViewBuilder
+    private func grantControl(_ step: OnboardingStep) -> some View {
+        if step.status == .notAsked, let kind = PermissionRequestKind(pane: step.pane) {
+            if session.asking == kind {
+                ProgressView().controlSize(.small)
+                    .accessibilityLabel("Waiting for your answer")
+            } else {
+                Button("Allow…") {
+                    Task { await session.ask(kind) }
+                }
+                .controlSize(.small)
+                .disabled(session.asking != nil)
+                .accessibilityLabel("Allow \(step.pane.label) access")
+                .accessibilityIdentifier("ask-\(step.id)")
+            }
+        } else if step.showsSettingsButton, let url = step.pane.settingsURL {
+            Button("Open System Settings") {
+                openURL(url)
+            }
+            .controlSize(.small)
+            .accessibilityLabel("Open System Settings for \(step.pane.label)")
+            .accessibilityIdentifier("permission-row-\(step.id)-grant")
+        }
     }
 
     /// A row's title, with "Optional" after it when Done does not wait for it.
@@ -254,7 +288,7 @@ struct SetupChecklist: View {
     private var dictationRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                MaxIcon.microphone.view(size: 16)
+                MaxIcon.microphone.view(size: MaxTheme.Spacing.smallIconSize)
                     .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -303,15 +337,6 @@ struct DictationInstallButton: View {
     }
 }
 
-/// True once an engine is serving: the installed one, a development one,
-/// or the previous one a failed update restored.
-func setupCanReadGrants(_ stage: EngineInstallStage) -> Bool {
-    switch stage {
-    case .ready, .development, .restored: return true
-    case .idle, .preparing, .starting, .awaitingApproval, .failed, .recoveryBlocked: return false
-    }
-}
-
 /// True while the engine is still on its way, so the grants wait with a
 /// spinner; after a failed install the install row says what went wrong.
 func setupIsWaitingForEngine(_ stage: EngineInstallStage) -> Bool {
@@ -327,18 +352,21 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .accessibility: return .hand
     case .screenRecording: return .monitor
     case .automation: return .zap
+    case .contacts: return .list
     case .fullDiskAccess: return .chat
     case .inputMonitoring: return .zap
+    case .calendar: return .calendar
+    case .reminders: return .listChecks
     }
 }
 
-/// The agent glyph's color: green while Max runs in the background,
-/// yellow while it waits for the owner. The words stay `textPrimary`.
+/// The agent status dot's color: green while Max runs in the background,
+/// amber while it waits for the owner. The glyph and words stay monochrome.
 extension AgentStatus {
-    var glyphToken: MaxTheme.ColorToken {
+    var dotToken: MaxTheme.ColorToken {
         switch self {
         case .enabled: return .statusGreen
-        case .requiresApproval, .notRegistered, .notFound: return .badgeYellow
+        case .requiresApproval, .notRegistered, .notFound: return .statusAmber
         }
     }
 }

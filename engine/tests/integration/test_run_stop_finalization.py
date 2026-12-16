@@ -13,7 +13,6 @@ import asyncio
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -27,6 +26,8 @@ from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.store import ConversationStore, Run, RunStore, connect
 from maxd.store.goals import ScheduleStore
+from support.run_lifecycle import DUE as _DUE
+from support.run_lifecycle import NOW as _NOW
 from support.run_stop import (
     AppendGate,
     GetRunGate,
@@ -43,9 +44,6 @@ from support.run_stop import (
     wait_cancelling,
 )
 from support.waits import HANG_GUARD_SECONDS
-
-_NOW = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
-_DUE = datetime(2026, 12, 12, 9, 5, tzinfo=UTC)
 
 
 def test_cancelled_stop_still_ends_the_run_and_advances_the_queue(tmp_path: Path) -> None:

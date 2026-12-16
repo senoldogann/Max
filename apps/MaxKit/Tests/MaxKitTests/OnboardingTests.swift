@@ -77,6 +77,21 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(onboardingIsComplete(steps))
     }
 
+    /// Calendar and Reminders only serve their tools, so Done never
+    /// waits for them either (task 440).
+    func testCalendarAndRemindersAreOptionalSteps() {
+        let steps = onboardingSteps(
+            permissions: Permissions(
+                accessibility: .granted, screenRecording: .granted, automation: [],
+                calendar: .notAsked, reminders: .denied
+            ),
+            appNames: [:]
+        )
+        XCTAssertEqual(steps.map(\.pane), [.accessibility, .screenRecording, .calendar, .reminders])
+        XCTAssertEqual(steps.map(\.requirement), [.required, .required, .optional, .optional])
+        XCTAssertTrue(onboardingIsComplete(steps))
+    }
+
     /// Done waits only for the two grants Max needs: an Automation row
     /// macOS has not asked about yet can never block it.
     func testOnboardingIsCompleteWhenTheRequiredGrantsAreGranted() {

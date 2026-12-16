@@ -16,7 +16,7 @@ Engine events & subsystems: `docs/architecture.md`
 | App Icon (iOS & macOS) | `avatar/max-avatar-1024.png` | The elf on a flat pale cobalt (`#E8EEF9`) square; the Mac set puts the same art in the 824 px rounded square of the macOS icon grid. Never animate the app icon. |
 | Marketing / docs / high-res static fallback | `avatar/max-avatar-master.png` | 2048 px transparent cutout of the elf. The apps never decode it. |
 | In-app still (before a clip's first frame, Reduce Motion, background) | `avatar/max-avatar-still.png` | The cutout placed in the clips' 720 px transparent frame, at the resting elf's exact size and place, so the still never pops in at another size. |
-| macOS menu bar item | Outline status glyph + accent dot | Do not run video in the 22 pt menu bar; map state accent token (`statusGreen`, `statusBlue`, `badgeYellow`, `destructive`) to the status dot. |
+| macOS menu bar item | Outline status glyph + accent dot | Do not run video in the 22 pt menu bar; map state accent token (`statusGreen`, `statusBlue`, `statusAmber`, `destructive`) to the status dot. |
 
 ## 2. The 15 avatar states
 
@@ -59,9 +59,9 @@ Play once from start to finish, then transition cleanly back to the current unde
 
 | State | Visual cue | When to show |
 |---|---|---|
-| `memory_saving` | Hugs a glowing cobalt orb that sinks into it with a soft blue flash | Agent invokes a `SOUL.md` or `MEMORY.md` update tool. |
+| `memory_saving` | Hugs a glowing cobalt orb that sinks into it with a soft blue flash | The agent calls `memory_write` (SOUL.md), `memory_edit` (MEMORY.md) or `memory_append`. |
 | `completed` | One happy hop straight up with green sparkles (`statusGreen`) | Ordinary interactive or scheduled run finishes cleanly. |
-| `goal_achieved` | Jumps with both paws raised in a burst of gold and cobalt sparkles | A Goal transitions to status `done` or a major milestone finishes. No event the apps receive says a goal was reached, so the apps never play it. |
+| `goal_achieved` | Jumps with both paws raised in a burst of gold and cobalt sparkles | A goal the app already listed moves to `done`: the owner's mark in the goal menu, or any earlier list reload that shows the move. One-shot, then back to the run's state. |
 | `blocked` | Flinches, one quick head shake, a coral-red glow (`destructive`) along its hood | Run fails or blocks (locked screen, expired Screen Recording grant, provider quota exhausted, network failure). |
 
 ## 3. Priority & resolution rules (pure reducer)
@@ -77,7 +77,7 @@ Multiple signals can be true at once (for example, a scheduled run hits the appr
    - `desktop_*` → `desktop_act`
    - `browser_act`, `browser_navigate`, `browser_click` → `browser_use`
    - `web_search`, `browser_read`, `read_file`, `grep`, `find` → `searching`
-   - `memory_write`, `memory_append` → `memory_saving` (one-shot: the tool call also queues the reaction)
+   - `memory_write`, `memory_edit`, `memory_append` (as `engine/src/maxd/agent/tools/memory.py` registers them) → `memory_saving` (one-shot: the tool call also queues the reaction)
    - `write_file`, `create_*`, `generate_*` → `creating`
    - `send_message`, `draft_*`, `edit_file`, or streaming assistant text delta (> 40 chars) → `writing`
 6. **Active run without a specific tool:**
