@@ -47,6 +47,41 @@ final class EngineMessageCopyTests: XCTestCase {
         XCTAssertEqual(drawerSideChat(from: row, locale: tr).preview, "Raw")
     }
 
+    /// Task 684: the Mac inspector's "Bugün" activity row read
+    /// "Fikir üret" over the raw English outcome. The row's second
+    /// line and the run sheet now word the engine's fixed reply from
+    /// the catalog, like the bubble and the chat-list preview.
+    func testIdeasActivityOutcomeAndNarrativeFollowTheLanguage() throws {
+        let item = try activity(kind: "ideas_ready")
+        XCTAssertEqual(activitySecondaryText(for: item, locale: tr), "Fikirler incelemeye hazır.")
+        XCTAssertEqual(activitySecondaryText(for: item, locale: en), "Ideas are ready to review.")
+        XCTAssertEqual(activityOutcomeText(for: item, locale: tr), "Fikirler incelemeye hazır.")
+        XCTAssertEqual(activityNarrativeText(for: item, locale: tr), "Fikirler incelemeye hazır.")
+    }
+
+    func testLiteralAndUnknownActivityOutcomesShowTheStoredText() throws {
+        // The same sentence without a hint is model text, and an
+        // unknown kind from a newer engine has no words of its own.
+        for kind in [nil, "future"] as [String?] {
+            let item = try activity(kind: kind)
+            XCTAssertEqual(activitySecondaryText(for: item, locale: tr), "Ideas are ready to review.")
+            XCTAssertEqual(activityNarrativeText(for: item, locale: tr), "Ideas are ready to review.")
+        }
+    }
+
+    private func activity(kind: String?) throws -> ActivityItem {
+        let hint = kind.map { ",\"outcome_kind\":\"\($0)\"" } ?? ""
+        let wire = """
+            [{"id":"run-1","conversation_id":"c","kind":"chat","title":"Generate ideas",
+             "title_kind":"prompt","detail":"","icon":"chat","time":"2026-12-15T00:00:00Z",
+             "approval_id":null,"state":"finished","approval_summary":null,
+             "error_code":null,"error_detail":null,"engine_title_kind":"ideas","actions":[],
+             "conversation_title":null,"is_main_chat":false,
+             "outcome":"Ideas are ready to review.","narrative":"Ideas are ready to review."\(hint)}]
+            """
+        return try XCTUnwrap(JSONDecoder().decode([ActivityItem].self, from: Data(wire.utf8)).first)
+    }
+
     private func message(role: String, text: String, kind: String?) throws -> MessageOut {
         let hint = kind.map { ",\"text_kind\":\"\($0)\"" } ?? ""
         let wire = """

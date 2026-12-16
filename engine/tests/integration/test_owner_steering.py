@@ -7,33 +7,25 @@ starts. With no tool boundary the queued run starts next, as before.
 """
 
 import asyncio
-import socket
 import threading
-from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager, closing
+from collections.abc import AsyncIterator
+from contextlib import closing
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
-import uvicorn
-from fastapi import FastAPI
-from mcp import ClientSession, types
-from mcp.client.streamable_http import streamable_http_client
 
-from maxd.agent.run_context import RunContext
-from maxd.agent.run_tokens import RunTokens
-from maxd.agent.tools.mcp_server import PROVIDER_CALL_ID_META, LocalMcp
-from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.api import create_app, create_app_with_mcp
-from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.api import create_app
+from maxd.attachments.names import encode_header_name
 from maxd.model_choice import ModelChoice
-from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta, ToolCall
+from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, connect
 from maxd.store.activity import ActivityStore
 from maxd.store.chat_queue import accept_chat_message, claim_next_chat_message
 from maxd.store.chat_steering import claim_steered_messages
-from support.mcp_client import mcp_http_client
+from support.attachments import jpeg
+from support.steering_server import OverlapEcho, SteeringProvider, echo, steering_client
 from support.turns import owner_text
 from support.waits import HANG_GUARD_SECONDS
 
@@ -93,10 +85,40 @@ def test_claim_takes_queued_owner_messages_in_order_and_ends_their_runs(
     assert [item.id for item in items] == [first]
 
 
+def test_claim_stops_at_the_first_file_bearing_turn(tmp_path: Path) -> None:
+    """Task 723, dot's audit finding 1: the claim took a queued file turn
+    in as bare text, so it ended done without the file reaching the run.
+    Text before the file still steers; the file turn and every turn
+    behind it stay queued, in order, for their own turns."""
+    path = tmp_path / "max.db"
+    chat_id, (first, note) = _chat(path, "first", "also check mail")
+    with closing(connect(path)) as db, db:
+        db.execute(
+            "INSERT INTO attachments (id, conversation_id, kind, name, media_type,"
+            " byte_size, sha256, created_at) VALUES ('file-1', ?, 'text', 'notes.md',"
+            " 'text/markdown', 5, 'abc', '2026-01-01T00:00:00+00:00')",
+            (chat_id,),
+        )
+    file_turn = accept_chat_message(path, chat_id, "look at this", _PROVIDER, None, ("file-1",))
+    after = accept_chat_message(path, chat_id, "and the weather", _PROVIDER, None, ())
+    assert file_turn is not None and after is not None
+    running = claim_next_chat_message(path, chat_id)
+    assert running is not None and running.id == first
+
+    claimed = claim_steered_messages(path, first)
+
+    assert [item.run_id for item in claimed] == [note]
+    store = RunStore(path)
+    for queued_id in (file_turn, after):
+        queued = store.get_run(queued_id)
+        assert queued is not None
+        assert queued.status == "queued" and queued.steered_into is None
+
+
 def _chat_id(path: Path, run_id: str) -> str:
     run = RunStore(path).get_run(run_id)
     assert run is not None
-    return run.conversation_id
+    return run.require_conversation_id()
 
 
 def test_claim_only_while_running_and_only_in_the_same_chat(tmp_path: Path) -> None:
@@ -158,134 +180,11 @@ def test_parallel_claims_deliver_exactly_once(tmp_path: Path) -> None:
     assert sorted(results) == [[], [second]]
 
 
-class _SteeringProvider:
-    """A busy run that waits, then makes two tool calls and replies.
-
-    With ``parallel`` the two calls run at once on two sessions, so both
-    tool boundaries race for the steering claim.
-    """
-
-    def __init__(self, parallel: bool = False) -> None:
-        self.parallel = parallel
-        self.started = asyncio.Event()
-        self.call_tool = asyncio.Event()
-        self.histories: list[list[str]] = []
-        self.tool_texts: list[list[str]] = []
-
-    async def _call(self, mcp: McpConnection, call_id: str) -> list[str]:
-        async with (
-            mcp_http_client(mcp.token) as authorized,
-            streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
-            ClientSession(read, write) as session,
-        ):
-            await session.initialize()
-            # As the CLI does: the call's id, which the stream named (review 529 r4, M1).
-            result = await session.call_tool("echo", {}, meta={PROVIDER_CALL_ID_META: call_id})
-        assert not result.isError
-        return [item.text for item in result.content if isinstance(item, types.TextContent)]
-
-    async def stream(
-        self,
-        messages: list[ChatMessage],
-        system_prompt: str,
-        mcp: McpConnection | None,
-        choice: ModelChoice,
-    ) -> AsyncIterator[StreamEvent]:
-        self.histories.append([owner_text(item) for item in messages])
-        self.started.set()
-        await self.call_tool.wait()
-        assert mcp is not None
-        # The CLI writes each call's line before it calls the tool.
-        yield ToolCall("call-1", "echo", "{}")
-        yield ToolCall("call-2", "echo", "{}")
-        if self.parallel:
-            calls = (self._call(mcp, "call-1"), self._call(mcp, "call-2"))
-            self.tool_texts = list(await asyncio.gather(*calls))
-        else:
-            self.tool_texts = [await self._call(mcp, "call-1"), await self._call(mcp, "call-2")]
-        yield TextDelta("reply with X")
-        yield Done()
-
-
-class _OverlapEcho:
-    """An echo that returns only once both parallel calls are inside it,
-    so their steering claims really do race at the boundary."""
-
-    def __init__(self) -> None:
-        self.entered = 0
-        self.both = asyncio.Event()
-
-    async def __call__(self, run: RunContext, arguments: JsonObject) -> ToolResult:
-        self.entered += 1
-        if self.entered == 2:
-            self.both.set()
-        async with asyncio.timeout(HANG_GUARD_SECONDS):
-            await self.both.wait()
-        return ToolResult("tool result", False)
-
-
-async def _echo(run: RunContext, arguments: JsonObject) -> ToolResult:
-    return ToolResult("tool result", False)
-
-
-@asynccontextmanager
-async def _serve(listener: socket.socket, app: FastAPI) -> AsyncGenerator[None]:
-    server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
-    task = asyncio.create_task(server.serve(sockets=[listener]))
-    try:
-        async with asyncio.timeout(HANG_GUARD_SECONDS):
-            while not server.started:
-                if task.done():
-                    await task
-                    raise RuntimeError("The Max test server did not start")
-                await asyncio.sleep(0.01)
-        yield
-    finally:
-        server.should_exit = True
-        await task
-
-
 def test_owner_message_steers_the_busy_run_at_its_next_tool_call(tmp_path: Path) -> None:
     asyncio.run(_steers_at_tool_boundary(tmp_path))
 
 
-@asynccontextmanager
-async def _steering_client(
-    tmp_path: Path, provider: _SteeringProvider, handler: Handler
-) -> AsyncGenerator[httpx.AsyncClient]:
-    registry = ToolRegistry(((ToolSpec("echo", "Echo.", {"type": "object"}), handler),))
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
-        mcp = LocalMcp(
-            BrowserService(
-                BrowserConfig(tmp_path / "profile", tmp_path / "runs"),
-                None,
-                HANDOFF_KEEP_SECONDS,
-            ),
-            registry,
-            RunTokens(),
-            steering_database=settings.database_path,
-        )
-        app = create_app_with_mcp(settings, provider, mcp)
-        token = DeviceTokenStore(settings.database_path).create_device_token("Mac")
-        headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
-        async with (
-            _serve(listener, app),
-            asyncio.timeout(HANG_GUARD_SECONDS),
-            httpx.AsyncClient(
-                base_url=f"http://127.0.0.1:{settings.port}",
-                headers=headers,
-                timeout=HANG_GUARD_SECONDS,
-                trust_env=False,
-            ) as client,
-        ):
-            yield client
-
-
-async def _busy_chat(
-    client: httpx.AsyncClient, provider: _SteeringProvider
-) -> tuple[str, str, str]:
+async def _busy_chat(client: httpx.AsyncClient, provider: SteeringProvider) -> tuple[str, str, str]:
     """A running first message and a queued steering message; ids returned."""
     created = await client.post("/v1/conversations", json={})
     path = f"/v1/conversations/{created.json()['id']}/messages"
@@ -298,8 +197,8 @@ async def _busy_chat(
 
 
 async def _steers_at_tool_boundary(tmp_path: Path) -> None:
-    provider = _SteeringProvider()
-    async with _steering_client(tmp_path, provider, _echo) as client:
+    provider = SteeringProvider()
+    async with steering_client(tmp_path, provider, echo) as client:
         path, first_id, steered_id = await _busy_chat(client, provider)
         provider.call_tool.set()
         events = await client.get(f"/v1/runs/{first_id}/events")
@@ -333,13 +232,90 @@ async def _steers_at_tool_boundary(tmp_path: Path) -> None:
         assert steered_id not in [row["id"] for row in activity.json()]
 
 
+def test_a_file_only_follow_up_runs_as_its_own_turn(tmp_path: Path) -> None:
+    asyncio.run(_file_only_follow_up(tmp_path))
+
+
+async def _file_only_follow_up(tmp_path: Path) -> None:
+    """Task 723, dot's audit finding 1: a file-only queued follow-up was
+    steered into the running reply as an empty ``<owner_message>`` fence
+    and marked done, so the file never reached the provider. Steering
+    delivers text only, so the claim must stop at the first file-bearing
+    turn: it and the turn behind it stay queued, the file run starts
+    next and the provider really receives the file, once."""
+    provider = SteeringProvider()
+    async with steering_client(tmp_path, provider, echo) as client:
+        created = await client.post("/v1/conversations", json={})
+        conversation_id = str(created.json()["id"])
+        path = f"/v1/conversations/{conversation_id}/messages"
+        first = await client.post(path, json={"text": "use the first plan"})
+        await asyncio.wait_for(provider.started.wait(), HANG_GUARD_SECONDS)
+        attachment_id = str(uuid4())
+        uploaded = await client.put(
+            f"/v1/attachments/{attachment_id}",
+            content=jpeg(32, 24, metadata=False),
+            headers={
+                "X-Max-Conversation-Id": conversation_id,
+                "X-Max-Filename": encode_header_name("photo.jpg"),
+            },
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        file_only = await client.post(path, json={"text": "", "attachment_ids": [attachment_id]})
+        assert file_only.status_code == 201, file_only.text
+        assert file_only.json()["run_state"] == "queued"
+        file_id = str(file_only.json()["run_id"])
+        behind = await client.post(path, json={"text": "and Y"})
+        assert behind.json()["run_state"] == "queued"
+        behind_id = str(behind.json()["run_id"])
+
+        provider.call_tool.set()
+        first_events = await client.get(f"/v1/runs/{first.json()['run_id']}/events")
+        assert "event: done" in first_events.text
+        events = await client.get(f"/v1/runs/{file_id}/events")
+        assert "event: done" in events.text
+
+        # The busy run took no steering note at all: neither the file nor
+        # the text queued behind it jumped into its reply.
+        assert provider.all_tool_texts[0] == [["tool result"], ["tool result"]]
+        # Exactly one more provider call, and it carries the file itself.
+        assert len(provider.messages) == 2
+        assert not any(turn.attachments for turn in provider.messages[0])
+        carried = [turn for turn in provider.messages[1] if turn.attachments]
+        assert len(carried) == 1
+        assert owner_text(carried[0]) == ""
+        [sent] = carried[0].attachments
+        assert (sent.id, sent.kind, sent.name) == (attachment_id, "image", "photo.jpg")
+        assert sent.data == (tmp_path / "attachments" / attachment_id).read_bytes()
+        # The text behind the file waited its turn, then steered the
+        # file run at its tool boundary, in order.
+        notes = [texts for texts in provider.all_tool_texts[1] if len(texts) > 1]
+        assert len(notes) == 1
+        assert "<owner_message>\nand Y\n</owner_message>" in notes[0][1]
+        history = (await client.get(path)).json()
+        assert sorted(row["text"] for row in history) == [
+            "",
+            "and Y",
+            "reply with X",
+            "reply with X",
+            "use the first plan",
+        ]
+        file_row = next(row for row in history if row["attachments"])
+        assert file_row["text"] == "" and file_row["run_state"] == "done"
+        assert "steered_into" not in file_row
+        assert [item["id"] for item in file_row["attachments"]] == [attachment_id]
+        behind_row = next(row for row in history if row["text"] == "and Y")
+        assert behind_row["run_state"] == "done"
+        assert behind_row["steered_into"] == file_id
+        assert first.json()["run_id"] != file_id != behind_id
+
+
 def test_parallel_tool_calls_deliver_the_owner_note_exactly_once(tmp_path: Path) -> None:
     asyncio.run(_parallel_tool_calls(tmp_path))
 
 
 async def _parallel_tool_calls(tmp_path: Path) -> None:
-    provider = _SteeringProvider(parallel=True)
-    async with _steering_client(tmp_path, provider, _OverlapEcho()) as client:
+    provider = SteeringProvider(parallel=True)
+    async with steering_client(tmp_path, provider, OverlapEcho()) as client:
         _, first_id, steered_id = await _busy_chat(client, provider)
         provider.call_tool.set()
         events = await client.get(f"/v1/runs/{first_id}/events")

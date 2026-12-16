@@ -19,7 +19,7 @@ enum DrawerChatsAvailability: Equatable {
 /// The drawer behind the menu button: the assistant's name, the tabs, the
 /// side chats, and the footer with settings, search and compose.
 ///
-/// See `docs/design.md`, "Drawer (menu)". The drawer slides over the chat from the left.
+/// See `docs/design/drawer.md`, "Drawer (menu)". The drawer slides over the chat from the left.
 struct DrawerView: View {
 
     let tabs: [DrawerTab]
@@ -148,8 +148,10 @@ struct DrawerView: View {
         }
     }
 
-    /// One destination: a 40 pt row in a 44 pt touch target, with the current one in a
+    /// One destination: at least a 40 pt row in a 44 pt touch target, with the current one in a
     /// `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides.
+    /// Minimum heights, not fixed ones, so the row grows with Dynamic Type
+    /// instead of clipping a larger label.
     private func tabRow(_ tab: DrawerTab) -> some View {
         Button {
             onSelect(tab.id)
@@ -159,7 +161,7 @@ struct DrawerView: View {
                 MaxTheme.verbatim(tab.title, style: .body)
                 Spacer(minLength: 0)
             }
-            .frame(height: MaxTheme.Spacing.drawerRowHeight)
+            .frame(minHeight: MaxTheme.Spacing.drawerRowHeight)
             .background {
                 if tab.id == selectedID {
                     Capsule()
@@ -168,7 +170,7 @@ struct DrawerView: View {
                         .padding(.trailing, -DrawerMetrics.selectedHighlightTrailingOverhang)
                 }
             }
-            .frame(height: DrawerMetrics.rowTouchHeight)
+            .frame(minHeight: DrawerMetrics.rowTouchHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -237,7 +239,7 @@ struct DrawerView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 14, height: 14)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(text, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
@@ -254,32 +256,35 @@ struct DrawerView: View {
     /// Settings always opens; search and compose need the Mac, so they wait
     /// for the connection, dimmed, instead of failing on the first send.
     private var footer: some View {
-        HStack(spacing: 12) {
-            CircleIconButton(
-                icon: .settings,
-                label: String(localized: "Open settings"),
-                diameter: drawerButtonSize,
-                action: onSettings
-            )
-            .accessibilityIdentifier("drawer-open-settings")
-            searchField
+        // One glass container, so the settings circle, the search capsule
+        // and the compose circle blend as one material.
+        MaxGlassContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                CircleIconButton(
+                    icon: .settings,
+                    label: String(localized: "Open settings"),
+                    diameter: drawerButtonSize,
+                    action: onSettings
+                )
+                .accessibilityIdentifier("drawer-open-settings")
+                searchField
+                    .disabled(chatsAvailability == .unreachable)
+                    .opacity(chatsAvailability == .unreachable ? 0.5 : 1)
+                CircleIconButton(
+                    icon: .squarePen,
+                    label: String(localized: "Start a new chat"),
+                    diameter: drawerButtonSize,
+                    action: onNewChat
+                )
+                .accessibilityIdentifier("drawer-new-chat")
                 .disabled(chatsAvailability == .unreachable)
                 .opacity(chatsAvailability == .unreachable ? 0.5 : 1)
-            CircleIconButton(
-                icon: .squarePen,
-                label: String(localized: "Start a new chat"),
-                diameter: drawerButtonSize,
-                action: onNewChat
-            )
-            .accessibilityIdentifier("drawer-new-chat")
-            .disabled(chatsAvailability == .unreachable)
-            .opacity(chatsAvailability == .unreachable ? 0.5 : 1)
+            }
         }
     }
 
     /// The search capsule, a real field: typing filters the side chats. The
-    /// same `surface` fill, hairline and shadow as the circles beside it, so
-    /// the footer reads as one family.
+    /// same glass as the circles beside it, so the footer reads as one family.
     private var searchField: some View {
         HStack(spacing: 8) {
             MaxIcon.search.image
@@ -303,8 +308,8 @@ struct DrawerView: View {
             .accessibilityLabel("Search chats")
         }
         .padding(.horizontal, 14)
-        .frame(height: drawerButtonSize)
-        .maxRaisedSurface(Capsule(), fill: .surface, border: .separator)
+        .frame(minHeight: drawerButtonSize)
+        .maxGlassSurface(Capsule())
     }
 
     /// The footer circles, at the sheet's 44 pt size.

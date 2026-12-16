@@ -5,26 +5,30 @@ Pure policy, ported in spirit from Dot's safe-command list
 to ``docs/architecture/hands.md``: Dot's 5,230-line parser is not ported.
 The boundary is taint plus the sandbox profile; this classification only
 labels the approval card and decides whether a command may run without
-asking, so anything it cannot read as one simple allowlisted command asks.
+asking, so anything it cannot read as allowlisted commands joined by
+pipes or lists asks.
 
-Kinds: ``safe`` (one allowlisted command, no metacharacters, no denied
-flag; runs without asking only in a clean chat), ``run_commands``
-(everything else), ``delete``/``send`` (destructive writes and network
-senders, mapped to those categories), ``always_ask`` (``osascript``) and
-``refused`` (an empty command, and ``sudo`` by a raw ``\\bsudo\\b`` sweep
-over the whole line, so ``$'...'`` or a quoted ``$()`` cannot hide it;
-over-refusing ``echo sudo`` is the accepted cost, review-424-r5). A line
-carries the union of its segments' kinds (r4), and an embedded line
-(``sh -c``, ``env -S``, ``script -c``, ``eval``, ``find -exec``, a git
-``!`` alias) is classified as a full line and unioned in, never
-flattened (r5). ``safe`` is whole-line only: a nested ``ls`` contributes
-no kind, so its wrapper still asks.
+Kinds: ``safe`` (allowlisted commands joined only by ``|``, ``;`` or
+``&``, no other metacharacters, no denied flag; runs without asking only
+in a clean chat), ``run_commands`` (everything else),
+``delete``/``send`` (destructive writes and network senders, mapped to
+those categories), ``always_ask`` (``osascript``) and ``refused`` (an
+empty command, and ``sudo`` by a raw ``\\bsudo\\b`` sweep over the whole
+line, so ``$'...'`` or a quoted ``$()`` cannot hide it; over-refusing
+``echo sudo`` is the accepted cost, review-424-r5). A line carries the
+union of its segments' kinds (r4), and an embedded line (``sh -c``,
+``env -S``, ``script -c``, ``eval``, ``find -exec``, a git ``!`` alias)
+is classified as a full line and unioned in, never flattened (r5).
+``safe`` is whole-line only: a nested ``ls`` contributes no kind, so its
+wrapper still asks.
 """
 
 import re
 import shlex
+from collections.abc import Callable
 from dataclasses import dataclass
 
+from maxd.shell.allowlist import READERS, SYSTEM_CHECKS, system_check_reads
 from maxd.shell.command_word import Embedded, unwrap
 from maxd.shell.flags import flag_denied
 from maxd.shell.patterns import (
@@ -35,10 +39,17 @@ from maxd.shell.patterns import (
     is_send,
     redirect_writes,
 )
-from maxd.shell.quoting import for_shlex
-from maxd.shell.substitution import substitutions
+from maxd.shell.quoting import comment_views, for_shlex, format_for_shlex
+from maxd.shell.substitution import scan_expansions
 
-__all__ = ["SAFE_COMMANDS", "ShellKind", "ShellVerdict", "classify_shell", "primary_kind"]
+__all__ = [
+    "SAFE_COMMANDS",
+    "ShellKind",
+    "ShellVerdict",
+    "classify_shell",
+    "primary_kind",
+    "segment_words",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,79 +66,11 @@ class ShellVerdict:
         return primary if primary is not None else "run_commands"
 
 
-#: Read-only commands that may run without asking, trimmed from Dot's
-#: list: no ``awk``/``less``/``more``/``printenv``, no ``open``/``say``,
-#: no state-mutating builtins, no ``ps``, no ``sysctl``.
-SAFE_COMMANDS: frozenset[str] = frozenset(
-    {
-        "ls",
-        "cat",
-        "head",
-        "tail",
-        "wc",
-        "sort",
-        "uniq",
-        "cut",
-        "tr",
-        "grep",
-        "egrep",
-        "fgrep",
-        "rg",
-        "fd",
-        "pwd",
-        "echo",
-        "printf",
-        "date",
-        "which",
-        "whereis",
-        "type",
-        "whoami",
-        "id",
-        "uname",
-        "sw_vers",
-        "hostname",
-        "df",
-        "du",
-        "pgrep",
-        "stat",
-        "file",
-        "diff",
-        "cmp",
-        "basename",
-        "dirname",
-        "realpath",
-        "readlink",
-        "true",
-        "false",
-        "test",
-        "[",
-        "[[",
-        "sleep",
-        "seq",
-        "jq",
-        "yq",
-        "column",
-        "nl",
-        "tac",
-        "rev",
-        "md5",
-        "shasum",
-        "sha256sum",
-        "lsof",
-        "uptime",
-        "vm_stat",
-        "ioreg",
-        "system_profiler",
-        "mdfind",
-        "mdls",
-        "xxd",
-        "hexdump",
-        "strings",
-        "od",
-        "base64",
-        "tree",
-    }
-)
+#: Every allowlisted name; each is safe only in its read forms.
+SAFE_COMMANDS: frozenset[str] = READERS | SYSTEM_CHECKS
+
+#: Joiners allowed between safe segments (task 719).
+_LIST_CHARACTERS = frozenset(";|&")
 
 #: Characters making a line more than one simple command; never safe.
 _METACHARACTERS = frozenset("$\\;|&<>\n\r`(){}")
@@ -157,6 +100,9 @@ _SEPARATORS = frozenset(
         "always",
     }
 )
+
+#: Characters shlex may merge when a group immediately follows an operator.
+_GROUP_PUNCTUATION = frozenset(";|&()")
 
 #: Primary-kind precedence: most specific card summary first (r4).
 _PRIMARY_ORDER: tuple[ShellKind, ...] = (
@@ -190,23 +136,54 @@ def _verdict(kinds: frozenset[ShellKind]) -> ShellVerdict:
     return ShellVerdict(kinds, reason)
 
 
-def _segments(command: str) -> list[list[str]] | None:
-    """Segments of words split on shell separators; ``None`` when the
-    line does not tokenize (nothing unreadable is ever safe)."""
-    lexer = shlex.shlex(for_shlex(command), posix=True, punctuation_chars=";|&<>()`")
+def _words(line: str) -> list[str] | None:
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=";|&<>()`")
     lexer.whitespace_split = True
     lexer.commenters = ""
     try:
-        words = list(lexer)
+        return list(lexer)
     except ValueError:
         return None
+
+
+def _legacy_separator(word: str) -> bool:
+    return word in _SEPARATORS
+
+
+def _operator_run(word: str) -> bool:
+    return _legacy_separator(word) or (bool(word) and _GROUP_PUNCTUATION.issuperset(word))
+
+
+def _split_words(words: list[str], is_separator: Callable[[str], bool]) -> list[list[str]]:
     segments: list[list[str]] = [[]]
     for word in words:
-        if word in _SEPARATORS:
+        if is_separator(word):
             segments.append([])
         else:
             segments[-1].append(word)
     return [segment for segment in segments if segment]
+
+
+def segment_words(command: str) -> list[list[str]] | None:
+    """Return the normalized groups, or None when tokenization fails."""
+    words = _words(for_shlex(command))
+    return None if words is None else _split_words(words, _operator_run)
+
+
+def _segment_views(command: str) -> list[list[list[str]] | None]:
+    views: list[list[list[str]] | None] = []
+    for line in comment_views(command):
+        words = _words(format_for_shlex(line))
+        if words is None:
+            views.append(None)
+            continue
+        # shlex has removed quoting. Preserve the legacy view rather than
+        # letting a possible quoted punctuation argument erase a label.
+        for rule in (_legacy_separator, _operator_run):
+            segments = _split_words(words, rule)
+            if segments not in views:
+                views.append(segments)
+    return views
 
 
 def _is_safe_segment(words: list[str]) -> bool:
@@ -227,6 +204,8 @@ def _is_safe_segment(words: list[str]) -> bool:
     if name == "date" and any(argument[:1].isdigit() for argument in arguments):
         # ``date MMDDhhmm`` sets the clock; a format starts with ``+``.
         return False
+    if not system_check_reads(name, arguments):
+        return False
     if name == "sleep":
         # A safe sleep ends inside the synchronous cap; a longer one is
         # background work and asks like any other command.
@@ -238,9 +217,12 @@ def _is_safe_segment(words: list[str]) -> bool:
 
 
 def _is_safe(command: str, segments: list[list[str]]) -> bool:
-    """Whether the line is one simple allowlisted command."""
+    """Whether the line is safe segments joined only by pipes, lists or
+    ``&`` (task 719: ``ps -Ao pcpu,comm -r | head -n 12`` reads only)."""
     return (
-        len(segments) == 1 and _METACHARACTERS.isdisjoint(command) and _is_safe_segment(segments[0])
+        bool(segments)
+        and _METACHARACTERS.isdisjoint(set(command) - _LIST_CHARACTERS)
+        and all(_is_safe_segment(segment) for segment in segments)
     )
 
 
@@ -317,15 +299,29 @@ def _classify(command: str, depth: int, seen: frozenset[str]) -> ShellVerdict:
     if re.search(r"\bsudo\b", command):
         # Raw sweep (r5): unreadable quoting cannot hide sudo.
         return _verdict(frozenset({"refused"}))
-    segments = _segments(command)
-    if segments is None:
-        if re.search(r"\bosascript\b", command):
-            return _verdict(frozenset({"always_ask"}))
-        return ShellVerdict(
-            frozenset({"run_commands"}), "A command the classification cannot read."
-        )
-    if _is_safe(command, segments):
+    views = _segment_views(command)
+    if all(view is not None and _is_safe(command, view) for view in views):
         return _verdict(frozenset({"safe"}))
+    kinds: set[ShellKind] = set()
+    for view in views:
+        if view is None:
+            kinds.add("run_commands")
+            if re.search(r"\bosascript\b", command):
+                kinds.add("always_ask")
+        else:
+            kinds |= _segment_labels(view, depth, seen)
+    expansions = scan_expansions(command)
+    for body in expansions.bodies:
+        kinds |= _nested_kinds(body, depth, seen)
+    if expansions.opaque_evaluation:
+        kinds.update(("delete", "send", "run_commands"))
+    kinds.discard("safe")  # safe is whole-line only (review-424-r5)
+    if "refused" in kinds:
+        return _verdict(frozenset({"refused"}))
+    return _verdict(frozenset(kinds or {"run_commands"}))
+
+
+def _segment_labels(segments: list[list[str]], depth: int, seen: frozenset[str]) -> set[ShellKind]:
     kinds: set[ShellKind] = set()
     find_open = False
     for segment in segments:
@@ -340,9 +336,4 @@ def _classify(command: str, depth: int, seen: frozenset[str]) -> ShellVerdict:
         find_open = (name == "find" or (find_open and segment[0].startswith("-"))) and any(
             word in arguments or word in segment for word in ("-exec", "-execdir", "-ok", "-okdir")
         )
-    for body in substitutions(command):  # "$(rm f)" too (review-424-r6)
-        kinds |= _nested_kinds(body, depth, seen)
-    kinds.discard("safe")  # safe is whole-line only (review-424-r5)
-    if "refused" in kinds:
-        return _verdict(frozenset({"refused"}))
-    return _verdict(frozenset(kinds or {"run_commands"}))
+    return kinds

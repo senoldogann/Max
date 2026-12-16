@@ -37,6 +37,7 @@ ROUTES: tuple[Route, ...] = (
     _route("health", "GET", "/v1/health", "HealthOut", "json"),
     _route("version", "GET", "/v1/version", "VersionOut", "json"),
     _route("permissions", "GET", "/v1/permissions", "Permissions", "json"),
+    _route("permission-request", "POST", "/v1/permissions/request", "Permissions", "json"),
     _route("conversations-create", "POST", "/v1/conversations", "ConversationOut", "json"),
     _route("conversations", "GET", "/v1/conversations", "[ConversationOut]", "json"),
     _route(
@@ -118,12 +119,38 @@ ROUTES: tuple[Route, ...] = (
     _route("schedule-delete", "DELETE", "/v1/schedules/{schedule_id}", "Void", "void"),
     _route("scheduler-hold", "GET", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
+    _route(
+        "message-send-located",
+        "PUT",
+        "/v1/conversations/{conversation_id}/located-messages/{message_id}",
+        "CreatedRun",
+        "json",
+    ),
+    _route("turn-location", "GET", "/v1/turn-location", "TurnLocationSetting", "json"),
+    _route("turn-location-set", "PUT", "/v1/turn-location", "TurnLocationSetting", "json"),
     _route("privacy", "GET", "/v1/privacy", "PrivacySummary", "json"),
     _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
+    _route("chrome-history", "GET", "/v1/privacy/chrome-history", "ChromeHistoryStatus", "json"),
+    _route(
+        "chrome-history-consent",
+        "PUT",
+        "/v1/privacy/chrome-history/consent",
+        "ChromeHistoryStatus",
+        "json",
+    ),
+    _route(
+        "chrome-history-import",
+        "POST",
+        "/v1/privacy/chrome-history/import",
+        "ChromeHistoryImport",
+        "json",
+    ),
     # A zip the app saves to a file and never decodes: only its status is recorded.
     _route("privacy-export", "GET", "/v1/privacy/export", "Void", "void"),
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
     _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
+    _route("library", "GET", "/v1/library", "[LibraryItem]", "json"),
+    _route("needs-you", "GET", "/v1/needs-you", "NeedsYouList", "json"),
     _route("ideas", "GET", "/v1/ideas", "[Idea]", "json"),
     _route("ideas-refresh", "POST", "/v1/ideas/refresh", "CreatedRun", "json"),
     _route("idea-dismiss", "POST", "/v1/ideas/{idea_id}/dismiss", "Void", "void"),
@@ -152,6 +179,27 @@ ROUTES: tuple[Route, ...] = (
     _route("device-revoke", "DELETE", "/v1/devices/{device_id}", "Void", "void"),
     _route("device-rename", "PATCH", "/v1/devices/{device_id}", "Void", "void"),
     _route("push-token", "PUT", "/v1/devices/me/push-token", "Void", "void"),
+    _route(
+        "live-activity-start-token",
+        "PUT",
+        "/v1/devices/me/live-activity-start-token",
+        "Void",
+        "void",
+    ),
+    _route(
+        "live-activity-start-token-clear",
+        "DELETE",
+        "/v1/devices/me/live-activity-start-token",
+        "Void",
+        "void",
+    ),
+    _route(
+        "live-activity-run-token",
+        "PUT",
+        "/v1/runs/{run_id}/live-activity-token",
+        "Void",
+        "void",
+    ),
     _route("report", "PUT", "/v1/reports/{id}", "Void", "void"),
     _route("secret-requests", "GET", "/v1/secret-requests", "[SecretRequest]", "json"),
     _route(
@@ -178,6 +226,28 @@ ROUTES: tuple[Route, ...] = (
     _route("settings", "GET", "/v1/settings", "EngineSettingsOut", "json"),
     _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
+    _route(
+        "browser-import-chrome",
+        "POST",
+        "/v1/browser/import-chrome",
+        "ChromeImportResult",
+        "json",
+    ),
+    _route(
+        "browser-sign-in-window",
+        "POST",
+        "/v1/browser/sign-in-window",
+        "SignInWindowResult",
+        "json",
+    ),
+    # A card picture's bytes: no JSON body to decode, so the fixture
+    # records the status only, as a void route's does (task 626).
+    _route("card-picture", "GET", "/v1/media/{media_id}", "Data", "void"),
+    # Composer attachments (task 574): the upload's receipt and the
+    # delete answer no body the client decodes, so both record the
+    # status only. The read is the "attachment-read" bytes row above.
+    _route("attachment-upload", "PUT", "/v1/attachments/{attachment_id}", "Void", "void"),
+    _route("attachment-delete", "DELETE", "/v1/attachments/{attachment_id}", "Void", "void"),
 )
 
 #: Routes in the schema MaxKit does not call. Each needs its reason;
@@ -187,10 +257,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
-    ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
-    ("DELETE", "/v1/attachments/{attachment_id}"): (
-        "no MaxKit call site deletes an attachment yet"
-    ),
     ("GET", "/v1/pairing/events"): "the pairing stream is not opened through MaxClient",
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (
@@ -199,12 +265,36 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
     ),
+    ("GET", "/v1/push-preferences"): (
+        "the Notifications settings pane lands in a later task; "
+        "no MaxKit call site lists the switches"
+    ),
+    ("PUT", "/v1/push-preferences/{kind}"): (
+        "the Notifications settings pane lands in a later task; no MaxKit call site moves a switch"
+    ),
+    ("GET", "/v1/providers/{provider_id}/models"): (
+        "the apps slice adds the MaxKit client behind the provider_models capability"
+    ),
     ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
     ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site rotates a hook secret yet"
     ),
     ("DELETE", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site removes a hook secret yet"
+    ),
+    ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
+    ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
+    ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
+    ("GET", "/v1/browser/profiles"): "no MaxKit call site lists browser profiles yet",
+    ("POST", "/v1/browser/profiles"): "no MaxKit call site adds a browser profile yet",
+    ("PUT", "/v1/browser/profiles/in-use"): (
+        "no MaxKit call site switches the browser profile in use yet"
+    ),
+    ("PUT", "/v1/browser/profiles/{name}/zoom"): (
+        "no MaxKit call site sets a browser profile's zoom yet"
+    ),
+    ("DELETE", "/v1/browser/profiles/{name}"): (
+        "no MaxKit call site deletes a browser profile yet"
     ),
 }
 
@@ -228,6 +318,7 @@ _CATEGORIES = (
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 )
 _DETAIL_KINDS = (
     "owner_stopped",
@@ -242,6 +333,7 @@ _DETAIL_KINDS = (
     "timed_out_scheduled",
     "timed_out_tidy",
     "timed_out_text_job",
+    "timed_out_silent",
 )
 _ERROR_CODES = (
     "auth",
@@ -254,6 +346,8 @@ _ERROR_CODES = (
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
+    "owner_hold_expired",
 )
 _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
@@ -272,7 +366,8 @@ _STEP_KINDS = (
 )
 _STEP_REASONS = (
     *("owner_denied", "approval_expired", "already_asking", "policy_blocked"),
-    *("policy_unreadable", "hard_denied", "owner_control", "run_ended", "cancelled"),
+    *("policy_unreadable", "hard_denied", "unshowable", "owner_control", "run_ended"),
+    "cancelled",
     "tool_error",
 )
 
@@ -282,6 +377,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("activity", "[].icon", ("chat", "clock", "alert")),
     _slot("activity", "[].state", ("waiting", "running", "finished", "failed", "interrupted")),
     _slot("activity", "[].engine_title_kind", ("ideas", "memory_tidy")),
+    _slot("activity", "[].outcome_kind", _TEXT_KINDS),
     _slot(
         "activity",
         "[].actions[]",
@@ -323,6 +419,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "memory_edit",
             "goal_read",
             "goal_update",
+            "schedule_create",
             "generic",
         ),
     ),
@@ -359,6 +456,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "memory_edit",
             "goal_read",
             "goal_update",
+            "schedule_create",
             "generic",
         ),
     ),
@@ -367,15 +465,20 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("conversations", "[].title_kind", ("literal", "ideas", "memory_tidy")),
     _slot("conversations", "[].preview_kind", _TEXT_KINDS),
     _slot("conversations", "[].approval_mode", ("full_auto", "ask_risky")),
-    _slot("messages", "[].attachments[].kind", ("image", "pdf", "text")),
+    _slot("messages", "[].attachments[].kind", ("image", "pdf", "text", "video")),
     _slot("messages", "[].run_state", _RUN_STATES),
     _slot("messages", "[].text_kind", _TEXT_KINDS),
     _slot("messages", "[].failure.code", _ERROR_CODES),
     _slot("messages", "[].failure.error_detail.kind", _DETAIL_KINDS),
+    _slot("messages", "[].reply_to.author", ("owner", "max", "schedule", "idea")),
+    _slot("messages", "[].reply_to.item.type", ("card", "question", "page")),
     _slot("devices", "[].kind", ("local", "paired")),
     _slot("feed", "[].status", ("done", "failed", "interrupted")),
     _slot("feed", "[].title_kind", ("prompt", "scheduled")),
     _slot("feed", "[].error_detail.kind", _DETAIL_KINDS),
+    _slot("library", "[].kind", ("file", "media")),
+    _slot("library", "[].source", ("you", "max", "web")),
+    _slot("needs-you", ".items[].kind", ("approval", "question", "blocked")),
     _slot("goals", "[].status", ("tracking", "active", "done")),
     _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),
@@ -406,6 +509,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("run-steps", ".groups[].steps[].reason", _STEP_REASONS),
     _slot("permissions", ".accessibility", ("granted", "denied")),
     _slot("permissions", ".screen_recording", ("granted", "denied")),
+    _slot("permissions", ".contacts", ("granted", "denied", "not_asked", "limited")),
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
     _slot("permissions", ".full_disk_access", ("granted", "denied")),
@@ -420,10 +524,12 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("schedules", "[].provider", _PROVIDERS),
     _slot("schedules", "[].blocked.provider", _PROVIDERS),
     _slot("schedules", "[].effort", _EFFORTS),
+    _slot("schedules", "[].created_by", ("owner", "agent")),
     _slot("secret-requests", "[].kind", ("password", "api_key", "code")),
     _slot("secret-requests", "[].status", ("pending", "saved", "cancelled", "expired")),
     _slot("secret-requests", "[].decided_credential_kind", ("bearer", "device_proof")),
     _slot("message-send", ".run_state", _RUN_STATES),
+    _slot("message-send-located", ".run_state", _RUN_STATES),
     _slot("message-edit", ".run_state", _RUN_STATES),
     _slot("message-regenerate", ".run_state", _RUN_STATES),
 )
@@ -464,6 +570,7 @@ RUN_ERROR_PAIRS: tuple[tuple[str, str], ...] = (
     ("timed_out", "timed_out_scheduled"),
     ("timed_out", "timed_out_tidy"),
     ("timed_out", "timed_out_text_job"),
+    ("timed_out", "timed_out_silent"),
     ("unavailable", "schedule_provider_mismatch"),
     ("unavailable", "desktop_locked"),
     ("unavailable", "display_asleep"),

@@ -58,6 +58,7 @@ def test_lists_by_last_message_newest_first(
             "approval_mode": "full_auto",
             "origin": "chat",
             "title_kind": "literal",
+            "tainted": False,
             "display_title": "Çay planı ☕",
             "last_message_at": reply.created_at,
             "preview": "One two",
@@ -142,6 +143,7 @@ def test_rename_keeps_activity_and_requires_device_auth(
             "approval_mode": "full_auto",
             "origin": "chat",
             "title_kind": "literal",
+            "tainted": False,
             "display_title": "Çay 🍵",
             "last_message_at": message.created_at,
             "preview": "History",
@@ -195,7 +197,7 @@ def test_origin_is_scheduled_only_for_a_scheduled_slots_conversation(
     assert scheduled_row["display_title"] == "Summarize"
     # The store reads the same origin back for one conversation.
     assert store.get_conversation(chat.id) is not None
-    assert store.get_conversation(scheduled_run.conversation_id) is not None
+    assert store.get_conversation(scheduled_run.require_conversation_id()) is not None
     origins = {summary.id: summary.origin for summary in store.list_conversations(None)}
     assert origins == {chat.id: "chat", scheduled_run.conversation_id: "scheduled"}
 

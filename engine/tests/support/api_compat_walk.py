@@ -95,19 +95,28 @@ def _additional(
     return _r.both("unclassified", "unclassified", f"{where}: additionalProperties changed")
 
 
-def _gated_goal_parent(context: Context, where: str, required: bool) -> bool:
-    """Task 244: these two writes only send parent_id when version advertises it.
+#: Optional request fields an app sends only when the version answer
+#: advertises the named boolean capability, true by default. Task 244: the
+#: goal writes send parent_id only under goal_hierarchy. Task 641: a message
+#: carries reply_to only under reply_to. This is deliberately a closed list,
+#: not a generic exception for optional request fields; each client-side
+#: guard has its own MaxKit test.
+_GATED_REQUEST_FIELDS: dict[str, str] = {
+    "POST /v1/goals request.parent_id": "goal_hierarchy",
+    "PATCH /v1/goals/{goal_id} request.parent_id": "goal_hierarchy",
+    "POST /v1/conversations/{conversation_id}/messages request.reply_to": "reply_to",
+    "PUT /v1/conversations/{conversation_id}/messages/{message_id} request.reply_to": "reply_to",
+    "POST /v1/approvals/{approval_id}/decision request.always_allow_site": "always_allow_site",
+}
 
-    This is deliberately not a generic exception for optional request fields.
-    The client-side guard has a separate MaxKit test.
-    """
-    if required or where not in {
-        "POST /v1/goals request.parent_id",
-        "PATCH /v1/goals/{goal_id} request.parent_id",
-    }:
+
+def _gated_goal_parent(context: Context, where: str, required: bool) -> bool:
+    """Whether ``where`` is a listed request field its capability advertises."""
+    name = _GATED_REQUEST_FIELDS.get(where)
+    if required or name is None:
         return False
     version = _s.obj(context.head_components.get("VersionOut"))
-    capability = _s.obj(_s.obj(version.get("properties")).get("goal_hierarchy"))
+    capability = _s.obj(_s.obj(version.get("properties")).get(name))
     return capability.get("type") == "boolean" and capability.get("default") is True
 
 

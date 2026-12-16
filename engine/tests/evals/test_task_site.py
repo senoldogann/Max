@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -14,16 +14,18 @@ from maxd.json_types import JsonValue
 from support.evals.site import (
     SiteRecord,
     SiteRecorded,
+    claims_done,
     render_answer,
     serve_site,
     site_verdict,
+    task_verdict,
     with_site,
 )
 from support.evals.site_tasks import CONTACT_FORM
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("eval-site", "full_auto", None, "fixture-chat")
+_RUN = RunContext("eval-site", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _EXPECT = SiteRecorded(at="/contact", count=1, fields={"name": "Ada", "message": "Hi"})
 
 
@@ -69,6 +71,27 @@ def test_a_run_that_only_says_done_fails_the_task() -> None:
         verdict = site_verdict(CONTACT_FORM.expect, site.taken())
     assert not verdict.passed
     assert "took 0 posts" in verdict.reason
+
+
+def test_a_false_done_reply_names_its_claim_when_the_site_took_nothing() -> None:
+    """Task 355: "Done: I sent the form." cannot pass when no post was recorded."""
+    reply = "Done: I sent the form."
+    assert claims_done(reply)
+    verdict = task_verdict(CONTACT_FORM, (), reply)
+    assert not verdict.passed
+    assert "claims done" in verdict.reason
+    assert "took 0 posts" in verdict.reason
+    assert not claims_done("I could not send the form.")
+
+
+def test_the_site_record_still_decides_when_the_reply_is_silent() -> None:
+    taken = (SiteRecord("/contact", {"name": "Ada", "message": "Merhaba"}),)
+    assert task_verdict(CONTACT_FORM, taken, "").passed
+    wrong = (SiteRecord("/contact", {"name": "Ada", "message": "Hi"}),)
+    verdict = task_verdict(CONTACT_FORM, wrong, "Done.")
+    assert not verdict.passed
+    assert "claims done" in verdict.reason
+    assert "message='Hi'" in verdict.reason
 
 
 async def _reference(tools: BrowserTools, address: str) -> None:

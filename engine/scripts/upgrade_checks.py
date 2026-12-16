@@ -13,6 +13,7 @@ from upgrade_data import POLICY_CHOICES
 from upgrade_ideas import is_starter
 from upgrade_json import JsonObject, optional_text
 from upgrade_manifest import Manifest, row_differences, row_id
+from upgrade_runs import RunHistory
 
 #: STARTER_IDEA_CRON (upgrade_ideas) names the morning summary starter
 #: by its slot: stable-20261211 has no such idea and the new engine
@@ -147,13 +148,19 @@ def _settings_checks(before: Manifest, now: Manifest) -> list[Check]:
 
 
 def report_checks(
-    before: Manifest, row: JsonObject | None, screenshot_sha256: str | None
+    before: Manifest,
+    row: JsonObject | None,
+    screenshot_sha256: str | None,
+    *,
+    screenshot_read: bool = True,
 ) -> list[Check]:
     """The stored report row and screenshot file, compared before any
-    re-PUT can repair them (task 364 re-check N1). Row and screenshot
-    are compared independently: a lost file never hides a changed row
-    (round 4), and a column only the new engine stores is a new
-    field, reported like a new API field, not a failure."""
+    re-PUT can repair them. Row and screenshot are compared
+    independently: a lost file never hides a changed row, and a column
+    only the new engine stores is a new field, reported like a new API
+    field, not a failure. A screenshot that could not be read
+    (``screenshot_read`` False) is not compared, so no digest line is
+    invented beside the read error the caller reports."""
     problems: list[str] = []
     added: list[str] = []
     if before.report_row is None:
@@ -167,7 +174,7 @@ def report_checks(
             elif type(row[key]) is not type(value) or row[key] != value:
                 problems.append(f"{key}: {value!r} -> {row[key]!r}")
         added = sorted(set(row) - set(before.report_row))
-    if before.report_screenshot_sha256 != screenshot_sha256:
+    if screenshot_read and before.report_screenshot_sha256 != screenshot_sha256:
         problems.append(
             f"screenshot sha256 {str(before.report_screenshot_sha256)[:12]} -> "
             f"{str(screenshot_sha256)[:12]}"
@@ -180,6 +187,16 @@ def report_checks(
     return checks
 
 
+def run_history_checks(before: RunHistory, now: RunHistory) -> list[Check]:
+    return [
+        check
+        for section in sorted(before.keys() | now.keys())
+        for check in _rows_check(
+            f"{section} unchanged", before.get(section, []), now.get(section, [])
+        )
+    ]
+
+
 def manifest_checks(before: Manifest, now: Manifest) -> list[Check]:
     checks: list[Check] = []
     checks += _rows_check(
@@ -188,6 +205,7 @@ def manifest_checks(before: Manifest, now: Manifest) -> list[Check]:
         [item.row for item in now.conversations],
     )
     checks += _messages_check(before, now)
+    checks += run_history_checks(before.run_history, now.run_history)
     checks += _rows_check("approvals unchanged", before.approvals, now.approvals)
     checks += _policy_checks(before, now)
     checks += _rows_check("goals unchanged", before.goals, now.goals)
