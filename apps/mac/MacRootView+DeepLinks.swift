@@ -7,7 +7,24 @@ import MaxKit
 /// link opens the same screen a click does. A conversation opens that
 /// chat, so a link copied from the phone lands where it landed there.
 extension MacRootView {
+    /// A link that needs the chat session waits for it instead of
+    /// dropping while the first connect is still answering (task 751);
+    /// a show link switches the sidebar row at once.
     func handleDeepLink(_ link: MaxDeepLink) {
+        for ready in pendingSessionLinks.offer(link, sessionReady: connection.session != nil) {
+            handleReadyDeepLink(ready)
+        }
+    }
+
+    /// The session arrived: handle what waited for it, oldest first.
+    func flushPendingSessionLinks() {
+        guard connection.session != nil else { return }
+        for link in pendingSessionLinks.sessionBecameReady() {
+            handleReadyDeepLink(link)
+        }
+    }
+
+    private func handleReadyDeepLink(_ link: MaxDeepLink) {
         switch link {
         case .ask(let question):
             askInChat(question)

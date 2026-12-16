@@ -45,7 +45,9 @@ Part of [Max design language](../design.md).
   the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
   policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where
   it was refused, drawn like a resolved approval card: the `surface` card, the category's bare icon (the shield when
-  the refusal carries no category), the step named as its card would have named it, and the reason in a `caption`
+  the refusal carries no category), the step named as its card would have named it — a generic card kind names the action from the
+  tool's activity label instead ("Using your Mac stopped"), falling back to the tool name, logged, when no label
+  exists yet — and the reason in a `caption`
   `textSecondary` line under it, where a resolved card says "Denied" — a policy block naming its categories. No
   buttons: there is nothing to decide. Equal adjacent rows collapse into one. An empty chat shows a spinner while it loads and, in a new chat, the
   mascot centred above a quiet "Bugün ne yapalım?", bobbing gently while

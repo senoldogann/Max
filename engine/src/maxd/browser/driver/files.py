@@ -22,7 +22,15 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
 
-from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Locator, Page
+from playwright.async_api import (
+    CDPSession,
+    Download,
+    ElementHandle,
+    FileChooser,
+    FilePayload,
+    Locator,
+    Page,
+)
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.cdp import cdp_on
@@ -41,6 +49,7 @@ from maxd.browser.driver.files_logic import (
     unique_name,
 )
 from maxd.browser.driver.inputs import FileInputCheck, FileInputs, InputFrame
+from maxd.browser.driver.shutdown import DRIVER_STOP_TIMEOUT_SECONDS, bounded_step
 from maxd.browser.driver.types import (
     BrowserConfig,
     BrowserDriverError,
@@ -122,6 +131,9 @@ class RunFiles:
         self._watching: dict[str, set[Page]] = {}
         self._too_large: dict[str, Counter[tuple[Page, str, str]]] = {}
         self._choosers: dict[str, FileChooser] = {}
+        #: Each tab's download-progress CDP session, detached when the
+        #: tab is forgotten (task 724, finding 3).
+        self._track_sessions: dict[Page, CDPSession] = {}
         #: Run id -> kept file name -> (source URL or ``None``, the
         #: kept file's device, its inode), the URL read when the
         #: download started (task 398; see ``_source_url``). The
@@ -164,9 +176,19 @@ class RunFiles:
         cdp = await page.context.new_cdp_session(page)
         send = cast(_Send, cdp.send)
         await send("Page.enable", {})
+        if page not in self._watching.get(run_id, ()):
+            # The tab closed while this attached: leave nothing behind.
+            await bounded_step("tab_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
+            return
+        previous = self._track_sessions.pop(page, None)
+        if previous is not None:
+            await bounded_step("tab_cdp_detach", previous.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
+        self._track_sessions[page] = cdp
         names: dict[str, tuple[str, str]] = {}
 
         def begin(event: JsonObject) -> None:
+            if page not in self._watching.get(run_id, ()):
+                return
             guid, url, name = event.get("guid"), event.get("url"), event.get("suggestedFilename")
             if isinstance(guid, str) and isinstance(url, str) and isinstance(name, str):
                 names[guid] = (url, name)
@@ -358,19 +380,44 @@ class RunFiles:
         path.write_bytes(png)
         return path
 
-    def forget(self, run_id: str) -> None:
+    async def forget_page(self, run_id: str, page: Page) -> None:
+        """One tab is gone: stop watching it, drop its chooser and its
+        download-progress session (task 724, finding 3). The run's
+        downloads and other tabs stay."""
+        watching = self._watching.get(run_id)
+        if watching is not None:
+            watching.discard(page)
+        too_large = self._too_large.get(run_id)
+        if too_large is not None:
+            for key in [key for key in too_large if key[0] is page]:
+                del too_large[key]
+        chooser = self._choosers.get(run_id)
+        if chooser is not None and chooser.page is page:
+            self._choosers.pop(run_id, None)
+        cdp = self._track_sessions.pop(page, None)
+        if cdp is not None:
+            await bounded_step("tab_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
+
+    async def forget(self, run_id: str) -> None:
         """The run ended: stop its downloads and drop its chooser."""
         for task in self._saving.pop(run_id, {}):
             task.cancel()
-        self._watching.pop(run_id, None)
+        pages = self._watching.pop(run_id, set())
         self._started.pop(run_id, None)
         self._too_large.pop(run_id, None)
         self._choosers.pop(run_id, None)
         self._download_sources.pop(run_id, None)
+        for page in pages:
+            cdp = self._track_sessions.pop(page, None)
+            if cdp is not None:
+                await bounded_step("tab_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
 
-    def clear(self) -> None:
+    async def clear(self) -> None:
         for run_id in tuple(self._watching):
-            self.forget(run_id)
+            await self.forget(run_id)
+        for page in tuple(self._track_sessions):
+            cdp = self._track_sessions.pop(page)
+            await bounded_step("tab_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
 
     def _on_chooser(self, run_id: str, chooser: FileChooser) -> None:
         self._choosers[run_id] = chooser

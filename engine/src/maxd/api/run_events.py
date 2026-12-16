@@ -12,9 +12,9 @@ from fastapi.sse import ServerSentEvent
 from maxd.api.approval_events import ApprovalRequestedEvent
 from maxd.api.auth import device_sessions, require_device_token
 from maxd.api.responses import RunEventOut, StartedEvent, run_event_from_json
+from maxd.api.run_launch import RunLauncher
 from maxd.approvals.full_text import supports_full_text
 from maxd.run_watchers import RunWatchers
-from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.run_wake import RunChangeWaiter
 
@@ -65,6 +65,7 @@ async def _stream_run_events(
     include_started: bool,
     watchers: RunWatchers,
     full_text_supported: bool = False,
+    launcher: RunLauncher | None = None,
 ) -> AsyncIterator[tuple[int | None, RunEventOut]]:
     """Yield persisted events after ``last_event_id``, then new ones live.
 
@@ -84,6 +85,19 @@ async def _stream_run_events(
             status, started, events = await asyncio.to_thread(
                 run_store.stream_batch, run_id, sent_id
             )
+            if (
+                needs_start
+                and started
+                and status == "running"
+                and launcher
+                and not launcher.is_active(run_id)
+            ):
+                # An HTTP claim can commit before the launcher owns it.
+                # A concurrent shutdown or stop may give it back instead.
+                async with launcher.stops.admissions:
+                    status, started, events = await asyncio.to_thread(
+                        run_store.stream_batch, run_id, sent_id
+                    )
             if revoked.is_set() or status is None:
                 return
             if needs_start and started:
@@ -122,10 +136,9 @@ async def _wait(waiter: RunChangeWaiter, revoked: asyncio.Event) -> None:
         revocation.cancel()
 
 
-def register_run_events(
-    protected: APIRouter, run_store: RunStore, settings: Settings, watchers: RunWatchers
-) -> None:
+def register_run_events(protected: APIRouter, launcher: RunLauncher, watchers: RunWatchers) -> None:
     """Register the resumable SSE route for run events."""
+    run_store = RunStore(launcher.settings.database_path)
 
     def _resolve_resume(request: Request, run_id: str) -> int:
         """Resolve the run and resume offset before streaming starts.
@@ -173,13 +186,14 @@ def register_run_events(
     ) -> AsyncIterator[ServerSentEvent]:
         with device_sessions(request).watch(device_id) as revoked, watchers.watching(run_id):
             async for event_id, event in _stream_run_events(
-                settings.database_path,
+                launcher.settings.database_path,
                 run_id,
                 last_event_id,
                 revoked,
                 include_started,
                 watchers,
                 supports_full_text(request.headers),
+                launcher,
             ):
                 yield ServerSentEvent(
                     data=event,
