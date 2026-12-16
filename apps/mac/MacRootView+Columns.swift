@@ -31,10 +31,9 @@ extension MacRootView {
     /// "Chats" top-left; top-right the status pill while the inspector is
     /// closed (its header shows the status while it is open, so the pill
     /// stands down, decision 3317) and the inspector's one toggle at the
-    /// trailing edge in both states (task 534). Goals and Schedules sit
-    /// in the page frame (step 5); the other destinations carry their own
-    /// titles until step 6, and the rail avatar's dot and badge carry
-    /// the state there.
+    /// trailing edge in both states (task 534). Every content page
+    /// sits in the page frame (steps 5 and 6), and the rail avatar's
+    /// dot and badge carry the state there.
     var column: some View {
         detail
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -54,22 +53,26 @@ extension MacRootView {
             }
             .overlay(alignment: .topTrailing) {
                 if selection == .chat {
-                    HStack(spacing: 8) {
-                        if !showInspector {
-                            MacStatusPill(
-                                session: connection.session,
-                                connectionState: railConnectionState,
-                                pendingApprovals: approvalNotifier.pendingCount,
-                                isInspectorShown: showInspector,
-                                onOpenInspector: toggleInspector,
-                                onOpenApprovals: { openApprovalsPanel(approvalID: nil) },
-                                onReconnect: retry
-                            )
-                        }
-                        if showsInspectorToggle {
-                            MacInspectorTogglePill(
-                                isInspectorShown: showInspector, action: toggleInspector
-                            )
+                    // The status pill and the inspector toggle are
+                    // neighbouring glass, so they share one container.
+                    MaxGlassContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            if !showInspector {
+                                MacStatusPill(
+                                    session: connection.session,
+                                    connectionState: railConnectionState,
+                                    pendingApprovals: approvalNotifier.pendingCount,
+                                    isInspectorShown: showInspector,
+                                    onOpenInspector: toggleInspector,
+                                    onOpenApprovals: { openApprovalsPanel(approvalID: nil) },
+                                    onReconnect: retry
+                                )
+                            }
+                            if showsInspectorToggle {
+                                MacInspectorTogglePill(
+                                    isInspectorShown: showInspector, action: toggleInspector
+                                )
+                            }
                         }
                     }
                     .padding(.trailing, 16)
@@ -314,7 +317,7 @@ extension MacRootView {
     @ViewBuilder
     var activityColumn: some View {
         if let activitySession {
-            ActivityScreen(
+            MacActivityPage(
                 session: activitySession,
                 onOpenApproval: openApprovalFromActivity,
                 onOpenConversation: { openSideChat($0) }
@@ -329,7 +332,7 @@ extension MacRootView {
     @ViewBuilder
     var feedColumn: some View {
         if let feedSession {
-            MacFeedScreen(
+            MacFeedPage(
                 session: feedSession,
                 onOpenConversation: { openSideChat($0, runID: $1) },
                 onOpenSchedules: { selection = .schedules }
@@ -344,7 +347,7 @@ extension MacRootView {
     @ViewBuilder
     var ideasColumn: some View {
         if let ideasSession {
-            MacIdeasScreen(session: ideasSession, onCompose: composeInChat, onStart: composeInNewChat)
+            MacIdeasPage(session: ideasSession, onCompose: composeInChat, onStart: composeInNewChat)
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

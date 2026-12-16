@@ -17,7 +17,7 @@ is a lighter shade than its dark bubble and carries a dark glyph.
 
 | Swatch | Bubble light / dark | On bubble | Accent light / dark | On accent light / dark |
 |---|---|---|---|---|
-| `ink` (default) | `#111111` / `#F5F5F5` | `background` | `textPrimary` | `background` |
+| `ink` (default) | `#EFEFF1` / `#2C2C2E` | `textPrimary` | `textPrimary` | `background` |
 | `blue` | `#1D5FD6` / `#2F6FDE` | `#FFFFFF` | `#1D5FD6` / `#7FB0F5` | `#FFFFFF` / `#111111` |
 | `violet` | `#6D28D9` / `#7C3AED` | `#FFFFFF` | `#6D28D9` / `#B79CFA` | `#FFFFFF` / `#111111` |
 | `teal` | `#0F766E` / `#128277` | `#FFFFFF` | `#0F766E` / `#5EEAD4` | `#FFFFFF` / `#111111` |

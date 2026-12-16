@@ -83,6 +83,10 @@ class ApprovalOut(ResponseModel):
     title_args: ApprovalTitleArgsOut = ApprovalTitleArgsOut()
     icon: ApprovalIcon = "generic"
     details: list[ApprovalDetailOut] = []  # noqa: RUF012 - pydantic copies the default
+    #: The "Always allow this site" offer (task 246): the exact
+    #: ``scheme://host`` a rule would name, null when the card carries
+    #: no offer. Additive optional; listed in optional-response-fields.
+    always_allow_site: str | None = None
     scope_offered: bool = False
 
 
