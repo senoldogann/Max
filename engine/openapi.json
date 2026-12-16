@@ -2849,6 +2849,55 @@
         }
       }
     },
+    "/v1/policy/site-rules/{scheme}/{host}": {
+      "delete": {
+        "summary": "Delete Site Rule",
+        "description": "Remove one per-site rule; tightening, so no proof is needed.\n``If-Match`` must match, like a category PATCH.",
+        "operationId": "delete_site_rule_v1_policy_site_rules__scheme___host__delete",
+        "parameters": [
+          {
+            "name": "scheme",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scheme"
+            }
+          },
+          {
+            "name": "host",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Host"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/devices/me/push-token": {
       "put": {
         "summary": "Put Push Token",
@@ -5036,6 +5085,7 @@
           "memory_edit",
           "goal_read",
           "goal_update",
+          "web_fetch_send",
           "calendar_create_event",
           "calendar_create_reminder",
           "generic"
@@ -7870,12 +7920,20 @@
             },
             "type": "array",
             "title": "Categories"
+          },
+          "site_rules": {
+            "items": {
+              "$ref": "#/components/schemas/SiteRuleOut"
+            },
+            "type": "array",
+            "title": "Site Rules"
           }
         },
         "type": "object",
         "required": [
           "revision",
-          "categories"
+          "categories",
+          "site_rules"
         ],
         "title": "PolicyOut",
         "description": "The whole policy at one revision, rows in catalog order."
@@ -9701,6 +9759,25 @@
         ],
         "title": "SignInWindowOut",
         "description": "Whether the sign-in window's Chrome took Max's profile.\n\n``opened`` is true only once that Chrome holds the profile; when the\nbounded wait for its lock runs out, ``opened`` is false and ``reason``\nnames why (``window_hold_timeout``) instead of claiming a window that\nmay never have started (task 555, PR #418 follow-up)."
+      },
+      "SiteRuleOut": {
+        "properties": {
+          "scheme": {
+            "type": "string",
+            "title": "Scheme"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scheme",
+          "host"
+        ],
+        "title": "SiteRuleOut",
+        "description": "One stored per-site Web rule (task 246): exact scheme and host."
       },
       "SkillProposalCard": {
         "properties": {
