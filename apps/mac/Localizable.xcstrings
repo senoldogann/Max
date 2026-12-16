@@ -343,6 +343,22 @@
         }
       }
     },
+    "Browser" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browser"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarayıcı"
+          }
+        }
+      }
+    },
     "Can approve" : {
       "localizations" : {
         "en" : {
@@ -605,6 +621,22 @@
         }
       }
     },
+    "Copies only the cookies of your Chrome profile into Max's, so Max's browser is signed in as you on those sites. Quit Chrome first. If macOS asks for the Chrome Safe Storage key, click Allow, never Always Allow." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copies only the cookies of your Chrome profile into Max's, so Max's browser is signed in as you on those sites. Quit Chrome first. If macOS asks for the Chrome Safe Storage key, click Allow, never Always Allow."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome profilindeki yalnızca çerezleri Max’inkine kopyalar; böylece Max’in tarayıcısı bu sitelerde senin adınla oturum açmış olur. Önce Chrome’u kapat. macOS Chrome Safe Storage anahtarını sorarsa İzin Ver’i (Allow) tıkla, asla Her Zaman İzin Ver’i (Always Allow) değil."
+          }
+        }
+      }
+    },
     "Couldn’t be sent" : {
       "localizations" : {
         "en" : {
@@ -755,6 +787,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbeti sil…"
+          }
+        }
+      }
+    },
+    "Delete this leftover folder: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this leftover folder: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalan bu klasörü sil: %@"
           }
         }
       }
@@ -1187,6 +1235,86 @@
         }
       }
     },
+    "Import" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktar"
+          }
+        }
+      }
+    },
+    "Import sign-ins" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import sign-ins"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oturumları içe aktar"
+          }
+        }
+      }
+    },
+    "Import sign-ins from Chrome" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import sign-ins from Chrome"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome’dan oturumları içe aktar"
+          }
+        }
+      }
+    },
+    "Import your Chrome sign-ins?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import your Chrome sign-ins?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome oturumların içe aktarılsın mı?"
+          }
+        }
+      }
+    },
+    "Imported your Chrome sign-ins. Max can read %lld cookies." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported your Chrome sign-ins. Max can read %lld cookies."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome oturumların içe aktarıldı. Max %lld çerezi okuyabiliyor."
+          }
+        }
+      }
+    },
     "Install" : {
       "localizations" : {
         "en" : {
@@ -1393,6 +1521,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max bu sohbette ödeme yapmadan, bir şey göndermeden, silmeden ya da sistem ayarlarını değiştirmeden önce sorar."
+          }
+        }
+      }
+    },
+    "Max browses in its own Chrome profile. Your passwords and history stay in your Chrome." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max browses in its own Chrome profile. Your passwords and history stay in your Chrome."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max kendi Chrome profilinde gezinir. Parolaların ve geçmişin Chrome’unda kalır."
+          }
+        }
+      }
+    },
+    "Max copies your Chrome cookies into its own browser, so Max's browser will be signed in as you on those sites and can act there for you. macOS may ask for the Chrome Safe Storage key: click Allow, never Always Allow. Quit Chrome first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max copies your Chrome cookies into its own browser, so Max's browser will be signed in as you on those sites and can act there for you. macOS may ask for the Chrome Safe Storage key: click Allow, never Always Allow. Quit Chrome first."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, Chrome çerezlerini kendi tarayıcısına kopyalar; böylece Max’in tarayıcısı bu sitelerde senin adınla oturum açmış olur ve orada senin yerine işlem yapabilir. macOS Chrome Safe Storage anahtarını sorabilir: İzin Ver’i (Allow) tıkla, asla Her Zaman İzin Ver’i (Always Allow) değil. Önce Chrome’u kapat."
           }
         }
       }
@@ -2363,6 +2523,22 @@
         }
       }
     },
+    "Open sign-in window" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open sign-in window"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oturum açma penceresini aç"
+          }
+        }
+      }
+    },
     "Open the live view from the inspector." : {
       "localizations" : {
         "tr" : {
@@ -2385,6 +2561,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenCode Go"
+          }
+        }
+      }
+    },
+    "Opens Max's profile in an ordinary Chrome window. Sign in there, quit the window, and Max uses that sign-in." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens Max's profile in an ordinary Chrome window. Sign in there, quit the window, and Max uses that sign-in."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in profilini sıradan bir Chrome penceresinde açar. Orada oturum aç, pencereyi kapat; Max o oturumu kullanır."
           }
         }
       }
@@ -3213,6 +3405,38 @@
         }
       }
     },
+    "Sign in in a Chrome window" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in in a Chrome window"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome penceresinde oturum aç"
+          }
+        }
+      }
+    },
+    "Sign in in the Chrome window, then quit it. Max will use that sign-in." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in in the Chrome window, then quit it. Max will use that sign-in."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome penceresinde oturum aç, sonra pencereyi kapat. Max o oturumu kullanacak."
+          }
+        }
+      }
+    },
     "Skip" : {
       "localizations" : {
         "en" : {
@@ -3839,6 +4063,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude modelini ve düşünme düzeyini değiştirmek için bu Mac’te Max’i güncelle."
+          }
+        }
+      }
+    },
+    "Update Max to import your Chrome sign-ins." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Max to import your Chrome sign-ins."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chrome oturumlarını içe aktarmak için Max’i güncelle."
           }
         }
       }
