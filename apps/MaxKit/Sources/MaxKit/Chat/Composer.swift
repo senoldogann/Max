@@ -1,16 +1,9 @@
 import SwiftUI
 
-/// When the composer offers send instead of the microphone. Pure, so the tests cover it.
-public enum ComposerSendRule {
-
-    /// Text sends when it holds at least one character that is not whitespace.
-    public static func canSend(_ text: String) -> Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-}
-
-/// The message composer: one raised surface with the field, `mic` or send, and stop
-/// while Max replies. It is a capsule while the draft is one line, and grows into a
+/// The message composer: one glass capsule with the field, `mic` or send, and stop
+/// while Max replies. Where attachments are possible a plus menu stands at the
+/// field's left and pending attachments draw as chips above the field, inside
+/// the surface. It is a capsule while the draft is one line, and grows into a
 /// rounded rectangle with the same corners up to five lines.
 ///
 /// It holds no networking and no send logic beyond the rule above: the screen owns the text
@@ -23,96 +16,25 @@ public enum ComposerSendRule {
 /// its place; typed text still sends, and the engine queues it behind the reply.
 ///
 /// The round controls draw at 36 pt inside a 44 pt touch target, so one line is 48 pt
-/// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
-/// so its edge shows on the light background too. On the Mac it is the floating
-/// 64 pt pill of `docs/mac-design.md` instead: the same `surface` and hairline, the
-/// softer pill shadow, and the chat text at `macChatBody`.
+/// tall with 2 pt around the targets. The capsule is Liquid Glass from the shared
+/// dress; send and stop are the one primary action, prominent glass tinted with
+/// the chat accent. On the Mac it is the floating 64 pt pill of `docs/mac-design.md`
+/// instead, with the chat text at `macChatBody`.
 ///
-/// While the drawer covers the composer, the field leaves the accessibility tree
-/// and gives up the keyboard, so VoiceOver stays in the drawer (task 301).
+/// While the drawer covers the composer, the field and each trailing button
+/// leave the accessibility tree one by one and the field gives up the
+/// keyboard, so VoiceOver stays in the drawer (tasks 301 and 656).
 public struct Composer: View {
-
-    /// The diameter of the round controls on the right.
-    private static let controlSize: CGFloat = 36
-
-    /// The composer's height while the draft is one line: a touch target with 2 pt above
-    /// and below it, or the Mac pill's 64 pt token.
-    private static var oneLineHeight: CGFloat {
-        #if os(macOS)
-            MaxTheme.Spacing.composerHeight
-        #else
-            MaxTheme.Spacing.minTouchTarget + 4
-        #endif
-    }
-
-    /// The room above and below the controls: what centers the 44 pt touch
-    /// target in the one-line height.
-    private static var verticalPadding: CGFloat {
-        (oneLineHeight - MaxTheme.Spacing.minTouchTarget) / 2
-    }
-
-    /// The room after the trailing controls: 2 pt on iOS, and on the Mac
-    /// the same inset the pill's height leaves above them, so the round
-    /// send and mic sit concentrically in the pill's end.
-    private static var trailingPadding: CGFloat {
-        #if os(macOS)
-            verticalPadding
-        #else
-            2
-        #endif
-    }
-
-    /// The field's text style: `macChatBody` on the Mac, `body` on iOS.
-    private static var fieldTextStyle: MaxTheme.TextStyle {
-        #if os(macOS)
-            .macChatBody
-        #else
-            .body
-        #endif
-    }
-
-    /// The surface's corners: half the one-line height, so one line draws as a capsule.
-    /// They stay this size as the draft grows. A capsule's corners grow with its height,
-    /// and at four lines they cut the first and the last line off the surface.
-    private static let cornerRadius: CGFloat = oneLineHeight / 2
-
-    /// The room above and below the draft's text. With one line of body text the field
-    /// is as tall as a touch target, so the first line keeps its place as lines are added
-    /// and a long draft never touches the surface's top or bottom edge.
-    private static let fieldVerticalPadding: CGFloat = 11
-
-    /// The surface shadow: the chrome circles' on iOS, the floating
-    /// pills' softer one on the Mac.
-    private static var shadowOpacity: Double {
-        #if os(macOS)
-            MaxTheme.Shadow.pillOpacity
-        #else
-            MaxTheme.Shadow.circleOpacity
-        #endif
-    }
-
-    private static var shadowRadius: CGFloat {
-        #if os(macOS)
-            MaxTheme.Shadow.pillRadius
-        #else
-            MaxTheme.Shadow.circleRadius
-        #endif
-    }
-
-    private static var shadowY: CGFloat {
-        #if os(macOS)
-            MaxTheme.Shadow.pillY
-        #else
-            MaxTheme.Shadow.circleY
-        #endif
-    }
-
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     @Binding private var text: String
     private let placeholder: LocalizedStringResource
+    /// The placeholder's color: `textTertiary` for a plain "Message", but
+    /// `textSecondary` when the placeholder is a notice the owner must
+    /// read, such as why the composer is offline (task 668).
+    private let placeholderColor: MaxTheme.ColorToken
     private let onSend: () -> Void
     private let onMic: () -> Void
     private let onStop: (() -> Void)?
@@ -126,11 +48,25 @@ public struct Composer: View {
     private let isFocused: FocusState<Bool>.Binding?
     private let focusRequested: Bool
     private let onFocused: () -> Void
+    /// The pending attachments, drawn as chips above the field.
+    private let attachments: [PendingAttachment]
+    /// Whether the plus menu shows: the engine lists attachments and
+    /// this chat may take them now. Hidden, never disabled, otherwise.
+    private let canAttach: Bool
+    private let onAttach: ((AttachAction) -> Void)?
+    private let onRemoveAttachment: ((UUID) -> Void)?
+    private let onRetryAttachment: ((UUID) -> Void)?
+    /// Whether send is offered, when the screen knows more than the
+    /// text rule (ready attachments, blocking chips); nil keeps the
+    /// text-only rule.
+    private let canSend: Bool?
     @FocusState private var fieldFocused: Bool
 
     /// - Parameters:
     ///   - text: The draft. The screen clears it after a send.
     ///   - placeholder: What the empty field says: "Message", or why it is disabled.
+    ///   - placeholderColor: `textSecondary` when that placeholder is a
+    ///     notice to read, not a hint; `textTertiary` otherwise.
     ///   - onSend: Runs for the send button and for the return key while text is present.
     ///   - onMic: Runs for the microphone button while the field is empty, and while recording.
     ///   - onStop: Stops the running reply; nil when nothing runs, which hides the control.
@@ -141,9 +77,15 @@ public struct Composer: View {
     ///   - focusRequested: The field should take focus, as after an idea was put in the draft.
     ///   - onFocused: Runs once the field took focus for a request, so the request can end.
     ///   - isFocused: The screen's focus state for the field; nil when it needs none.
+    ///   - attachments: The pending attachments, as chips above the field.
+    ///   - canAttach: Whether the plus menu shows; `onAttach` presents its picker.
+    ///   - onRemoveAttachment: Runs for a chip's remove button.
+    ///   - onRetryAttachment: Runs for a failed chip's "Try again".
+    ///   - canSend: Whether send is offered; nil applies the text-only rule.
     public init(
         text: Binding<String>,
         placeholder: LocalizedStringResource,
+        placeholderColor: MaxTheme.ColorToken = .textTertiary,
         onSend: @escaping () -> Void,
         onMic: @escaping () -> Void,
         onStop: (() -> Void)?,
@@ -151,10 +93,17 @@ public struct Composer: View {
         coveredByDrawer: Bool,
         focusRequested: Bool = false,
         onFocused: @escaping () -> Void = {},
-        isFocused: FocusState<Bool>.Binding? = nil
+        isFocused: FocusState<Bool>.Binding? = nil,
+        attachments: [PendingAttachment] = [],
+        canAttach: Bool = false,
+        onAttach: ((AttachAction) -> Void)? = nil,
+        onRemoveAttachment: ((UUID) -> Void)? = nil,
+        onRetryAttachment: ((UUID) -> Void)? = nil,
+        canSend: Bool? = nil
     ) {
         _text = text
         self.placeholder = placeholder
+        self.placeholderColor = placeholderColor
         self.onSend = onSend
         self.onMic = onMic
         self.onStop = onStop
@@ -163,23 +112,45 @@ public struct Composer: View {
         self.isFocused = isFocused
         self.focusRequested = focusRequested
         self.onFocused = onFocused
+        self.attachments = attachments
+        self.canAttach = canAttach
+        self.onAttach = onAttach
+        self.onRemoveAttachment = onRemoveAttachment
+        self.onRetryAttachment = onRetryAttachment
+        self.canSend = canSend
     }
 
     public var body: some View {
-        HStack(spacing: 6) {
-            focusedField
-            trailingControls
+        VStack(spacing: 6) {
+            if !attachments.isEmpty {
+                AttachmentChips(
+                    attachments: attachments,
+                    onRemove: { onRemoveAttachment?($0) },
+                    onRetry: { onRetryAttachment?($0) }
+                )
+                // VoiceOver: plus, chips, field. The chips line up
+                // with the field's inset; the plus took the left room.
+                .accessibilitySortPriority(2)
+                .padding(.leading, showsAttach ? MaxTheme.Spacing.screenMargin - 2 : 0)
+                .padding(.trailing, MaxTheme.Spacing.screenMargin - 2)
+                .padding(.top, 6)
+            }
+            HStack(spacing: 6) {
+                if showsAttach, let onAttach {
+                    attachMenu(onAttach)
+                }
+                focusedField
+                trailingControls
+            }
         }
-        .padding(.leading, MaxTheme.Spacing.screenMargin)
-        .padding(.trailing, Self.trailingPadding)
-        .padding(.vertical, Self.verticalPadding)
-        .frame(minHeight: Self.oneLineHeight)
-        .maxRaisedSurface(
-            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous),
-            fill: .surface, border: .separator,
-            shadowOpacity: Self.shadowOpacity,
-            shadowRadius: Self.shadowRadius,
-            shadowY: Self.shadowY
+        // The plus takes the left room the margin had, as the
+        // controls take the right.
+        .padding(.leading, showsAttach ? ComposerMetrics.trailingPadding : MaxTheme.Spacing.screenMargin)
+        .padding(.trailing, ComposerMetrics.trailingPadding)
+        .padding(.vertical, ComposerMetrics.verticalPadding)
+        .frame(minHeight: ComposerMetrics.oneLineHeight)
+        .maxGlassSurface(
+            RoundedRectangle(cornerRadius: ComposerMetrics.cornerRadius, style: .continuous)
         )
         .onAppear { takeFocusIfRequested() }
         .onChange(of: focusRequested) { takeFocusIfRequested() }
@@ -228,7 +199,7 @@ public struct Composer: View {
 
     private var field: some View {
         TextField(localized("Message", table: "Shared"), text: $text,
-            prompt: MaxTheme.text(placeholder, style: Self.fieldTextStyle, color: .textTertiary),
+            prompt: MaxTheme.text(placeholder, style: ComposerMetrics.fieldTextStyle, color: placeholderColor),
             axis: .vertical
         )
             .textFieldStyle(.plain)
@@ -238,19 +209,25 @@ public struct Composer: View {
             // from cannot wrap into five lines and push the composer below
             // the window (task 570, PR #432). A draft still grows to five.
             .lineLimit(text.isEmpty ? 1...1 : 1...5)
-            .font(Self.fieldTextStyle.font)
-            .foregroundStyle(Self.fieldTextStyle.colorToken.color)
+            .font(ComposerMetrics.fieldTextStyle.font)
+            .foregroundStyle(ComposerMetrics.fieldTextStyle.colorToken.color)
             .onSubmit { send() }
             // A covered field is disabled as well as hidden: SwiftUI resigns
             // the keyboard of a disabled field, and a field that is only
             // hidden in the same update kept the keyboard up.
             .disabled(isRecording || coveredByDrawer)
             .accessibilityLabel(Text(localized("Message", table: "Shared")))
+            .accessibilitySortPriority(1)
             // The field is hidden on its own, not only with the capsule around it:
             // a first-responder field kept its element under a hidden container.
-            .accessibilityHidden(coveredByDrawer)
+            .accessibilityHidden(isCovered)
             .accessibilityIdentifier("chat-composer-field")
-            .padding(.vertical, Self.fieldVerticalPadding)
+            .padding(.vertical, ComposerMetrics.fieldVerticalPadding)
+    }
+
+    /// Whether the open drawer covers this composer (its covered case).
+    private var isCovered: Bool {
+        DrawerCoveredControl.composer.isCovered(drawerOpen: coveredByDrawer)
     }
 
     /// Dictation holds the field: recording, or finalizing the last words.
@@ -261,9 +238,59 @@ public struct Composer: View {
     /// The mic control's look for the dictation state the screen passed.
     private var micLook: ComposerMicLook { .of(dictation) }
 
-    /// Sends only when the draft has content.
+    /// The plus menu shows only where attaching is possible and the
+    /// screen can present a picker for it.
+    private var showsAttach: Bool {
+        canAttach && onAttach != nil
+    }
+
+    /// The plus at the field's left: a menu, never a bare tap, so the
+    /// owner picks the source. The Mac offers only the file.
+    private func attachMenu(_ onAttach: @escaping (AttachAction) -> Void) -> some View {
+        Menu {
+            #if os(iOS)
+                attachItem(.takePhoto, icon: .camera, title: localized("Take a photo", table: "Chat"), onAttach)
+                attachItem(
+                    .choosePhotoOrVideo, icon: .image,
+                    title: localized("Choose a photo or video", table: "Chat"), onAttach
+                )
+            #endif
+            attachItem(.chooseFile, icon: .paperclip, title: localized("Choose a file", table: "Chat"), onAttach)
+        } label: {
+            target(icon(.plus, color: MaxTheme.ColorToken.textSecondary.color))
+        }
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .disabled(isRecording || coveredByDrawer)
+        .accessibilityLabel(Text(localized("Add an attachment", table: "Chat"))).accessibilitySortPriority(3)
+        .accessibilityIdentifier("chat-composer-attach")
+    }
+
+    private func attachItem(
+        _ action: AttachAction, icon: MaxIcon, title: LocalizedStringResource,
+        _ onAttach: @escaping (AttachAction) -> Void
+    ) -> some View {
+        Button {
+            onAttach(action)
+        } label: {
+            Label {
+                Text(title)
+            } icon: {
+                icon.view(size: 20)
+            }
+        }
+    }
+
+    /// Whether send replaces the microphone: the screen's word when it
+    /// gave one (attachments ready), else the text rule.
+    private var showsSend: Bool {
+        canSend ?? ComposerSendRule.canSend(text)
+    }
+
+    /// Sends only when the draft has content: text, or a ready
+    /// attachment the screen counted.
     private func send() {
-        guard ComposerSendRule.canSend(text) else { return }
+        guard showsSend else { return }
         onSend()
     }
 
@@ -273,12 +300,15 @@ public struct Composer: View {
             ForEach(
                 ComposerTrailing.controls(
                     dictation: dictation,
-                    canSend: ComposerSendRule.canSend(text),
+                    canSend: showsSend,
                     canStopReply: onStop != nil
                 ),
                 id: \.self
             ) { control in
+                // Hidden at the button's own leaf under the composer's
+                // case, not only with the capsule (task 656).
                 trailingControl(control)
+                    .accessibilityHidden(isCovered)
             }
         }
     }
@@ -299,8 +329,10 @@ public struct Composer: View {
             Button { send() } label: {
                 target(
                     icon(.send, color: Color(pair: appearance.tokens.onAccent))
-                        .frame(width: Self.controlSize, height: Self.controlSize)
-                        .background(Color(pair: appearance.tokens.accent), in: Circle())
+                        .frame(width: ComposerMetrics.controlSize, height: ComposerMetrics.controlSize)
+                        .maxProminentGlassSurface(
+                            Circle(), tint: Color(pair: appearance.tokens.accent)
+                        )
                 )
             }
             .buttonStyle(.plain)
@@ -324,37 +356,12 @@ public struct Composer: View {
     /// control and the 44 pt target in the same slot, so the row does not move between phases.
     private func waitingControl(_ wait: ComposerMicLook.Wait) -> some View {
         Button(action: {}) {
-            target(waitingGlyph(wait))
+            target(ComposerWaitingGlyph(wait: wait))
         }
         .buttonStyle(.plain)
         .disabled(!micLook.acceptsTap)
         .accessibilityLabel(Text(wait.label))
         .accessibilityIdentifier(wait.identifier)
-    }
-
-    /// Progress while dictation starts or downloads its model, and one full still ring while
-    /// the last words finalize: the two looks differ without words. Reduce Motion holds the
-    /// spinner still as the system draws it.
-    @ViewBuilder
-    private func waitingGlyph(_ wait: ComposerMicLook.Wait) -> some View {
-        switch wait {
-        case .starting, .downloading:
-            ProgressView()
-                .progressViewStyle(.circular)
-                .controlSize(.small)
-                .tint(MaxTheme.ColorToken.textTertiary.color)
-                .frame(width: Self.controlSize, height: Self.controlSize)
-                .accessibilityHidden(true)
-        case .finishing:
-            icon(.microphone, color: MaxTheme.ColorToken.textTertiary.color)
-                .frame(width: Self.controlSize, height: Self.controlSize)
-                .overlay {
-                    Circle().strokeBorder(
-                        MaxTheme.ColorToken.textTertiary.color, lineWidth: 1.5
-                    )
-                }
-                .accessibilityHidden(true)
-        }
     }
 
     /// A filled circle in the chat accent with a small rounded square: stop.
@@ -364,12 +371,15 @@ public struct Composer: View {
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(Color(pair: appearance.tokens.onAccent))
                     .frame(width: 12, height: 12)
-                    .frame(width: Self.controlSize, height: Self.controlSize)
-                    .background(Color(pair: appearance.tokens.accent), in: Circle())
+                    .frame(width: ComposerMetrics.controlSize, height: ComposerMetrics.controlSize)
+                    .maxProminentGlassSurface(
+                            Circle(), tint: Color(pair: appearance.tokens.accent)
+                        )
             )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(localized("Stop the reply", table: "Chat")))
+        .accessibilityIdentifier("chat-stop-reply")
     }
 
     /// A control's 44 pt touch target around its smaller drawing.

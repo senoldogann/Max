@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from playwright.async_api import CDPSession, Page
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.browser import BrowserTools
@@ -153,7 +153,13 @@ async def _replay(
     web = BrowserTools(browser, gate, trail).registry()
     tools = BrowserActionTools(browser, gate, web, trail, store).registry()
     chat = ConversationStore(database).create_conversation("fixture")
-    run = RunContext(RunStore(database).create_run(chat.id).id, "ask_risky", None, chat.id)
+    run = RunContext(
+        RunStore(database).create_run(chat.id).id,
+        "ask_risky",
+        None,
+        chat.id,
+        ConversationTaint(False),
+    )
     tokens.mint(run)
     async with asyncio.TaskGroup() as group:
         replay = group.create_task(tools.call(run, "browser_action_run", {"name": "confirmed"}))

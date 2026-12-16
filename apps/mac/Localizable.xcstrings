@@ -173,6 +173,16 @@
         }
       }
     },
+    "Allow %@ access" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ erişimine izin ver"
+          }
+        }
+      }
+    },
     "Allow Max to run in the background to finish setup." : {
       "localizations" : {
         "en" : {
@@ -185,6 +195,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kurulumu tamamlamak için Max’in arka planda çalışmasına izin ver."
+          }
+        }
+      }
+    },
+    "Allow…" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin ver…"
           }
         }
       }
@@ -513,6 +533,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aramayı temizle"
+          }
+        }
+      }
+    },
+    "Close settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close settings"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarları kapat"
           }
         }
       }
@@ -2011,6 +2047,22 @@
         }
       }
     },
+    "No live view yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No live view yet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz canlı görünüm yok"
+          }
+        }
+      }
+    },
     "No scheduled tasks yet." : {
       "localizations" : {
         "en" : {
@@ -2123,6 +2175,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kurulum"
+          }
+        }
+      }
+    },
+    "Open" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aç"
           }
         }
       }
@@ -3161,6 +3229,22 @@
         }
       }
     },
+    "Soul, memory and avatar background" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul, memory and avatar background"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh, hafıza ve avatar arka planı"
+          }
+        }
+      }
+    },
     "Start" : {
       "localizations" : {
         "en" : {
@@ -3353,6 +3437,16 @@
         }
       }
     },
+    "The buttons unlock in a moment, so a stray click cannot answer." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düğmeler birazdan etkinleşecek; böylece yanlışlıkla bir tıklama yanıt veremez."
+          }
+        }
+      }
+    },
     "The last engine update failed. Select Try again when you are ready." : {
       "localizations" : {
         "en" : {
@@ -3481,6 +3575,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hedeflerine göre Max’in senin için yapabilecekleri."
+          }
+        }
+      }
+    },
+    "This code has expired." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kodun süresi doldu."
           }
         }
       }
@@ -3781,6 +3885,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seni bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting for your answer" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtın bekleniyor"
           }
         }
       }

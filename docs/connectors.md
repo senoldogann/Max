@@ -59,6 +59,43 @@ Reject unexpected redirects, tokens intended for another resource and unknown to
 provider read-only hints as authority, forward an existing Max/provider token, or bypass a
 provider-side confirmation. No arbitrary custom servers in scope.
 
+## Google read tools (task 373)
+
+The stage 2 and 3 read tools are local typed adapters over allowlisted Google endpoints;
+a model-supplied ID or URL is never evidence that the owner picked a file. Each result is
+a fixed-field bounded projection with markup and control characters stripped.
+
+| Service | Tool | Operation and limit |
+| --- | --- | --- |
+| Contacts | `google_contacts_search` | `people.searchContacts` with the query and exactly one requested field (`email` or `phone`); name plus that field only, at most 10 results; no Other Contacts, directory or bulk export. |
+| Tasks | `google_tasks_lists` | List the owner's task lists, titles only. |
+| Tasks | `google_tasks_open` | Open items from one chosen list, at most 50, title and due date only; no completion or changes. |
+| Drive | `google_drive_file_metadata` | `files.get` metadata for one picked file: name, MIME type, modified time and size; no listing or download. |
+| Docs | `google_docs_excerpt` | `documents.get` for one picked document, plain-text excerpt capped at 8,000 characters; no comments, structure or edits. |
+| Sheets | `google_sheets_range` | `spreadsheets.values.get` for one picked spreadsheet and a named range capped at 200 cells; no edits. |
+
+These tools register and dispatch on the **Claude subscription** provider only; Claude API
+and OpenCode Go get a clear refusal, with no fallback. OAuth consent, Keychain storage, the
+one-shot callback listener and refresh follow [Project and consent](#project-and-consent) and
+[Credentials, revocation and retained history](#credentials-revocation-and-retained-history);
+refresh is serialized per grant and fenced by the grant generation.
+
+All six read tools are **untrusted** rows in `agent/taint.py:TOOL_TRUST`:
+`google_contacts_search`, `google_tasks_lists`, `google_tasks_open`,
+`google_drive_file_metadata`, `google_docs_excerpt`, `google_sheets_range`; the
+[cross-tool rule](#one-permissions-surface) applies to every result. Their policy IDs are
+`connector.google_contacts.read`, `connector.google_tasks.read`,
+`connector.google_drive.read`, `connector.google_docs.read` and
+`connector.google_sheets.read`; they use the existing policy surface and no
+connector-specific endpoint.
+
+Future writes (`google_contacts_create`, `google_contacts_update`, `google_tasks_create`,
+`google_tasks_complete`, `google_drive_upload`, `google_docs_append` and
+`google_sheets_update`) stay unregistered until each has its own approved scope, separate
+review and explicit category mapping. Sharing, outgoing mail and event creation map to
+**Send**; trashing or removing data maps to **Delete**; both ask even in Full Auto. No other
+mutation registers until mapped and covered.
+
 ## Project and consent
 
 At implementation time, set up the **owner's own** Google Cloud project together

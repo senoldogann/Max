@@ -42,6 +42,11 @@ public func runErrorText(for failure: MessageFailureOut, locale: Locale) -> Stri
             "Stopped: Max kept repeating the same step without getting further.", table: "API",
             locale: locale, bundle: .module
         )
+    case .ownerHoldExpired:
+        copy = .init(
+            "You held control for an hour, so Max ended this run. Resume to continue.", table: "API",
+            locale: locale, bundle: .module
+        )
     default:
         return failure.message
     }
