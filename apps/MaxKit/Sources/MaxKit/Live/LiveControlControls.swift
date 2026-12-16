@@ -76,9 +76,7 @@ struct LiveControlControls: View {
             MaxTheme.text(localized(title, table: "Live"), style: .body)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, 12)
-                .background(
-                    MaxTheme.ColorToken.surfaceMuted.color, in: Capsule()
-                )
+                .maxGlassSurface(Capsule(), fill: .surfaceMuted)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

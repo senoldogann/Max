@@ -70,6 +70,7 @@ extension RunEvent: Decodable {
         case icon
         case details
         case scopeOffered = "scope_offered"
+        case alwaysAllowSite = "always_allow_site"
         case status
         case requestID = "request_id"
         case label
@@ -155,7 +156,10 @@ extension RunEvent: Decodable {
                     ) ?? [],
                     scopeOffered: try container.decodeIfPresent(
                         Bool.self, forKey: .scopeOffered
-                    ) ?? false
+                    ) ?? false,
+                    alwaysAllowSite: try container.decodeIfPresent(
+                        String.self, forKey: .alwaysAllowSite
+                    )
                 )
             )
         case "approval_resolved":
