@@ -55,6 +55,8 @@ public struct MessageBubble: View {
     /// nothing (task 623).
     private let pictureLoader: ChatPictureLoader?
     private let onChooseQuestion: (AskQuestion, QuestionOption) -> Void
+    private let canActOnDrafts: Bool
+    private let onMessageDraftAction: (MessageDraftCard, MessageDraftAction) async throws -> MessageDraftOut
     private let onPopped: () -> Void
     /// A further part just showed during a live arrival, by index, so the
     /// screen can scroll its top into view.
@@ -84,6 +86,10 @@ public struct MessageBubble: View {
         numberedQuestionID: String? = nil,
         pictureLoader: ChatPictureLoader? = nil,
         onChooseQuestion: @escaping (AskQuestion, QuestionOption) -> Void = { _, _ in },
+        canActOnDrafts: Bool = false,
+        onMessageDraftAction: @escaping (MessageDraftCard, MessageDraftAction) async throws -> MessageDraftOut = { _, _ in
+            throw EngineCapabilityMissing(capability: EngineFeature.messageDrafts.rawValue)
+        },
         onPopped: @escaping () -> Void = {},
         onPartRevealed: @escaping (Int) -> Void = { _ in },
         hoverActions: MessageHoverActions? = nil,
@@ -98,6 +104,8 @@ public struct MessageBubble: View {
         self.numberedQuestionID = numberedQuestionID
         self.pictureLoader = pictureLoader
         self.onChooseQuestion = onChooseQuestion
+        self.canActOnDrafts = canActOnDrafts
+        self.onMessageDraftAction = onMessageDraftAction
         self.onPopped = onPopped
         self.onPartRevealed = onPartRevealed
         self.hoverActions = hoverActions
@@ -256,7 +264,9 @@ public struct MessageBubble: View {
             message: message,
             cardImages: cardImages,
             numberedQuestionID: numberedQuestionID,
-            onChooseQuestion: onChooseQuestion
+            canActOnDrafts: canActOnDrafts,
+            onChooseQuestion: onChooseQuestion,
+            onMessageDraftAction: onMessageDraftAction
         )
     }
 
@@ -385,6 +395,7 @@ extension MessageBubble: Equatable {
             && lhs.hasHoverCopy == rhs.hasHoverCopy
             && lhs.hasHoverMenu == rhs.hasHoverMenu
             && (lhs.onSwipeReply == nil) == (rhs.onSwipeReply == nil)
+            && lhs.canActOnDrafts == rhs.canActOnDrafts
     }
 }
 

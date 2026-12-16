@@ -403,6 +403,11 @@ public struct ChatScreen: View {
             // is its placeholder and no bytes are requested.
             pictureLoader: session.pictureLoader,
             onChooseQuestion: { question, option in answer(message, question, option) },
+            canActOnDrafts: session.engineInfo?.supports(.messageDrafts) == true
+                && session.isConnected && !session.isReadOnly,
+            onMessageDraftAction: { card, action in
+                try await session.performMessageDraft(card, action: action)
+            },
             onPopped: {
                 // Mark it after the pop, so the mark cannot cut it short.
                 Task {
