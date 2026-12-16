@@ -2370,6 +2370,53 @@
         "x-max-requires-capability": "needs_you"
       }
     },
+    "/v1/settings/daily-ideas": {
+      "get": {
+        "summary": "Daily Idea Notification Settings",
+        "operationId": "daily_idea_notification_settings_v1_settings_daily_ideas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyIdeaNotificationSettingsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Daily Idea Notification Settings",
+        "operationId": "set_daily_idea_notification_settings_v1_settings_daily_ideas_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyIdeaNotificationSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/ideas": {
       "get": {
         "summary": "List Ideas",
@@ -5842,6 +5889,33 @@
         ],
         "title": "CreatedRun",
         "description": "The run started by posting a message."
+      },
+      "DailyIdeaNotificationSettingsBody": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DailyIdeaNotificationSettingsBody"
+      },
+      "DailyIdeaNotificationSettingsOut": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DailyIdeaNotificationSettingsOut"
       },
       "DecidedCredentialKind": {
         "type": "string",

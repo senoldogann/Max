@@ -794,6 +794,8 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     _capture_json_get(client, capture, "settings", "/v1/settings")
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
+    _capture_json_get(client, capture, "daily-idea-setting", "/v1/settings/daily-ideas")
+    capture.synthesise_body("daily-idea-setting-save", {"status": 204}, status=204)
     capture.synthesise_body(
         "privacy",
         {

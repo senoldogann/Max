@@ -118,6 +118,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "browser_profiles",
     "chrome_sign_in_import",
     "scheduler_hold",
+    "daily_idea_notifications",
     # ``card_media``: ``GET /v1/media/{media_id}`` serves a card's
     # fetched picture; the app asks only when this name is listed.
     "card_media",

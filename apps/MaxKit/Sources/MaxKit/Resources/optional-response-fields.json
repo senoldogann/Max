@@ -156,6 +156,10 @@
     "type": "Schedule.createdBy"
   },
   {
+    "field": "GET /v1/settings/daily-ideas response 200.enabled",
+    "type": "DailyIdeaNotificationSettings.enabled"
+  },
+  {
     "field": "GET /v1/approvals response 200[].always_allow_site",
     "type": "Approval.alwaysAllowSite"
   },
