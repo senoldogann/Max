@@ -20,6 +20,20 @@ final class ActivityDayTests: XCTestCase {
         XCTAssertEqual(activityDays([], calendar: calendar), [])
     }
 
+    /// The Mac pages group feed posts and ideas by day with the same
+    /// headers; ideas arrive in the engine's order, so a day whose
+    /// rows arrive apart still forms one group and no header repeats.
+    func testDayGroupsMergeADayWhoseRowsArriveApart() throws {
+        let rows = try [
+            ("a", "2026-12-10T11:00:00+00:00"), ("b", "2026-12-09T22:00:00+00:00"),
+            ("c", "2026-12-10T08:00:00+00:00"),
+        ].map { id, time in (id: id, time: try isoDate(time)) }
+        let groups = maxDayGroups(rows, calendar: calendar) { $0.time }
+        XCTAssertEqual(groups.map { $0.items.map { $0.id } }, [["a", "c"], ["b"]])
+        XCTAssertEqual(groups.first?.start, try isoDate("2026-12-10T00:00:00+00:00"))
+        XCTAssertTrue(maxDayGroups([Date](), calendar: calendar) { $0 }.isEmpty)
+    }
+
     func testDayTitlesReadTodayYesterdayThenTheDate() throws {
         let now = try isoDate("2026-12-10T12:00:00+00:00")
         func title(_ time: String, _ locale: String) throws -> String {
