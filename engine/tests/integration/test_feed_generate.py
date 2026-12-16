@@ -1,6 +1,7 @@
 """Task 659: feed prompt and Generate, found missing in task 267.
 Pins the round trip and each refusal: no prompt, running, stop-all, shutdown."""
 
+import asyncio
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -26,6 +27,7 @@ from maxd.providers.base import Done, TextDelta
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
+from maxd.store.policy import PolicyStore
 from support.run_resume import TurnProvider, headers, wait_for
 from support.run_stop import TryEndGate
 from support.waits import HANG_GUARD_SECONDS
@@ -127,6 +129,71 @@ def test_generate_stores_picture_from_cited_reply(
         [item] = client.get("/v1/feed?limit=10").json()
         assert item["picture_id"] == "media-1"
         assert seen == ["Today: https://example.com/a"]
+
+
+def test_web_browsing_block_fetches_no_feed_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetched: list[str] = []
+
+    class _Pictures:
+        @classmethod
+        def on_this_mac(cls, _settings: Settings) -> "_Pictures":
+            return cls()
+
+        async def for_reply(self, reply: str, authorize: FetchAuthorizer) -> str | None:
+            if not await authorize("https://example.com/a"):
+                return None
+            fetched.append(reply)
+            return "media-1"
+
+    monkeypatch.setattr("maxd.api.run_feed_picture.FeedPictures", _Pictures)
+    provider = TurnProvider([[TextDelta("Today: https://example.com/a"), Done()]])
+    with _client_with_tools(tmp_path, provider) as (settings, client, _app):
+        store = PolicyStore(settings.database_path)
+        store.patch("web_browsing", "block", store.read().revision)
+        _set_prompt(client)
+        run_id = client.post("/v1/feed/generate").json()["run_id"]
+        runs = RunStore(settings.database_path)
+        wait_for(lambda: (r := runs.get_run(run_id)) is not None and r.status == "done", "finish")
+        [item] = client.get("/v1/feed?limit=10").json()
+        assert fetched == []
+        assert item.get("picture_id") is None
+
+
+def test_stop_cancels_a_pending_feed_picture_and_finalizes_without_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started, cancelled = threading.Event(), threading.Event()
+
+    class _Pictures:
+        @classmethod
+        def on_this_mac(cls, _settings: Settings) -> "_Pictures":
+            return cls()
+
+        async def for_reply(self, _reply: str, _authorize: FetchAuthorizer) -> str | None:
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+            return "media-1"
+
+    monkeypatch.setattr("maxd.api.run_feed_picture.FeedPictures", _Pictures)
+    provider = TurnProvider([[TextDelta("Today: https://example.com/a"), Done()]])
+    with _client_with_tools(tmp_path, provider) as (settings, client, _app):
+        _set_prompt(client)
+        run_id = client.post("/v1/feed/generate").json()["run_id"]
+        assert started.wait(timeout=HANG_GUARD_SECONDS)
+        assert client.post(f"/v1/runs/{run_id}/stop").status_code == 204
+        assert cancelled.wait(timeout=HANG_GUARD_SECONDS)
+        runs = RunStore(settings.database_path)
+        wait_for(
+            lambda: (r := runs.get_run(run_id)) is not None and r.status != "running", "finish"
+        )
+        [item] = client.get("/v1/feed?limit=10").json()
+        assert item["status"] == "interrupted"
+        assert item.get("picture_id") is None
 
 
 def test_second_generate_is_refused_while_one_is_running(tmp_path: Path) -> None:
