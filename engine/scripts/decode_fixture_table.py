@@ -263,6 +263,20 @@ ROUTES: tuple[Route, ...] = (
     _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
     _route(
+        "settings-claude-choice",
+        "GET",
+        "/v1/settings/claude-choice",
+        "ClaudeChoiceOut",
+        "json",
+    ),
+    _route(
+        "settings-claude-choice-save",
+        "PUT",
+        "/v1/settings/claude-choice",
+        "ClaudeChoiceOut",
+        "json",
+    ),
+    _route(
         "settings-instant-commands",
         "GET",
         "/v1/settings/instant-commands",
@@ -316,12 +330,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
     ("GET", "/v1/pairing/events"): "the pairing stream is not opened through MaxClient",
-    ("GET", "/v1/settings/claude-choice"): (
-        "the iPhone Claude row and its client call land in the next slice"
-    ),
-    ("PUT", "/v1/settings/claude-choice"): (
-        "the iPhone Claude row and its client call land in the next slice"
-    ),
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (
         "no MaxKit call site sets a schedule's model yet"
