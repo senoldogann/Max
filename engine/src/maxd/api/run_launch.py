@@ -156,6 +156,7 @@ class RunLauncher(LauncherEntries):
             self.advances.cancel,
             self._chats.resume_except,
             self._scheduled.take_waiting,
+            self._retry,
         )
 
     def _scheduled_runs(self) -> ScheduledRuns:
@@ -242,9 +243,8 @@ class RunLauncher(LauncherEntries):
                 self._scheduled.ended(run.id)
                 if not task.cancelled() and run.conversation_id is not None:
                     self.advances.advance(run.conversation_id)
-                # This catches a provider error even if its shielded commit
-                # raced a cancel. A winning timeout is not durable yet;
-                # watchdog_ended_schedule checks it after the write.
+                # Catch a provider error even if its shielded commit raced a cancel.
+                # A winning timeout is checked by watchdog_ended_schedule after its write.
                 self._retry.run_ended(run.id, run.schedule_id)
             finally:
                 self._keep_awake.run_ended()

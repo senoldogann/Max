@@ -60,7 +60,9 @@
   resumes by hand. When the retry fires it re-checks that the cut-off run is still the newest in
   its chat; if anything ran there since (the owner, another slot), it is skipped, the claim is
   marked spent with `skipped = 'chat_moved_on'`, and nothing re-runs the old task. There is no
-  retry under OpenCode Go. The retry is a second run of the consumed slot, never a second slot, and its
+  retry under OpenCode Go. Stop everything spends pending retries and eligible watchdog endings
+  it joins, without turning off their schedules or preventing manual Resume.
+  The retry is a second run of the consumed slot, never a second slot, and its
   outcome feeds the failure streak like any scheduled run. A failure to store the row leaves
   the slot unconsumed for the next tick. The timezone and desktop need are read at claim time, so a locked
   or sleeping display fails the claim, and a schedule deleted while its run waited leaves the

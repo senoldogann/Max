@@ -22,10 +22,10 @@ from maxd.store.run_resume import (
     create_retry_run,
     load_cut_off,
     pending_retries,
-    provider_supports_resume,
     scheduled_cut_off_candidates,
 )
 from maxd.store.scheduled_retry_claims import release_hold_expiry_retries
+from maxd.store.stop_scheduled_retries import automatic_retry_candidate, stop_scheduled_retries
 
 logger = logging.getLogger(__name__)
 
@@ -124,26 +124,41 @@ class ScheduledRetry:
             else:
                 self._arm(retry, _CAP_RECHECK_SECONDS)
 
-    def close(self) -> None:
-        """Cancel timers; claimed retries stay pending for the next start."""
-        self._closed = True
+    async def spend_for_stop(self, snapshot_run_ids: tuple[str, ...]) -> None:
+        """Spend all selected claims durably while Stop everything still pauses them."""
+        cancelled = await asyncio.to_thread(
+            stop_scheduled_retries, self._path, snapshot_run_ids, self._provider, self._now()
+        )
+        self.cancel_timers()
+        for run_id in cancelled:
+            logger.info(
+                "scheduled_retry_cancelled",
+                extra={"run_id": run_id, "reason": "owner_stopped"},
+            )
+
+    def rearm_pending(self) -> None:
+        """Arm only unspent claims; do not start a run or resume a chat here."""
+        if not self._closed and not self._paused():
+            try:
+                for retry in pending_retries(self._path):
+                    self._arm(retry)
+            except (sqlite3.Error, OSError, ValueError):
+                logger.exception("scheduled_retry_read_failed")
+
+    def cancel_timers(self) -> None:
+        """Disarm timers without closing the coordinator for future slots."""
         for timer in self._timers.values():
             timer.cancel()
         self._timers.clear()
 
+    def close(self) -> None:
+        """Cancel timers; claimed retries stay pending for the next start."""
+        self._closed = True
+        self.cancel_timers()
+
     def _claim_if_eligible(self, run_id: str) -> PendingRetry | None:
         cut_off = load_cut_off(self._path, run_id)
-        if (
-            cut_off is None
-            or not cut_off.eligible
-            or cut_off.error is None
-            or cut_off.error.code == "owner_hold_expired"
-            or cut_off.is_resume
-            or cut_off.has_outward
-            or cut_off.run.schedule_id is None
-            or cut_off.run.provider != self._provider
-            or not provider_supports_resume(self._provider)
-        ):
+        if not automatic_retry_candidate(cut_off, self._provider):
             return None
         due_at = self._now() + timedelta(seconds=self._delay)
         if claim_scheduled_retry(self._path, run_id, cut_off.note, due_at):

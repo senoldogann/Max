@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from maxd.api.run_watchdogs import StopOutcome
+from maxd.api.scheduled_retry import ScheduledRetry
 from maxd.run_error_detail import STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.store import Run, RunStore
@@ -37,7 +38,7 @@ class StopAll:
     (the chat queue keeps that set); ``cancel_advance`` drops a held
     chat's pending advance retry; ``resume_except`` resumes every chat
     but the held ones; ``take_waiting`` takes the scheduled slots still
-    waiting their turn.
+    waiting their turn; ``retries`` spends automatic retry claims.
     """
 
     def __init__(
@@ -49,6 +50,7 @@ class StopAll:
         cancel_advance: Callable[[str], None],
         resume_except: Callable[[frozenset[str], int], None],
         take_waiting: Callable[[], tuple[DueSlot, ...]],
+        retries: ScheduledRetry,
     ) -> None:
         self._database_path = database_path
         self._stop = stop
@@ -57,6 +59,7 @@ class StopAll:
         self._cancel_advance = cancel_advance
         self._resume_except = resume_except
         self._take_waiting = take_waiting
+        self._retries = retries
         self._stopping_all = 0
         #: Every stop everything that has started, so background work that
         #: is not a run (the Mail reply sweep, task 612) can stop on one.
@@ -101,8 +104,8 @@ class StopAll:
         this call resumes no chat and drains no scheduled slot: with
         no snapshot there is no held set to resume around, so resuming
         would start the very queued messages the owner asked to stop.
-        Waiting scheduled slots are still recorded as skipped: that
-        starts nothing and is what the owner asked for. The pause still
+        Waiting scheduled slots and pending automatic retries are still
+        recorded as skipped: that starts nothing. The pause still
         lifts, so the launcher is not wedged; the waiting messages stay
         waiting until the next advance (the owner's next message, a run
         ending) or the owner presses Stop everything again, and the read
@@ -147,6 +150,7 @@ class StopAll:
     async def _stop_all_snapshot(self) -> list[str]:
         stopped: list[str] = []
         failed: list[tuple[Run, Exception]] = []
+        snapshot: list[Run] = []
         snapshot_read = False
         self._stopping_all += 1
         self.started += 1
@@ -171,6 +175,14 @@ class StopAll:
                 # taking them and recording each one as skipped; slots
                 # offered while the stops ran are waiting too by now.
                 self._skip_waiting_scheduled()
+                # Joined watchdogs have settled, and the pause still keeps
+                # their claims from firing. Spend pending claims even if the read failed.
+                await self._retries.spend_for_stop(
+                    tuple(run.id for run in snapshot if run.schedule_id is not None)
+                )
+            except Exception:
+                self._held = None  # no later resume can infer a safe snapshot.
+                raise
             finally:
                 self._stopping_all -= 1
             # Only a snapshot that was read may resume the queue: a
@@ -190,6 +202,7 @@ class StopAll:
                 self._resume_except(held, 1)
             else:
                 self._held = None
+                self._retries.rearm_pending()  # A claim may have committed after the spend.
         if failed:
             raise StopAllIncomplete(tuple(run.id for run, _ in failed)) from failed[0][1]
         return stopped
