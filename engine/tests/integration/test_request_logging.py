@@ -20,6 +20,7 @@ from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import create_app
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
+from maxd.api.auth import API_VERSION
 from maxd.api.listeners import Listeners
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
@@ -96,7 +97,7 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     conversation = ConversationStore(settings.database_path).create_conversation("Original")
-    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
     listener = Listeners(app, app.state.tailnet_app, settings.tailnet_port)
 
     @app.get("/fixture/failure/{value}")
@@ -193,7 +194,7 @@ def test_request_logs_are_selective_and_safe_on_both_listeners(
         root.setLevel(level)
 
 
-_WRONG = {"X-Max-API": "3", "Authorization": "Bearer private-wrong-token"}
+_WRONG = {"X-Max-API": str(API_VERSION), "Authorization": "Bearer private-wrong-token"}
 
 
 def test_only_mcp_server_errors_write_access_records(
@@ -247,7 +248,7 @@ def test_only_mcp_server_errors_write_access_records(
                     )
                 )
                 headers = {
-                    "X-Max-API": "3",
+                    "X-Max-API": str(API_VERSION),
                     "Authorization": f"Bearer {token}",
                     "Accept": "application/json, text/event-stream",
                 }

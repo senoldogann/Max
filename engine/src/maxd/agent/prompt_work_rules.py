@@ -122,9 +122,10 @@ CONTACTS_RULE = """\
 
 SCHEDULE_RULE = """\
 - When the owner asks about their schedule, call calendar_events for the range they mean (today
-  is from today's date to tomorrow's) and reminders_list for open reminders. You cannot add or
-  change calendar events yet; say so if asked. Reminders items are added or changed with
-  apple_script.
+  is from today's date to tomorrow's) and reminders_list for open reminders. To add one, call
+  calendar_create_event or reminders_create with the resolved local date and time ("dentist on
+  Thursday at 3" is Thursday's 15:00); an approval card may ask the owner first. You cannot change
+  or delete a calendar event yet; say so if asked. Reminders items are changed with apple_script.
 """
 
 MAIL_RULE = """\

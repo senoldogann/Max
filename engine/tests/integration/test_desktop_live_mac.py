@@ -15,6 +15,7 @@ import uvicorn
 from websockets.asyncio.client import connect
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.live.desktop_frames import unpack_key_payload
 from maxd.live.frames import FrameType, StreamKind, decode_frame
 from maxd.settings import Settings
@@ -53,7 +54,9 @@ def test_desktop_live_starts_key_then_deltas_and_can_refresh_key(tmp_path: Path)
     async def verify() -> None:
         async with (
             _serve(tmp_path) as (endpoint, token),
-            connect(endpoint, proxy=None, additional_headers={"X-Max-API": "3"}) as websocket,
+            connect(
+                endpoint, proxy=None, additional_headers={"X-Max-API": str(API_VERSION)}
+            ) as websocket,
             asyncio.timeout(14),
         ):
             await websocket.send(json.dumps({"token": token}))
@@ -103,7 +106,7 @@ def test_desktop_capture_restarts_after_each_last_disconnect(
             previous = 0
             for cycle in range(1, 4):
                 async with connect(
-                    endpoint, proxy=None, additional_headers={"X-Max-API": "3"}
+                    endpoint, proxy=None, additional_headers={"X-Max-API": str(API_VERSION)}
                 ) as viewer:
                     await viewer.send(json.dumps({"token": token}))
                     await viewer.send(json.dumps({"watch": "desktop"}))
