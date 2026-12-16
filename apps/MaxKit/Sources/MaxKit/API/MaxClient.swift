@@ -32,6 +32,18 @@ private struct ApprovalDecisionRequest: Encodable {
     /// Nil sends no field at all: a device with no proof key decides
     /// by bearer, and maxd asks for proof only when it has one.
     var proof: DeviceProof?
+    /// True only, never false: the key is absent unless the owner
+    /// chose always-allow for the offered site and the engine listed
+    /// the `always_allow_site` feature, so an older engine whose
+    /// decision body forbids unknown fields never receives it
+    /// (task 246).
+    var alwaysAllowSite: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case allow
+        case proof
+        case alwaysAllowSite = "always_allow_site"
+    }
 }
 
 /// The create body: the spec's own fields with the device `proof`
@@ -389,13 +401,21 @@ public actor MaxClient {
     /// 409 when the approval is no longer pending or its run has ended.
     /// `timeout` bounds the POST (`approvalDecisionTimeout(origin:)`); nil
     /// keeps the URL loading default every other write keeps.
+    /// `alwaysAllowSite` stores the per-site Web rule the card offered
+    /// (task 246): it is encoded only when true and `engine` lists the
+    /// `always_allow_site` feature, and the key is absent otherwise.
     public func decideApproval(
-        id: String, allow: Bool, proof: DeviceProof?, timeout: TimeInterval? = nil
+        id: String, allow: Bool, proof: DeviceProof?,
+        alwaysAllowSite: Bool = false, engine: VersionOut? = nil,
+        timeout: TimeInterval? = nil
     ) async throws -> Approval {
-        try await perform(
+        let guarded = alwaysAllowSite && engine?.supports(.alwaysAllowSite) == true
+        return try await perform(
             .post,
             path: "v1/approvals/\(id)/decision",
-            body: ApprovalDecisionRequest(allow: allow, proof: proof),
+            body: ApprovalDecisionRequest(
+                allow: allow, proof: proof, alwaysAllowSite: guarded ? true : nil
+            ),
             headers: [:], timeout: timeout
         )
     }

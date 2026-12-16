@@ -296,6 +296,16 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 return row.maxPerMessage == 10 && row.videoMaxBytes == nil
                     && row.videoMediaTypes == nil
             }
+        case "GET /v1/policy response 200.site_rules",
+            "PATCH /v1/policy/categories/{category_id} response 200.site_rules",
+            "DELETE /v1/policy/site-rules/{scheme}/{host} response 200.site_rules":
+            // All three answer PermissionPolicy; site_rules decodes empty
+            // from an engine that predates per-site rules (task 246).
+            return {
+                let json = #"{"revision":1,"categories":[]}"#
+                let row = try JSONDecoder().decode(PermissionPolicy.self, from: Data(json.utf8))
+                return row.revision == 1 && row.siteRules.isEmpty
+            }
         default:
             return nil
         }
