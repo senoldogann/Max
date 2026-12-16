@@ -4654,6 +4654,7 @@
           "memory",
           "goal",
           "settings",
+          "calendar",
           "generic"
         ]
       },
@@ -5084,6 +5085,8 @@
           "memory_edit",
           "goal_read",
           "goal_update",
+          "calendar_create_event",
+          "calendar_create_reminder",
           "generic"
         ]
       },
