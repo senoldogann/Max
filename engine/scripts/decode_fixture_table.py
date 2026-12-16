@@ -264,6 +264,17 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
     ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
     ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
+    ("GET", "/v1/browser/profiles"): "no MaxKit call site lists browser profiles yet",
+    ("POST", "/v1/browser/profiles"): "no MaxKit call site adds a browser profile yet",
+    ("PUT", "/v1/browser/profiles/in-use"): (
+        "no MaxKit call site switches the browser profile in use yet"
+    ),
+    ("PUT", "/v1/browser/profiles/{name}/zoom"): (
+        "no MaxKit call site sets a browser profile's zoom yet"
+    ),
+    ("DELETE", "/v1/browser/profiles/{name}"): (
+        "no MaxKit call site deletes a browser profile yet"
+    ),
 }
 
 

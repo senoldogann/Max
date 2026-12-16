@@ -1,9 +1,9 @@
 # Hands: shell, files and apps (planned)
 
-Everything on this page is **planned** (tasks 316 and 322), except app opening (task 323), the shell tools (task
-321, engine-side), conversation taint for its current sources and memory writes (task 319), the `run_commands`
-category (task 320) and `apple_script` (task 324), which have landed. The shell uses the shared conversation taint
-and Run commands policy (task 687).
+Everything on this page is **planned** (task 316), except app opening (task 323), the shell tools (task 321,
+engine-side), the file tools (task 322), conversation taint for its current sources and memory writes (task 319),
+the `run_commands` category (task 320) and `apple_script` (task 324), which have landed. The shell uses the shared
+conversation taint and Run commands policy (task 687).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -31,7 +31,8 @@ A conversation is **tainted** once untrusted text has entered it.
     (`UNTRUSTED_ITEM_TYPES`), which never reaches the model;
   - `messages_read` and `one_time_code` (task 611; they call the taint seam already);
   - a `memory_recall` excerpt from a conversation that is itself tainted;
-  - `file_read` outside the Max workspace (**planned**, with the file tools);
+  - `file_read` (task 322; a file's text may hold anyone's words, workspace files included) and
+    `file_list` outside the Max workspace;
   - memory written while the conversation is tainted;
   - a signed hook's payload (task 345): `mark_hook_conversation_tainted` in `store/run_queue.py` sets the
     flag in the transaction that creates the hook run's chat, so the run starts tainted and a goal,
@@ -398,9 +399,24 @@ A separate unregistered output adapter converts terminal bytes to inert text. It
 sequences across reads, masks supplied known secrets before clipping the head/tail window, then uses the
 existing untrusted-output fence. It does not expose a live terminal or identify unknown secrets.
 
+**Readiness proof, not a launch contract.** The Mac test fixture exercises Apple's
+[`POSIX_SPAWN_START_SUSPENDED`](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/posix_spawnattr_getflags.3.html)
+with one bundled marker program: the parent observes a real stop, then only its private release pipe
+may continue its unreaped child; EOF, malformed input or deadline instead kills and reaps it. This
+tests a platform primitive, not TCC, sandbox isolation, or authority against another local process
+that can signal the child. No production helper path uses this protocol. The unregistered release
+controller checks the original run, both process birth identities, parent/session and responsibility,
+the stopped state, stored taint, and a matching current Run commands grant again after the approval
+wait. Replays, changed state, expiration or cancellation do not send a release. The native adapter
+still owes trusted observations, a private endpoint inaccessible through terminal bytes, and isolated
+whole-tree stop proof before any registration.
+
 ## File tools (task 322)
 
-The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file_trash`.
+**Built.** The file tools are `file_read`, `file_list`, `file_write`, `file_edit`, `file_trash` and `file_undo`
+(`maxd.agent.tools.files`, over `maxd.files`). `file_undo` is the one tool the design did not name: the journal
+needs a way back that the owner can ask for in chat. The six names are an exact set (`maxd.files.categories`), so
+a future tool called `file_*` still meets the risk classifier.
 
 **Paths.**
 - Each path is resolved with realpath, then firmlinks, then a case-folded containment check.
@@ -408,18 +424,83 @@ The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file
 - Writes are atomic: a temp file beside the target, then `os.replace`.
 
 **Roots.**
-- Only the Max workspace is free.
-- Reads elsewhere in home are allowed but taint the conversation. They use a path that never hangs on a TCC prompt.
-- Writes outside the workspace are `run_commands`.
-- Always refused: the data dir, `/Applications/Max.app`, LaunchAgents, Keychains, the `~/.ssh` private keys and
-  system paths.
-- A file with `st_nlink > 1` in a refused root is refused.
+- Only the Max workspace is free: reads, lists, writes, edits and undos there never ask.
+- `file_read` taints wherever the file is (`untrusted` in `TOOL_TRUST`): a file's text may hold anyone's words,
+  workspace files included. Lists elsewhere are allowed and taint before the result returns. Edits and undos
+  elsewhere taint too, before any result that depends on the file's text (a "not found" is a bit of it); the card's
+  own read of the file goes to the owner only, so the gate decides on the run as it was. Those three are
+  conditional in `TOOL_TRUST`; when the mark cannot be stored the result is withheld.
+- Writes, edits and undos outside the workspace are `run_commands`. `file_trash` is `delete` everywhere, the
+  workspace included. A tainted conversation asks for both, in every mode (`_TAINT_ASKS`).
+- `~/.ssh` is never changed: no write, edit, undo or move to the Trash. Its `*.pub`, `known_hosts` and `config` may
+  be read (and taint); every other name there is refused, since a private key can be named anything.
+- A file with `st_nlink > 1` is refused wherever it is: Max cannot tell where its other names are, and one of them
+  may sit in a refused root.
+
+**Refused places**, before any card, for every tool. The list is kept in one place, `maxd.files.refused`, next to
+the paths module; `file_roots` resolves each entry, and wherever a link in the data dir or LaunchAgents leads.
+- Max itself: the data dir (and the development `engine` link, so the checkout); `~/Library/Application Support/Max`
+  even when `MAX_DATA_DIR` points elsewhere, since MaxAgent always runs maxd from there; every `Max.app` bundle,
+  by name wherever it sits (`/Applications`, `~/Applications`, a build folder) and the bundle whose MaxAgent
+  started maxd (read from the parent's executable path, `maxd.files.bundle`).
+- What runs inside maxd's process tree, found at startup and passed in by `main` (`ProtectedPaths`): the provider
+  CLI binary, the file it resolves to and that file's folder; `~/.claude` (settings hooks, `CLAUDE.md`, agents,
+  skills) and `~/.claude.json`, plus `CLAUDE_CONFIG_DIR` when set; `sys.prefix`, `sys.base_prefix` and the folder of
+  the resolved interpreter; maxd's own package.
+- Login items and secrets: `~/Library/LaunchAgents`, `~/Library/Keychains`, and every credential store the shell
+  sandbox seals (`SEALED_HOME` in `maxd.files.refused`, imported by `maxd.shell.sandbox` — one shared list, so the
+  file tools never refuse fewer places than the sandbox seals): `~/.config/gh`, `~/.aws`, `~/.netrc`, `~/.npmrc`,
+  all of `~/.docker`, `~/.gnupg`, `~/.kube`, `~/.git-credentials`, `~/.config/gcloud`, `~/.azure`, `~/.codex/auth.json`
+  and the rest of that list.
+- Browser, mail and message data: the sandbox's sealed Library stores (`SEALED_LIBRARY`, same shared list — Chrome,
+  Chromium, Firefox, Arc, BraveSoftware, Microsoft Edge, Vivaldi, Opera, Safari, and the Mail and Messages stores
+  with their containers), plus Chrome Beta and Canary, Safari's app-support folder and `~/Library/Cookies`.
+- System paths (`/System`, `/Library`, `/Applications`, `/usr/bin`, `/etc`, `/opt` and the like).
+- Moving the home folder, the workspace or any folder that holds a refused root to the Trash is refused too.
+
+**Taint per file** (`maxd.store.file_taint`, migration 23). When a tainted conversation writes or edits a workspace
+file, the new file's device and inode are stored, with its path. A conversation that reads, lists, edits or undoes
+a marked file is tainted in turn. An edit or an undo carries a mark forward to the file it writes; only a whole-file
+write by an untainted conversation gives the file a new, unmarked inode, which clears it. Lookups go by inode alone,
+since a volume's device number can change across restarts and a false match only taints more.
+
+**The card** (`maxd.approvals.file_card`). The path is elided in the middle, so the file's name always shows however
+deep a model pads it. A change outside the workspace shows what it writes: the text of a new file, or the added and
+removed lines of a unified diff for an overwrite, an edit or an undo, each row capped at 280 characters with a
+visible "[truncated]" and a `+N lines, -N lines` row for every kind. A tainted conversation is refused before any
+card whose text would be cut, and told to make a smaller change, as a memory card-fit refusal works. A side larger
+than 1 MiB is not compared; the card names both sizes and shows the new text.
+The approval record (`target_json`) keeps the whole text or diff; events, logs and the summary carry lengths only.
+The bytes the card was built from are hashed, and a file that changed after the owner was asked is not written.
+
+**Never hangs on a TCC prompt** (`maxd.files.access`). Every disk call, resolving the path included, runs on the file
+tools' own pool of four threads under a 10 s timeout, never the loop's default executor. A call that waits on a
+privacy prompt, or that macOS refuses (`EPERM`), comes back as an error naming the grant (Desktop, Documents or
+Downloads Folder, iCloud Drive, Removable Volumes or Full Disk Access) and the System Settings pane. Each call
+carries a cancel flag (`maxd.files.guard`), set at the timeout and checked before every mutating step; the step that
+changes the owner's file commits under the same lock. Once the timeout fires no write, move or undo takes effect,
+and if one had already begun the error says it may still complete and to read the path before retrying.
 
 **Delete and undo.**
-- `file_trash` moves to the Trash (`trashItemAtURL`) and is `delete`. There is no hard delete.
-- Overwrites and edits keep the previous content in a 24 h undo journal.
+- `file_trash` moves to the Trash (`trashItemAtURL`). There is no hard delete. The name is checked through held
+  folders, and the move is given the path under `/.nofollow`, so a link swapped onto the path in between makes the
+  move fail instead of being followed. The Finder's Put Back still works.
+- Before an overwrite or an edit, the previous bytes go into the undo journal (`<data dir>/file-undo`, private files)
+  with the SHA-256 of what Max wrote. When that fails, the file is not changed. `file_undo` puts back the newest copy
+  of a path and drops it, so each call goes one change further back. It refuses when the file no longer holds what
+  Max wrote (the owner or another app changed it since): the error says to read the file, then write it. There is no
+  force flag. A new file has nothing to undo; trash it instead.
+- Copies older than 24 h are pruned, and at most 200 copies and 256 MiB are kept, oldest first. Each copy writes its
+  `.bin` first and its `.json` last; a `.bin` left without a `.json` for ten minutes is pruned, and a copy whose
+  length is not its recorded size is not restored.
 
-**Limits.** Reads stop at 2,000 lines and 2,000 characters per line, lists at 300 entries, and writes at 10 MiB.
+**Limits.** Reads stop at 2,000 lines, 2,000 characters per line and 60,000 characters in all (the result says which
+offset to go on from), lists at 300 entries, and writes, edits and undos at 10 MiB. A binary file is named, not
+read. A read's text is fenced as data (`file_content` with a nonce).
+
+**Activity.** The tools map to `used_mac` in `activity/actions.py`, so the apps need no new words. A stored tool call
+keeps the path and lengths only: `file_write`'s `content` and `file_edit`'s `old` and `new` are stored as
+`<field>_length` (`maxd.files.arguments`).
 
 ## `app_open` and a reliable focus (task 323)
 

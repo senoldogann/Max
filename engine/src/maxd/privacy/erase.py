@@ -49,7 +49,8 @@ logger = logging.getLogger(__name__)
 #: INSERT OR IGNORE (1, NULL, NULL) on read/reserve rather than assume the
 #: row the migration seeded survives an erase. A fetched card picture's row
 #: (``media``, task 626) points at nothing and holds the address's hash, so it
-#: goes too.
+#: goes too. The workspace paths a tainted chat wrote (``tainted_files``, task
+#: 322) point at nothing and name the owner's files, so they go too.
 ERASE_TABLES: tuple[str, ...] = (
     "idea_pushes",
     "chrome_history",
@@ -85,11 +86,13 @@ ERASE_TABLES: tuple[str, ...] = (
     "goals",
     "turn_location_state",
     "feed_state",
+    "tainted_files",
 )
 #: Every table the erase keeps, with the reason. A migration that adds a
 #: table fails the classification test until the table is named here or in
 #: ERASE_TABLES (review-386 finding 11).
 KEPT_TABLES: dict[str, str] = {
+    "idea_push_settings": "keep the chosen opt-out; clear the unanswered/response timestamps",
     "devices": "this Mac's own row keeps the app connected; paired rows are revoked and "
     "lose their name, tailnet login, proof key and push token",
     "permission_policy": "reset to Inherit in place, so its revision only grows",
@@ -227,6 +230,9 @@ def _erase_rows(database_path: Path) -> _ErasedRows:
             chats = _ids(connection, "SELECT id FROM conversations ORDER BY id")
             schedules = _ids(connection, "SELECT id FROM schedules ORDER BY id")
             rows = _delete_rows(connection)
+            connection.execute(
+                "UPDATE idea_push_settings SET responded_at=NULL, unanswered_at=NULL WHERE id=1"
+            )
             connection.execute(_POLICY_RESET)
             connection.commit()
         except BaseException:

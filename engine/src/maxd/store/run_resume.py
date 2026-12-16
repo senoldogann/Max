@@ -32,6 +32,7 @@ from maxd.providers.base import Error
 from maxd.providers.events import event_from_dict
 from maxd.store.db import connect, initialize_database
 from maxd.store.runs import Run, RunRow, run_from_row
+from maxd.store.scheduled_retry_claims import release_hold_expiry_retry
 
 _RUN_FIELDS = (
     "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id,"
@@ -288,6 +289,8 @@ def create_retry_run(path: Path, original_run_id: str) -> tuple[RetryOutcome, st
         )
         if row is None or row[0] is not None or row[1] is not None:
             return "gone", None
+        if release_hold_expiry_retry(db, original_run_id):
+            return "gone", None
         original = _original(db, original_run_id)
         if original is None:
             return "gone", None
@@ -363,19 +366,24 @@ def resume_note_for(path: Path, run_id: str) -> str | None:
     return row[0] if row is not None else None
 
 
+def resume_origins_in(db: sqlite3.Connection, conversation_id: str) -> dict[str, str]:
+    """Each resume run in the conversation, mapped to the run it resumed."""
+    rows = cast(
+        "list[tuple[str, str]]",
+        db.execute(
+            "SELECT rr.new_run_id, rr.original_run_id FROM run_resumes rr"
+            " JOIN runs r ON r.id = rr.new_run_id"
+            " WHERE r.conversation_id = ? AND rr.new_run_id IS NOT NULL",
+            (conversation_id,),
+        ).fetchall(),
+    )
+    return dict(rows)
+
+
 def resume_origins(path: Path, conversation_id: str) -> dict[str, str]:
     """Each resume run in the conversation, mapped to the run it resumed."""
     with closing(connect(path)) as db:
-        rows = cast(
-            "list[tuple[str, str]]",
-            db.execute(
-                "SELECT rr.new_run_id, rr.original_run_id FROM run_resumes rr"
-                " JOIN runs r ON r.id = rr.new_run_id"
-                " WHERE r.conversation_id = ? AND rr.new_run_id IS NOT NULL",
-                (conversation_id,),
-            ).fetchall(),
-        )
-    return dict(rows)
+        return resume_origins_in(db, conversation_id)
 
 
 def resume_root(origins: Mapping[str, str], run_id: str) -> str:

@@ -24,6 +24,7 @@ from maxd.api.auth import (
     require_local_device,
 )
 from maxd.api.browser_profile import BrowserProfileActions, register_browser_profile
+from maxd.api.browser_profiles import register_browser_profiles
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
 from maxd.api.chrome_history import register_chrome_history
 from maxd.api.conversations import register_conversations
@@ -85,6 +86,7 @@ from maxd.store.skills import SkillStore
 #: ``live_remote_input``: the live socket takes the owner's
 #: pointer, wheel and key batches for a held run, and the finish-step
 #: take-over. An app sends them only when this name is listed.
+#: ``browser_profiles``: the profile routes for Max's own Chrome (task 556).
 #: ``chrome_sign_in_import``: importing the owner's Chrome sign-ins into
 #: Max's own profile, and the sign-in window (task 555).
 #: ``run_resume``: ``POST /v1/runs/{run_id}/resume`` resumes a cut-off
@@ -108,6 +110,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "schedule_home_chat",
     "claude_model_choice",
     "live_remote_input",
+    "browser_profiles",
     "chrome_sign_in_import",
     "scheduler_hold",
     # ``card_media``: ``GET /v1/media/{media_id}`` serves a card's
@@ -353,7 +356,9 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_ideas(
         w.protected, w.parts.ideas, w.parts.schedules, w.parts.schedules_changed
     ),
-    lambda w: register_memory(w.protected, w.parts.files, w.parts.memory_writer),
+    lambda w: register_memory(
+        w.protected, w.parts.files, w.parts.memory_writer, w.parts.memory_saved
+    ),
     lambda w: register_permissions(w.protected),
     lambda w: register_provider_models(w.protected),
     lambda w: register_policy(
@@ -376,6 +381,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_permission_request(w.app.router),
     lambda w: register_settings(w.app.router, w.settings, w.parts.run_store, w.restart),
     _local_claude_schedule,
+    lambda w: register_browser_profiles(w.app.router, w.parts.browser),
     _exchange,
 )
 
