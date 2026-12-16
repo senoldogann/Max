@@ -36,6 +36,33 @@ final class ShareInboxTests: XCTestCase {
         XCTAssertEqual(inbox.pending(), [])
     }
 
+    /// Task 673: unpairing and the owner erase clear the whole
+    /// inbox — payloads, files, drain state and unfinished
+    /// writes — and the next share kept recreates it.
+    func testClearDropsEveryShareAndTheNextKeepRecreatesTheInbox() throws {
+        let file = SharedFile(name: "a.pdf", contentType: "application/pdf",
+                              storedName: "0-a.pdf")
+        let kept = SharePayload(target: .newChat, note: "", texts: ["hi"],
+                                urls: [], files: [file])
+        try inbox.keep(kept, fileData: [Data("x".utf8)])
+        var state = ShareDrainState(payload: kept, conversationID: "c-1")
+        state.refusal = ShareRefusal(code: .tooLarge, retryable: false)
+        try inbox.saveDrainState(state, for: kept)
+        try FileManager.default.createDirectory(
+            at: directory.appending(path: "unfinished", directoryHint: .isDirectory),
+            withIntermediateDirectories: true)
+        inbox.clear()
+        XCTAssertEqual(inbox.pending(), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        // A fixed date: `Date()` does not survive the
+        // seconds-since-1970 encoding bit for bit.
+        let next = SharePayload(createdAt: Date(timeIntervalSince1970: 20),
+                                target: .newChat, note: "", texts: ["next"],
+                                urls: [], files: [])
+        try inbox.keep(next, fileData: [])
+        XCTAssertEqual(inbox.pending(), [next])
+    }
+
     func testKeepCopiesAFileSourceAndHandsBackItsURL() throws {
         let source = directory.appending(path: "clip.mov")
         try FileManager.default.createDirectory(
