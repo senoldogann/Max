@@ -55,15 +55,9 @@ extension ChatPictureFrame {
     }
 }
 
-/// The square an owner's photo fits inside: 120 pt on the iPhone, 160 pt
-/// on the Mac. A tap still opens it large.
-private var sentPhotoSide: Double {
-    #if os(macOS)
-        160
-    #else
-        120
-    #endif
-}
+/// The square an owner's photo tile fits inside: 160 pt on the
+/// iPhone and the Mac alike (task 903). A tap still opens it large.
+private var sentPhotoSide: Double { 160 }
 
 /// A stale size on the wire must not limit the decoder to a tiny
 /// preview. ImageIO still only needs the square's worth of pixels.
@@ -73,9 +67,9 @@ func sentPhotoThumbnailPixels(scale: CGFloat) -> Int {
     )
 }
 
-/// The owner's photos in one bubble (task 791): left to right at their own
+/// The owner's photo tiles (tasks 791/903): left to right at their own
 /// small sizes, wrapping to a new row when the next one would pass the
-/// bubble's width, rows top-aligned.
+/// lane's width, rows top-aligned.
 struct ChatPictureFlow<Content: View>: View {
     @Environment(\.displayScale) private var displayScale
     @ViewBuilder let content: () -> Content

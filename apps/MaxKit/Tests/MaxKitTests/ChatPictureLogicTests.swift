@@ -42,8 +42,8 @@ final class ChatPictureLogicTests: XCTestCase {
         XCTAssertEqual(size.height, 280, accuracy: 0.001)
     }
 
-    /// Task 791: sending a portrait on iPhone must not change the
-    /// larger reply picture limits on either platform.
+    /// Tasks 791/903: a sent photo tile fits a 160 pt square on both
+    /// platforms, without changing the larger reply picture limits.
     @MainActor
     func testSentPhotoAndReplyUseTheirOwnBounds() {
         let photo = ChatPictureFrame.sentPhoto(pixelWidth: 600, pixelHeight: 1000)
@@ -55,9 +55,9 @@ final class ChatPictureLogicTests: XCTestCase {
             XCTAssertEqual(reply.maxWidth, 360)
             XCTAssertEqual(reply.maxHeight, 420)
         #else
-            XCTAssertEqual(sentPhotoThumbnailPixels(scale: 3), 360)
-            XCTAssertEqual(photo.maxWidth, 72, accuracy: 0.001)
-            XCTAssertEqual(photo.maxHeight, 120, accuracy: 0.001)
+            XCTAssertEqual(sentPhotoThumbnailPixels(scale: 3), 480)
+            XCTAssertEqual(photo.maxWidth, 96, accuracy: 0.001)
+            XCTAssertEqual(photo.maxHeight, 160, accuracy: 0.001)
             XCTAssertEqual(reply.maxWidth, 280)
             XCTAssertEqual(reply.maxHeight, 340)
         #endif

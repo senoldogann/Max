@@ -5176,6 +5176,17 @@
             "type": "boolean",
             "title": "Scope Offered",
             "default": false
+          },
+          "ask_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ask Reason"
           }
         },
         "type": "object",
@@ -5286,6 +5297,17 @@
             "type": "boolean",
             "title": "Scope Offered",
             "default": false
+          },
+          "ask_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ask Reason"
           }
         },
         "type": "object",

@@ -108,6 +108,18 @@ extension MessageBubble {
             : MaxTheme.ColorToken.textPrimary.color
     }
 
+    /// How secondary text (quote, location chip) is dimmed here: a preset
+    /// keeps the requested dimming; a custom bubble keeps 4.5:1 (task 920).
+    func secondaryInk(requested: Double, inset: Double = 0) -> MaxContrast.SecondaryInk {
+        guard message.role.isOwner, layout.drawsTextBubble,
+            let custom = appearance.tokens.customBubbleColor
+        else { return MaxContrast.SecondaryInk(textOpacity: requested, insetOpacity: inset) }
+        return MaxContrast.secondaryInk(
+            textHex: appearance.tokens.onUserBubble.light, bubbleHex: custom,
+            requestedOpacity: requested, insetOpacity: inset
+        )
+    }
+
     /// Links take the chat theme's accent, except on the owner's bubble,
     /// where the bubble's own text color is the readable one.
     var linkColor: Color {

@@ -48,10 +48,11 @@ public struct ChatScreen: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
-    /// The reply that completed while this screen was watching, the
-    /// only one that may pop (task 907): a completion already in the
-    /// transcript when the chat opens is history. Nil between runs.
-    @State private var liveReplyID: UUID?
+    /// The completion seen when this screen opened the chat
+    /// (task 922); the reply that may pop derives from it in the
+    /// render that inserts the row, so eligibility and insertion
+    /// are one state change, not an `onChange` after mounting.
+    @State private var arrivalBaseline: BubbleArrivalBaseline
     /// Live replies whose bubble has been on screen, so the
     /// appearance window only retires completions nobody saw.
     @State private var appearedReplyIDs: Set<UUID> = []
@@ -91,6 +92,21 @@ public struct ChatScreen: View {
     public init(session: ChatSession, mascotPlacement: ChatMascotPlacement?) {
         self.session = session
         self.mascotPlacement = mascotPlacement
+        _arrivalBaseline = State(
+            initialValue: BubbleArrivalBaseline(
+                conversationID: session.openConversationID,
+                completedReplyID: session.transcript.completedReplyID))
+    }
+
+    /// The reply that completed while this screen was watching, the
+    /// only one that may pop (tasks 907, 922): a completion already
+    /// in the transcript when the chat opened is history. Nil
+    /// between runs.
+    private var liveReplyID: UUID? {
+        BubbleArrival.liveReplyID(
+            completedReplyID: session.transcript.completedReplyID,
+            baseline: arrivalBaseline,
+            openConversationID: session.openConversationID)
     }
 
     /// Loads the schedule whose home chat is open and shows its editor.
@@ -113,6 +129,19 @@ public struct ChatScreen: View {
                     .accessibilityHidden(isBehindDrawer)
                     .allowsHitTesting(!isBehindDrawer)
             }
+            // The reply focus layer (task 926) over this column alone, so
+            // the Mac rail and inspector stay sharp; Reduce Motion crossfades.
+            .overlay {
+                if let target = session.visibleReplyTarget, session.isReplyFocusPresented,
+                    !isBehindDrawer
+                {
+                    ReplyFocusLayer(session: session, target: target, composerTopY: composerTopY)
+                        .transition(reduceMotion ? .opacity
+                            : .opacity.combined(with: .scale(scale: 0.98, anchor: .bottom)))
+                }
+            }
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.34),
+                       value: session.isReplyFocusPresented)
             // The chrome's watch button asks for the full viewer; the
             // screen that owns the sheet answers.
             .onChange(of: session.liveViewerRequests) { _, _ in openLiveViewer() }
@@ -213,11 +242,6 @@ public struct ChatScreen: View {
             .onChange(of: revealedPart) { _, part in
                 if let part { scrollToRevealedPart(part, proxy: proxy) }
             }
-            // A completion observed live may pop; one already in the
-            // transcript at open never reaches this change (task 907).
-            .onChange(of: session.transcript.completedReplyID) { _, id in
-                liveReplyID = id
-            }
             // A live completion nobody sees within the window — the
             // owner reading scrolled up — becomes history, so
             // scrolling down to it later never pops or replays the
@@ -235,7 +259,14 @@ public struct ChatScreen: View {
             // Opening a chat, switching to another one or coming back to it
             // lands at its end, cached or fresh, short or long.
             .onAppear { land(proxy) }
-            .onChange(of: session.openConversationID) { land(proxy) }
+            .onChange(of: session.openConversationID) {
+                // A different chat's completions are history until
+                // one completes while this screen watches it.
+                arrivalBaseline = BubbleArrivalBaseline(
+                    conversationID: session.openConversationID,
+                    completedReplyID: session.transcript.completedReplyID)
+                land(proxy)
+            }
             // A feed row or a finished run's push opened this chat at
             // one run: scroll to that run's event line (task 567).
             .onChange(of: session.scrollRequestCount) { scrollToRun(proxy) }
@@ -574,6 +605,22 @@ public struct ChatScreen: View {
                     )
                 )
                 .accessibilityIdentifier("chat-message-resume")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            if message.notificationReplyFailed {
+                // Recoverable failed reply (task 930): Resume's capsule
+                // style, Try again and Dismiss under "Not sent".
+                HStack(spacing: 8) {
+                    MaxStateButton(action: MaxStateAction(
+                        title: localized("Try again", table: "Shared"),
+                        isRunning: session.retryingNotificationReplyIDs.contains(message.id),
+                        perform: { Task { await session.retryNotificationReply(message.id) } }))
+                    .accessibilityIdentifier("chat-notification-reply-retry")
+                    MaxStateButton(action: MaxStateAction(
+                        title: localized("Dismiss", table: "ShareMessages"), isRunning: false,
+                        perform: { session.dismissNotificationReply(message.id) }))
+                    .accessibilityIdentifier("chat-notification-reply-dismiss")
+                }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             if message.needsSendReview {

@@ -25,6 +25,7 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
     /// Whether the card offers "Allow for this run" (task 392); false
     /// from an older engine, which never offers it.
     public var scopeOffered: Bool
+    public var askReason: String?
     /// The "Always allow this site" offer (task 246): the exact
     /// `scheme://host` a rule would name, nil when the card carries
     /// none or the engine is older.
@@ -47,6 +48,7 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
         details: [ApprovalDetail] = [],
         fullText: [ApprovalFullTextRow] = [],
         scopeOffered: Bool = false,
+        askReason: String? = nil,
         alwaysAllowSite: String? = nil,
         status: ApprovalStatus,
         afterMessageID: UUID?,
@@ -63,6 +65,7 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
         self.details = details
         self.fullText = fullText
         self.scopeOffered = scopeOffered
+        self.askReason = askReason
         self.alwaysAllowSite = alwaysAllowSite
         self.status = status
         self.afterMessageID = afterMessageID

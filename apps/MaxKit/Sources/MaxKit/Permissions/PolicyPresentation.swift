@@ -249,6 +249,11 @@ public func neverAskTitle(locale: Locale) -> String {
     policySentence("Never ask", locale: locale)
 }
 
+/// The pill's words while the mode is unverified (task 933).
+public func neverAskCheckingTitle(locale: Locale) -> String {
+    policySentence("Never ask: checking", locale: locale)
+}
+
 /// The line under the switch: what the mode does, and its one limit.
 public func neverAskDetail(locale: Locale) -> String {
     policySentence(
@@ -274,7 +279,7 @@ public func neverAskConfirmTitle(locale: Locale) -> String {
 /// The confirmation sheet's body (see `docs/never-ask.md`).
 public func neverAskConfirmBody(locale: Locale) -> String {
     policySentence(
-        "Max will stop asking before every action, including payments, sending, deleting, running commands, reading your clipboard and uploading files — even when an instruction may have come from a web page. Block still blocks. Turning it off later restores these rows as shown; it does not undo anything Max already did. Max may still stop when it needs something only you have, like a password or a login step.",
+        "Max will stop asking before every action, including payments, sending, deleting, running commands, reading your clipboard and uploading files — even when an instruction may have come from a web page. Block still blocks. Actions already waiting for approval may continue immediately. Turning it off later restores these rows as shown; it does not undo anything Max already did. Max may still stop when it needs something only you have, like a password or a login step.",
         locale: locale
     )
 }

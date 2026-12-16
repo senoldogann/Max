@@ -112,6 +112,62 @@ final class PolicyPresentationTests: XCTestCase {
         XCTAssertTrue(neverAskFooter(locale: turkish).contains("Engelle yine engeller"))
     }
 
+    /// The confirmation says actions already waiting for approval may
+    /// continue at once when the mode turns on, in both languages
+    /// (task 929).
+    func testNeverAskConfirmationNamesWaitingActions() {
+        XCTAssertTrue(
+            neverAskConfirmBody(locale: english)
+                .contains("Actions already waiting for approval may continue immediately.")
+        )
+        XCTAssertTrue(
+            neverAskConfirmBody(locale: turkish)
+                .contains("Onay bekleyen eylemler hemen devam edebilir.")
+        )
+    }
+
+    /// Task 933: the checking pill's words in both languages, and
+    /// the caption contrast behind `textPrimary` words on the 12%
+    /// green tint — green words fall under 4.5:1 in light mode.
+    func testNeverAskCheckingTitleAndCaptionContrast() {
+        XCTAssertEqual(neverAskCheckingTitle(locale: english), "Never ask: checking")
+        XCTAssertEqual(
+            neverAskCheckingTitle(locale: turkish), "Hiç sorma: kontrol ediliyor")
+        for ground in [MaxTheme.ColorToken.background, .surface] {
+            for dark in [false, true] {
+                let tint = blend(
+                    MaxTheme.ColorToken.statusGreen.pair, over: ground.pair,
+                    alpha: 0.12, dark: dark
+                )
+                let words = dark
+                    ? MaxTheme.ColorToken.textPrimary.pair.dark
+                    : MaxTheme.ColorToken.textPrimary.pair.light
+                XCTAssertGreaterThanOrEqual(
+                    MaxContrast.ratio(words, tint), 4.5, "\(ground) dark=\(dark)")
+            }
+        }
+        let lightTint = blend(
+            MaxTheme.ColorToken.statusGreen.pair,
+            over: MaxTheme.ColorToken.surface.pair, alpha: 0.12, dark: false
+        )
+        XCTAssertLessThan(
+            MaxContrast.ratio(MaxTheme.ColorToken.statusGreen.pair.light, lightTint), 4.5)
+    }
+
+    /// `color` at `alpha` over `ground`, as the pill's tint renders.
+    private func blend(
+        _ color: MaxTheme.ColorPair, over ground: MaxTheme.ColorPair,
+        alpha: Double, dark: Bool
+    ) -> String {
+        func channels(_ hex: String) -> [Double] {
+            [1, 3, 5].map { Double(Int(hex.dropFirst($0).prefix(2), radix: 16)!) }
+        }
+        let top = channels(dark ? color.dark : color.light)
+        let bottom = channels(dark ? ground.dark : ground.light)
+        let mixed = zip(top, bottom).map { Int((alpha * $0 + (1 - alpha) * $1).rounded()) }
+        return "#" + mixed.map { String(format: "%02X", $0) }.joined()
+    }
+
     func testStaleRevisionMessageReadsInBothLanguages() {
         XCTAssertEqual(
             policyStaleRevisionMessage(locale: english),

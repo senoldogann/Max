@@ -150,10 +150,14 @@ extension MaxClient {
     /// An id that is not a plain attachment id (letters, digits and
     /// hyphens) is refused before any request, so it can never reach
     /// another route through the path (task 623, kept at the merge).
-    public func attachmentData(id: String) async throws -> Data {
+    /// `fresh` sends the GET with `reloadIgnoringLocalCacheData`:
+    /// the library export's recheck must be answered by the
+    /// engine, never by URLSession's cache (task 893 review).
+    public func attachmentData(id: String, fresh: Bool = false) async throws -> Data {
         guard isSafeAttachmentID(id) else { throw URLError(.badURL) }
         let path = "v1/attachments/\(id)"
         var request = try authorizedRequest(method: .get, path: path, query: [])
+        if fresh { request.cachePolicy = .reloadIgnoringLocalCacheData }
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         let data = try await send(request, path: path)
         guard data.count <= Self.maxAttachmentBytes else {
@@ -175,10 +179,11 @@ extension MaxClient {
     /// over the cap, or cannot be moved into place throws
     /// `invalidResponse`, never a raw Cocoa error after a success.
     public func downloadAttachment(
-        id: String, to destination: URL, maxBytes: Int? = nil
+        id: String, to destination: URL, maxBytes: Int? = nil, fresh: Bool = false
     ) async throws {
         let path = "v1/attachments/\(try Self.attachmentPathID(id))"
         var request = try authorizedRequest(method: .get, path: path, query: [])
+        if fresh { request.cachePolicy = .reloadIgnoringLocalCacheData }
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         let requestID = UUID()
         request.setValue(requestID.uuidString.lowercased(), forHTTPHeaderField: "X-Max-Request-Id")

@@ -55,7 +55,8 @@ extension PermissionPolicyScreen {
     }
 
     /// The one-time confirmation before turning the mode on: what stops
-    /// asking, that Block still blocks, and that turning it off later
+    /// asking, that Block still blocks, that actions already waiting
+    /// for approval may continue at once, and that turning it off later
     /// restores the rows without undoing anything already done.
     var neverAskConfirmationSheet: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -101,9 +102,9 @@ extension PermissionPolicyScreen {
         confirmingNeverAsk = true
     }
 
-    /// Turns the mode on (signed, after the sheet) or off (instant).
-    /// The engine answers the whole policy either way; a stale
-    /// revision reloads and says so, like a category change.
+    /// Turns the mode on (signed) or off (instant); `adopt` moves
+    /// the pill at once. A failed toggle may have landed without
+    /// its answer, so it leaves the pill checking.
     func setNeverAsk(_ enabled: Bool) async {
         guard let policy, policy.neverAsk != enabled, !changingNeverAsk,
             changing == nil, removing == nil
@@ -113,7 +114,7 @@ extension PermissionPolicyScreen {
         do {
             let engine = try await neverAskEngine()
             if enabled {
-                self.policy = try await proofFlow.loosening(
+                adopt(try await proofFlow.loosening(
                     target: .neverAsk, purpose: .policy,
                     old: "off", new: "on", revision: policy.revision,
                     reason: neverAskConfirmTitle(locale: locale),
@@ -122,24 +123,28 @@ extension PermissionPolicyScreen {
                             true, revision: policy.revision, proof: proof, engine: engine
                         )
                     }
-                )
+                ))
             } else {
-                self.policy = try await client.setNeverAsk(
+                adopt(try await client.setNeverAsk(
                     false, revision: policy.revision, proof: nil, engine: engine
-                )
+                ))
             }
             notice = nil
         } catch let error as MaxClientError {
+            NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
             await handleChangeFailure(error)
         } catch let failure as DeviceProofFailure {
+            NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
             refreshAvailability()
             notice = looseningFailureText(for: failure, locale: locale)
         } catch let missing as EngineCapabilityMissing {
+            NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
             // The switch only shows for an engine with the route, so
             // this is an engine that lost it between load and tap.
             notice = failureText(for: missing)
         } catch {
             if !Task.isCancelled {
+                NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
                 notice = failureText(for: error)
             }
         }
