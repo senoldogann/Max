@@ -40,7 +40,7 @@ def test_only_the_live_owning_run_can_use_the_session() -> None:
     asyncio.run(scenario())
 
 
-def test_stop_survives_a_cancelled_waiter_and_closes_the_pty_first() -> None:
+def test_stop_survives_a_cancelled_waiter_and_then_closes_the_pty() -> None:
     async def scenario() -> None:
         entered = asyncio.Event()
         release = asyncio.Event()
@@ -53,8 +53,7 @@ def test_stop_survives_a_cancelled_waiter_and_closes_the_pty_first() -> None:
                 nonlocal calls
                 calls += 1
                 for fd in (master, slave):
-                    with pytest.raises(OSError):
-                        os.fstat(fd)
+                    os.fstat(fd)
                 entered.set()
                 await release.wait()
 
@@ -72,6 +71,9 @@ def test_stop_survives_a_cancelled_waiter_and_closes_the_pty_first() -> None:
                 await asyncio.wait_for(session.close(), HANG_GUARD_SECONDS)
             await session.close()
             assert calls == 1
+            for fd in (master, slave):
+                with pytest.raises(OSError):
+                    os.fstat(fd)
 
     asyncio.run(scenario())
 

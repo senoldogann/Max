@@ -43,6 +43,9 @@ ERASE_PATHS: tuple[str, ...] = (
     # The Mac app's unsent messages, text recovered from a deleted chat
     # included (ChatCacheStore.swift, PendingChatStore).
     "PendingChat",
+    # The Mac app's answers typed on notifications and not delivered yet
+    # (NotificationReplyStore.swift, task 733).
+    "NotificationReplies",
     # Undelivered problem reports and their screenshots (ReportOutbox.swift).
     "ReportOutbox",
     # Whole store copies a crashed update or restore leaves until the

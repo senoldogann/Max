@@ -29,6 +29,10 @@ from maxd.store.db import connect_existing
 type StoreResult = Literal["created", "replayed", "conflict"]
 type DeleteResult = Literal["deleted", "missing", "claimed"]
 
+#: A message's files in the order its send listed them (task 760); rows
+#: without a position (claimed before it, or drawn by a run) in upload order.
+CLAIM_ORDER = "claim_position, created_at, id"
+
 #: One row's columns, in the order the dataclass reads them.
 _FIELDS = (
     "id, conversation_id, message_id, kind, name, media_type, byte_size, sha256,"
@@ -143,15 +147,27 @@ def unclaimed_rows(
 
 
 def claim_rows(db: sqlite3.Connection, message_id: str, ids: Sequence[str]) -> None:
-    """Bind the ids to their message; raises if another writer claimed one first."""
-    for key in ids:
+    """Bind the ids to their message in ``ids`` order (task 760); raises on a lost race."""
+    for position, key in enumerate(ids):
         claimed = db.execute(
-            "UPDATE attachments SET message_id = ? WHERE id = ? AND message_id IS NULL"
-            " AND run_id IS NULL",
-            (message_id, key),
+            "UPDATE attachments SET message_id = ?, claim_position = ? WHERE id = ?"
+            " AND message_id IS NULL AND run_id IS NULL",
+            (message_id, position, key),
         )
         if claimed.rowcount != 1:
             raise AttachmentUnavailable
+
+
+def claimed_ids(db: sqlite3.Connection, message_id: str) -> tuple[str, ...]:
+    """The ids a message claimed, in the order its send listed them."""
+    rows = cast(
+        "list[tuple[str]]",
+        db.execute(
+            f"SELECT id FROM attachments WHERE message_id = ? ORDER BY {CLAIM_ORDER}",
+            (message_id,),
+        ).fetchall(),
+    )
+    return tuple(row[0] for row in rows)
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,7 +326,7 @@ class AttachmentStore:
                 "list[_Row]",
                 db.execute(
                     f"SELECT {_FIELDS} FROM attachments WHERE conversation_id = ?"
-                    " AND message_id IS NOT NULL ORDER BY created_at, id",
+                    f" AND message_id IS NOT NULL ORDER BY {CLAIM_ORDER}",
                     (conversation_id,),
                 ).fetchall(),
             )
