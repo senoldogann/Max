@@ -24,6 +24,11 @@ public final class NotificationReplySender {
     /// awaiting maxd. Two would send the same id twice, which the engine
     /// replays, but each would also post its own notices.
     private var isDraining = false
+    /// The replies a send is in flight for, counted because a drain and a
+    /// fresh reply can hold the same entry at once. A new reply stored
+    /// while one of these awaits maxd must not let the cap evict it
+    /// (task 754), so `store` protects every id named here.
+    private var dispatching: [UUID: Int] = [:]
     /// Called after the stored replies changed, so the open chat shows
     /// the ones still waiting, with the ids delivered by this change: the
     /// chat keeps those on screen until its reload brings the stored copy.
@@ -84,12 +89,18 @@ public final class NotificationReplySender {
         defer { isDraining = false }
         var changed = false
         var delivered: Set<UUID> = []
-        for expired in queue.removeExpired(now: now) {
+        for expired in queue.removeExpired(now: now, protecting: Set(dispatching.keys)) {
             logger.warning("a queued reply to chat \(expired.conversationID, privacy: .public) expired unsent")
             await notices.post(NotificationReplyNotice(reason: .notSent, reply: expired))
             changed = true
         }
-        for reply in queue.pending(now: now) {
+        // The whole snapshot is dispatching, not just the entry being
+        // sent: one stored meanwhile must not evict a later entry this
+        // drain is about to send from the snapshot anyway.
+        let pending = queue.pending(now: now)
+        beginDispatching(pending.map(\.messageID))
+        defer { endDispatching(pending.map(\.messageID)) }
+        for reply in pending {
             switch await attempt(reply, send: send) {
             case .delivered:
                 queue.remove(messageID: reply.messageID)
@@ -113,7 +124,9 @@ public final class NotificationReplySender {
     private func store(_ entry: QueuedNotificationReply, in queue: NotificationReplyQueue?) async -> Bool {
         guard let queue else { return false }
         do {
-            for dropped in try queue.enqueue(entry) {
+            for dropped in try queue.enqueue(
+                entry, protecting: Set(dispatching.keys).union([entry.messageID])
+            ) {
                 logger.warning(
                     "reply queue at cap \(NotificationReplyQueue.maxCount, privacy: .public), dropped the oldest for chat \(dropped.conversationID, privacy: .public)"
                 )
@@ -128,7 +141,20 @@ public final class NotificationReplySender {
         }
     }
 
+    private func beginDispatching(_ ids: [UUID]) {
+        for id in ids { dispatching[id, default: 0] += 1 }
+    }
+
+    private func endDispatching(_ ids: [UUID]) {
+        for id in ids {
+            guard let count = dispatching[id] else { continue }
+            dispatching[id] = count > 1 ? count - 1 : nil
+        }
+    }
+
     private func attempt(_ reply: QueuedNotificationReply, send: Send) async -> NotificationReplySendOutcome {
+        beginDispatching([reply.messageID])
+        defer { endDispatching([reply.messageID]) }
         do {
             try await send(reply)
             return .delivered

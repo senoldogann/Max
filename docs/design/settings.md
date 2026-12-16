@@ -4,8 +4,8 @@ Part of [Max design language](../design.md).
 
 ## Screens and components
 
-- **Settings:** sheet with a `groupedBackground` page, a centered title and a close circle (`groupedSurface` fill,
-  hairline `groupedSeparator` border); `groupedSurface` cards 24 pt apart, 52 pt rows (at least the 44 pt touch
+- **Settings:** sheet with a `groupedBackground` page, a centered title and a glass close circle (falling
+  back to `groupedSurface` with a hairline `groupedSeparator` border); `groupedSurface` cards 24 pt apart, 52 pt rows (at least the 44 pt touch
   target; a row with a subtitle adds 8 pt above and below), a 24 pt leading outline icon with a 12 pt gap, so labels
   start 52 pt from the card's edge, a `body` label, and a 20 pt `textSecondary` `chevron-right` on rows that push a
   page (a row that opens a sheet has none). Dividers are hairlines inset 16 pt on both sides. A destructive action

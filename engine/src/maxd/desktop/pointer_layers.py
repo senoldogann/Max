@@ -67,6 +67,19 @@ def make_ring(group: Any) -> Any:
     return ring
 
 
+def make_guide(root: Any) -> Any:
+    """The guide outline (task 692): one shape layer the stage frames
+    around an element — an ellipse for point, a rounded box for
+    highlight — under the arrow, hidden until a guide shows it."""
+    guide = Quartz.CAShapeLayer.layer()
+    guide.setFillColor_(colour(GRADIENT[1], 0.12))
+    guide.setStrokeColor_(colour(GRADIENT[1]))
+    guide.setLineWidth_(2.5)
+    guide.setHidden_(True)
+    root.addSublayer_(guide)
+    return guide
+
+
 def make_arrow(group: Any) -> Any:
     """The gradient arrow and its rim in one layer anchored at the tip,
     so the thinking rock turns around the tip, not the middle."""
