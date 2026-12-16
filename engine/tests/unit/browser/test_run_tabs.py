@@ -12,6 +12,7 @@ class _FakeSession:
     def __init__(self) -> None:
         self.closed: list[str] = []
         self.all_closed = False
+        self.close_complete = True
 
     def generation(self, run_id: str) -> int:
         return 0
@@ -28,8 +29,9 @@ class _FakeSession:
     async def hide_cursor(self, run_id: str) -> None:
         return None
 
-    async def close(self) -> None:
+    async def close(self) -> bool:
         self.all_closed = True
+        return self.close_complete
 
 
 def _service(fake: _FakeSession, keep: float) -> BrowserService:
@@ -142,5 +144,21 @@ def test_a_reset_closes_chrome_and_held_tabs_and_stays_usable() -> None:
         # Still open: a new hold is kept, as it was before the reset.
         assert service.has_tab("run-b")
         assert fake.closed == []
+
+    asyncio.run(run())
+
+
+def test_a_reset_reports_an_incomplete_chrome_close() -> None:
+    """dot's audit (task 724, finding 1): the session close timed out on
+    both handles, yet ``reset`` returned ``True`` at its own bound, so
+    the erase never named ``chrome-profile`` in ``failed_paths``."""
+
+    async def run() -> None:
+        fake = _FakeSession()
+        fake.close_complete = False
+        service = _service(fake, 60.0)
+        assert await service.reset() is False
+        fake.close_complete = True
+        assert await service.reset() is True
 
     asyncio.run(run())

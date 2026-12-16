@@ -45,7 +45,8 @@ extension AppearanceSettingsScreen {
     }
 
     /// The card order of `docs/mac-design.md` step 7: mode, chat theme,
-    /// then the avatar's size and background as value rows.
+    /// the message bubble style as a value row, then the avatar's size
+    /// and background as value rows.
     @ViewBuilder
     private var macSections: some View {
         Section {
@@ -57,6 +58,13 @@ extension AppearanceSettingsScreen {
             chatThemeSwatches
         } header: {
             Text(localized("Chat theme", table: "Appearance"))
+        }
+        Section {
+            LabeledContent {
+                messageBubblesSegmented(expands: false)
+            } label: {
+                Text(localized("Message bubbles", table: "Appearance"))
+            }
         }
         Section {
             LabeledContent {
@@ -129,6 +137,10 @@ extension AppearanceSettingsScreen {
                 AppearancePreview()
                 phoneSection(localized("Chat theme", table: "Appearance")) {
                     chatThemeSwatches
+                }
+                phoneSection(localized("Message bubbles", table: "Appearance")) {
+                    messageBubblesSegmented(expands: true)
+                        .padding(MaxTheme.Spacing.screenMargin)
                 }
                 phoneSection(localized("Avatar appearance", table: "Appearance")) {
                     VStack(spacing: 0) {

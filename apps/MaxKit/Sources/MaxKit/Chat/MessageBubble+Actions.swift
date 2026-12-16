@@ -94,21 +94,24 @@ extension MessageBubble {
         }
     }
 
-    /// The owner's bubble color; the assistant has no bubble.
+    /// The bubble's fill: the theme's, or `assistantBubble` (All).
     var backgroundColor: Color {
-        Color(pair: appearance.tokens.userBubble)
+        message.role.isOwner
+            ? Color(pair: appearance.tokens.userBubble)
+            : MaxTheme.ColorToken.assistantBubble.color
     }
 
+    /// The owner's bubble text color on it; plain text is `textPrimary`.
     var foregroundColor: Color {
-        message.role.isOwner
+        message.role.isOwner && layout.drawsTextBubble
             ? Color(pair: appearance.tokens.onUserBubble)
-            : MaxTheme.TextStyle.body.colorToken.color
+            : MaxTheme.ColorToken.textPrimary.color
     }
 
     /// Links take the chat theme's accent, except on the owner's bubble,
     /// where the bubble's own text color is the readable one.
     var linkColor: Color {
-        message.role.isOwner
+        message.role.isOwner && layout.drawsTextBubble
             ? Color(pair: appearance.tokens.onUserBubble)
             : Color(pair: appearance.tokens.accent)
     }

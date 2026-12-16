@@ -7,12 +7,13 @@ final class AppearanceSettingsTests: XCTestCase {
 
     // MARK: - Defaults and mapping
 
-    /// The defaults are the original look: system mode, ink, the 80 pt
-    /// avatar and no disc behind it.
+    /// The defaults are the original look: system mode, ink, only the
+    /// owner's messages in bubbles, the 80 pt avatar and no disc behind it.
     func testDefaultsAreTheOriginalLook() {
         let settings = AppearanceSettings()
         XCTAssertEqual(settings.mode, .system)
         XCTAssertEqual(settings.chatTheme, .ink)
+        XCTAssertEqual(settings.messageBubbles, .onlyMine)
         XCTAssertEqual(settings.avatarSize, .medium)
         XCTAssertEqual(settings.avatarBackground, .system)
 
@@ -21,6 +22,7 @@ final class AppearanceSettingsTests: XCTestCase {
         XCTAssertEqual(tokens.userBubble, MaxTheme.ColorPair(light: "#EFEFF1", dark: "#2C2C2E"))
         XCTAssertEqual(tokens.onUserBubble, MaxTheme.ColorToken.textPrimary.pair)
         XCTAssertEqual(tokens.accent, MaxTheme.ColorToken.textPrimary.pair)
+        XCTAssertEqual(tokens.messageBubbles, .onlyMine)
         XCTAssertEqual(tokens.avatarDiameter, MaxTheme.Spacing.avatarSize)
         XCTAssertNil(tokens.avatarBackground)
         XCTAssertEqual(tokens, AppearanceTokens.default)
@@ -121,7 +123,7 @@ final class AppearanceSettingsTests: XCTestCase {
 
     func testSettingsRoundTripThroughJSON() throws {
         let settings = AppearanceSettings(
-            mode: .dark, chatTheme: .violet,
+            mode: .dark, chatTheme: .violet, messageBubbles: .all,
             avatarSize: .extraLarge, avatarBackground: .swatch(.amber)
         )
         let data = try JSONEncoder().encode(settings)
@@ -147,8 +149,48 @@ final class AppearanceSettingsTests: XCTestCase {
         )
         XCTAssertEqual(future.mode, .dark)
         XCTAssertEqual(future.chatTheme, .ink)
+        XCTAssertEqual(future.messageBubbles, .onlyMine)
         XCTAssertEqual(future.avatarSize, .medium)
         XCTAssertEqual(future.avatarBackground, .system)
+    }
+
+    /// The message bubble style (task 805): each style's two sides, the
+    /// tokens carrying the choice, and a stored value from before the
+    /// field existed decoding as the default while its other fields
+    /// survive; an unknown style falls back the same way.
+    func testMessageBubbleStyleDefaultsAndMigration() throws {
+        XCTAssertEqual(MessageBubbleStyle.allCases, [.onlyMine, .all, .none])
+        XCTAssertTrue(MessageBubbleStyle.onlyMine.drawsBubble(isOwner: true))
+        XCTAssertFalse(MessageBubbleStyle.onlyMine.drawsBubble(isOwner: false))
+        XCTAssertTrue(MessageBubbleStyle.all.drawsBubble(isOwner: true))
+        XCTAssertTrue(MessageBubbleStyle.all.drawsBubble(isOwner: false))
+        XCTAssertFalse(MessageBubbleStyle.none.drawsBubble(isOwner: true))
+        XCTAssertFalse(MessageBubbleStyle.none.drawsBubble(isOwner: false))
+        for style in MessageBubbleStyle.allCases {
+            let tokens = AppearanceTokens(
+                settings: AppearanceSettings(messageBubbles: style)
+            )
+            XCTAssertEqual(tokens.messageBubbles, style, "\(style)")
+        }
+
+        let before = try JSONDecoder().decode(
+            AppearanceSettings.self,
+            from: Data(
+                #"{"mode":"dark","chatTheme":"teal","avatarSize":"large","avatarBackground":"rose"}"#
+                    .utf8
+            )
+        )
+        XCTAssertEqual(before.messageBubbles, .onlyMine)
+        XCTAssertEqual(before.mode, .dark)
+        XCTAssertEqual(before.chatTheme, .teal)
+        XCTAssertEqual(before.avatarSize, .large)
+        XCTAssertEqual(before.avatarBackground, .swatch(.rose))
+
+        let unknown = try JSONDecoder().decode(
+            AppearanceSettings.self,
+            from: Data(#"{"messageBubbles":"striped"}"#.utf8)
+        )
+        XCTAssertEqual(unknown.messageBubbles, .onlyMine)
     }
 
     // MARK: - Store
@@ -160,6 +202,7 @@ final class AppearanceSettingsTests: XCTestCase {
         let defaults = try makeDefaults()
         let store = AppearanceSettingsStore(defaults: defaults, arguments: [])
         store.settings.chatTheme = .teal
+        store.settings.messageBubbles = .none
         store.settings.avatarSize = .large
         store.settings.avatarBackground = .swatch(.rose)
         store.settings.mode = .light

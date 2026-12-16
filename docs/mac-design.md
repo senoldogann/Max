@@ -109,11 +109,16 @@ The chat is the home screen and the one the reference leads with.
   rows scrolling under it. The rail avatar stands down in both states (see Avatar above).
 - **Column.** The transcript is centered, maximum 720 pt wide. Date separators are centered
   `caption` timestamps between groups, as today.
-- **Bubbles.** Assistant messages are plain left-aligned text on the background at the column
-  width, no bubble (task 682); owner messages are right-aligned in the chat theme's bubble color,
-  soft grey in the default ink theme. The owner bubble's Mac radius is 18 pt (iOS keeps 22),
-  padding 16 horizontal / 12 vertical, and the chat text size is its own Mac style (see Tokens)
-  with 1.45 line height. A clear top bar the floating pills' height keeps the first row below
+- **Bubbles.** Which side wears a bubble is the Message bubbles appearance setting (task 805): Only
+  mine (the default) keeps assistant messages plain left-aligned text on the background at the column
+  width, no bubble (task 682), and owner messages right-aligned in the chat theme's bubble color, soft
+  grey in the default ink theme; All bubbles the assistant's text too (`assistantBubble` fill, radius
+  20, padding 10 vertical / 14 horizontal, at most 88% of the column); None leaves the owner's text
+  plain and right-aligned in `textPrimary`. The owner bubble's Mac radius is 18 pt (iOS keeps 22),
+  padding 16 horizontal / 12 vertical, and the chat text size is its own Mac style (see Tokens) with
+  1.45 line height. Rich cards never share a line with message text in any style: they render as their
+  own block under the text, as wide as the column, never beside the text or inside the text bubble. A
+  clear top bar the floating pills' height keeps the first row below
   them, with the soft edge fade under it. Action cards, the live browser card, approval cards
   and the "Waiting in line" caption keep their current content and take the column width.
 - **Result cards.** A reply's result cards draw as the shared sideways row
@@ -321,7 +326,8 @@ Permissions rows keep their honesty: Max reads macOS grants without changing the
 rows show the status and an "Open System Settings" action rather than a fake dropdown.
 Appearance keeps its live chat preview beside the form, moving into the form when the window is
 narrow; the choices are the per-device `AppearanceSettings`, and the whole window, rail and
-inspector recolor together. Devices lists paired devices as grouped rows with proof state and
+inspector recolor together. Message bubbles (Mine only, All, None; task 805) is a row of that form
+with its segmented control in the trailing slot, and changing it restyles the open chat at once. Devices lists paired devices as grouped rows with proof state and
 their actions in a trailing `ellipsis` menu; pairing keeps its current flow. Dictation is the
 language choice; Setup is the onboarding checklist as a pane.
 
