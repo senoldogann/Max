@@ -1,8 +1,10 @@
-"""Chrome history consent tick and import routes (task 678)."""
+"""Chrome history consent, import and delete routes (tasks 678, 680)."""
 
+import io
 import json
 import os
 import sqlite3
+import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -117,3 +119,37 @@ def test_import_refuses_while_chrome_runs(tmp_path: Path, monkeypatch: pytest.Mo
         refused = client.post(f"{_STATUS}/import", headers=local)
         assert refused.status_code == 409, refused.text
         assert refused.json()["detail"]["code"] == "chrome_running"
+
+
+def test_delete_removes_rows_turns_tick_off_and_export_holds_rows_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _settings, local, paired = _app(tmp_path)
+    _chrome(tmp_path, monkeypatch)
+    with client:
+        client.put(f"{_STATUS}/consent", headers=local, json={"enabled": True})
+        client.post(f"{_STATUS}/import", headers=local)
+        exported = client.get("/v1/privacy/export", headers=paired)
+        assert exported.status_code == 200, exported.text
+        with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+            rows = json.loads(archive.read("chrome-history.json"))
+        assert [row["url"] for row in rows] == ["https://example.com/a"]
+        assert rows[0]["title"] == "canary-title-678"
+        # Any active device may delete, as it may export; the tick goes
+        # off too, so a later import refuses until a fresh tick.
+        deleted = client.delete(_STATUS, headers=paired)
+        assert deleted.json() == {"consent": False, "imported_count": 0, "imported_at": None}
+        refused = client.post(f"{_STATUS}/import", headers=local)
+        assert refused.status_code == 403, refused.text
+
+
+def test_erase_removes_the_imported_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _settings, local, _paired = _app(tmp_path)
+    _chrome(tmp_path, monkeypatch)
+    with client:
+        client.put(f"{_STATUS}/consent", headers=local, json={"enabled": True})
+        client.post(f"{_STATUS}/import", headers=local)
+        erased = client.post("/v1/privacy/erase", headers=local, json={"confirm": "erase"})
+        assert erased.status_code == 200, erased.text
+        status = client.get(_STATUS, headers=local).json()
+        assert status == {"consent": False, "imported_count": 0, "imported_at": None}
