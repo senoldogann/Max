@@ -25,6 +25,7 @@ public struct ChatShareControl: View {
                 MaxIcon.share.image
             }
         }
+        .maxPointerCursor()
         .disabled(text.isEmpty)
     }
 }

@@ -33,6 +33,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.json_types import JsonObject, JsonValue
+from maxd.memory.diff import LineChange
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ERROR_CODES,
@@ -59,6 +60,10 @@ class _ApprovalStep:
     label: str
     allowed_text: str
     denied_text: str
+    #: When set, the step asks as a SOUL.md write adding this text
+    #: instead of a browser click, so the card carries a full-text row
+    #: (task 361). A SOUL.md write always asks, whatever the policy.
+    memory_text: str | None = None
 
 
 type _Step = ProviderEvent | _ApprovalStep | int  # int: wait this many milliseconds
@@ -107,10 +112,14 @@ def _parse_step(raw: JsonValue) -> _Step:
                 raise ScriptError("wait step 'milliseconds' must be between 0 and 60000")
             return milliseconds
         case "approval":
+            memory_text = step.get("memory_text")
+            if memory_text is not None and not isinstance(memory_text, str):
+                raise ScriptError("script step field 'memory_text' must be a string")
             return _ApprovalStep(
                 _string(step, "label"),
                 _string(step, "allowed_text"),
                 _string(step, "denied_text"),
+                memory_text,
             )
         case "error":
             code = step.get("code")
@@ -161,11 +170,24 @@ class ScriptedProvider:
             # No silent fallback: an approval step without a run is a broken
             # script setup, not an owner denial.
             return Error("malformed", "approval step needs a run token")
-        decision = await self._gate.check(
-            run,
-            "browser_act",
-            ToolTarget("https://mail.example/", "click", "button", step.label),
-        )
+        if step.memory_text is not None:
+            decision = await self._gate.check(
+                run,
+                "memory_write",
+                ToolTarget(
+                    "",
+                    "memory_write",
+                    name="soul",
+                    text=step.memory_text,
+                    change=LineChange(tuple(step.memory_text.split("\n")), ()),
+                ),
+            )
+        else:
+            decision = await self._gate.check(
+                run,
+                "browser_act",
+                ToolTarget("https://mail.example/", "click", "button", step.label),
+            )
         return TextDelta(step.allowed_text if decision.allowed else step.denied_text)
 
     async def stream(

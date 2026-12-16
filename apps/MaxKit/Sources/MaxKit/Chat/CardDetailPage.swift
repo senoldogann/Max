@@ -11,8 +11,6 @@ struct CardDetailPage: View {
     let onBuy: () -> Void
     let onReply: () -> Void
 
-    @Environment(\.openURL) private var openURL
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -74,19 +72,10 @@ struct CardDetailPage: View {
             }
             .buttonStyle(MaxPrimaryCapsuleStyle())
             .accessibilityIdentifier("card-detail-buy")
+            // "Open page" lives in the `…` menu (task 796); "Buy with
+            // Max" above stays the one primary action.
             HStack(spacing: 12) {
-                Button {
-                    openURL(card.url)
-                } label: {
-                    Label {
-                        Text(localized("Open page", table: "Chat"))
-                    } icon: {
-                        MaxIcon.externalLink.view(size: 20)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(MaxSecondaryCapsuleStyle())
-                .accessibilityIdentifier("card-detail-open")
+                Spacer()
                 CardDetailRoundButton(icon: .reply, label: localized("Reply", table: "Push"), action: onReply)
                     .accessibilityIdentifier("card-detail-reply")
                 CardDetailMoreMenu(card: card)
@@ -114,7 +103,7 @@ struct CardDetailPicture: View {
     }
 }
 
-/// A 44 pt chrome circle with one icon and a spoken label.
+/// A 44 pt plain chrome icon with a spoken label, no plate (task 794).
 struct CardDetailRoundButton: View {
     let icon: MaxIcon
     let label: LocalizedStringResource
@@ -123,23 +112,28 @@ struct CardDetailRoundButton: View {
     var body: some View {
         Button(action: action) {
             icon.view(size: 20)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
-                .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
-                .contentShape(Circle())
         }
-        .buttonStyle(MaxPressedOpacityStyle())
+        .buttonStyle(MaxIconButtonStyle.chrome)
         .accessibilityLabel(Text(label))
         .help(Text(label))
     }
 }
 
-/// The `…` menu: copy the link, share the card.
+/// The `…` menu: open the page, copy the link, share the card.
 private struct CardDetailMoreMenu: View {
     let card: RichCard
 
+    @Environment(\.openURL) private var openURL
+
     var body: some View {
         Menu {
+            Button {
+                openURL(card.url)
+            } label: {
+                Label { Text(localized("Open page", table: "Chat")) } icon: { MaxIcon.externalLink.image }
+            }
+            .accessibilityIdentifier("card-detail-open")
             Button {
                 copyToClipboard(card.url.absoluteString)
             } label: {
@@ -152,13 +146,10 @@ private struct CardDetailMoreMenu: View {
             .accessibilityIdentifier("card-detail-share")
         } label: {
             MaxIcon.more.view(size: 20)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
-                .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
-                .contentShape(Circle())
         }
         .menuStyle(.button)
-        .buttonStyle(MaxPressedOpacityStyle())
+        .buttonStyle(MaxIconButtonStyle.chrome)
         .menuIndicator(.hidden)
         .accessibilityLabel(Text(localized("More", table: "Shared")))
         .accessibilityIdentifier("card-detail-more")

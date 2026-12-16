@@ -41,6 +41,7 @@ struct SkillComposerLane: View {
                         .frame(minHeight: MaxTheme.Spacing.minTouchTarget, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+                .maxPointerCursor()
                 .accessibilityIdentifier("chat-skill-send-as-text")
             }
         }
@@ -81,6 +82,7 @@ struct SkillComposerLane: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .maxPointerCursor()
                             .accessibilityIdentifier("chat-skill-option-\(item.slug)")
                         }
                     }
@@ -132,6 +134,7 @@ private struct SkillRevisionReview: View {
                 } label: {
                     Text(localized("Use this revision", table: "Chat"))
                 }
+                .maxPointerCursor()
                 .accessibilityIdentifier("chat-skill-use-revision")
             } else if failed {
                 MaxTheme.text(localized("Skill is no longer available.", table: "Chat"), style: .caption)
@@ -139,6 +142,7 @@ private struct SkillRevisionReview: View {
                 ProgressView()
             }
             Button(action: close) { Text(localized("Cancel", table: "Shared")) }
+                .maxPointerCursor()
         }
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(minWidth: 280, idealWidth: 400, maxHeight: 420)

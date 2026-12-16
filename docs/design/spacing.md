@@ -6,15 +6,12 @@ Part of [Max design language](../design.md).
 
 - Screen side margin 16; list row vertical padding 14; gap between sections 32.
 - Radius: chat bubble 22, grouped card 24, sheet 32, image card 24, capsule controls fully rounded.
-- Circular corner buttons and the avatar sit over a tight top safe-area bar (`safeAreaBar`, which is what makes the
+- Plain corner buttons and the avatar sit over a tight top safe-area bar (`safeAreaBar`, which is what makes the
   scroll view draw its soft edge under them; a plain inset does not), not in `ToolbarItem` placements: the
   system toolbar clips the 80 pt avatar to its bar height and draws its glass capsule behind the circles, which
   shows a second ring. The bar holds only clear space of the chrome's height and the chrome is an overlay at the
-  same place, because the bar's container clips what draws above it, and the avatar's jumps and rings do. The chrome circles are 44 pt, the touch target size, and so are the sheet and drawer circles;
-  the reference draws them all at one size. Chrome and sheet circles are Liquid Glass from the shared
-  dress, in one container with their neighbours; only the Reduce Transparency / Increase Contrast
-  fallback is one `surface` fill with a hairline `separator` border and a soft shadow (opacity 0.08,
-  radius 8, y 2). The drawer casts a soft shadow to its right,
+  same place, because the bar's container clips what draws above it, and the avatar's jumps and rings do.
+  Chrome, sheet and drawer icons keep 44 pt targets without visible discs. The drawer casts a soft shadow to its right,
   on its background only (opacity 0.12, radius 16, x 6). Never use glass for bubbles or cards.
 - Avatar: the transparent elf, 80 pt square at the top center of every main screen. The elf is never clipped: a
   jump, a ring or a sparkle draws past the square (framing in `docs/avatar-motion.md`). The name pill tucks 4 pt
