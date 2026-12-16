@@ -71,6 +71,26 @@ final class NotificationReplyTests: XCTestCase {
         XCTAssertEqual(files.count, 1)
     }
 
+    /// Task 754, audit of main d7a237a5 finding 2: a file that could not
+    /// be read (a locked phone, a passing I/O error) was deleted like a
+    /// corrupt one, losing the draft. It is now kept and read again once
+    /// it can be.
+    func testAFileThatCannotBeReadIsKeptNotDeleted() throws {
+        let reply = QueuedNotificationReply(conversationID: "c1", text: "keep me")
+        try queue.enqueue(reply)
+        let file = queue.store.url(for: reply.messageID)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+
+        XCTAssertEqual(queue.pending(), [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        XCTAssertEqual(queue.pending().map(\.messageID), [reply.messageID])
+    }
+
     func testTheCapPushesTheOldestOut() throws {
         let start = Date()
         var dropped: [QueuedNotificationReply] = []
@@ -142,6 +162,26 @@ final class NotificationReplyTests: XCTestCase {
         XCTAssertEqual(notices.removed, [entry.messageID])
     }
 
+    /// Task 754, audit of main d7a237a5 finding 2: the PUT was accepted
+    /// but its answer did not decode, and the entry was dropped as
+    /// refused — with its id, so writing the words again made a second
+    /// message. The entry now stays and the replay reuses the same id.
+    func testAnAcceptedReplyWhoseAnswerDoesNotDecodeKeepsItsID() async throws {
+        let sends = SendRecorder()
+        let replied = await sender.reply(conversationID: "c1", text: "Yes, send it", queue: queue) {
+            sends.ids.append($0.messageID)
+            throw MaxClientError.decodingFailed(detail: "bad body", codingPath: "", typeName: "")
+        }
+        let entry = try XCTUnwrap(replied)
+        XCTAssertEqual(queue.pending().map(\.messageID), [entry.messageID])
+        XCTAssertEqual(notices.posted, [.init(reason: .waiting, reply: entry)])
+
+        await sender.drain(queue: queue) { sends.ids.append($0.messageID) }
+
+        XCTAssertEqual(sends.ids, [entry.messageID, entry.messageID])
+        XCTAssertEqual(queue.pending(), [])
+    }
+
     /// The entry is on disk before the send starts, so a process killed
     /// mid-send keeps the words.
     func testTheAnswerIsStoredBeforeTheSend() async {
@@ -207,6 +247,38 @@ final class NotificationReplyTests: XCTestCase {
         XCTAssertEqual(queue.pending().count, NotificationReplyQueue.maxCount)
     }
 
+    /// Task 754, audit of main d7a237a5 finding 2: a reply typed while a
+    /// drain awaited maxd let the cap evict the entry being dispatched,
+    /// telling the owner it was not sent while the drain sent it anyway
+    /// (and losing it on a retryable failure). Dispatching entries are
+    /// now protected from eviction; the queue rides over the cap until
+    /// the drain lands them.
+    func testAReplyTypedDuringADrainCannotEvictWhatIsDispatching() async throws {
+        let start = Date().addingTimeInterval(-60)
+        for index in 0..<NotificationReplyQueue.maxCount {
+            try queue.enqueue(QueuedNotificationReply(
+                conversationID: "c1", text: "answer \(index)", queuedAt: start.addingTimeInterval(Double(index))
+            ))
+        }
+        let sends = SendRecorder()
+        let sender = self.sender!
+        let queue = self.queue!
+        await sender.drain(queue: queue) { reply in
+            sends.texts.append(reply.text)
+            if sends.texts.count == 1 {
+                // Typed while the oldest answer is being dispatched.
+                sends.entries.append(
+                    await sender.reply(conversationID: "c1", text: "newest", queue: queue, send: nil)
+                )
+            }
+        }
+
+        let newest = try XCTUnwrap(sends.entries.first ?? nil)
+        XCTAssertEqual(sends.texts.count, NotificationReplyQueue.maxCount)
+        XCTAssertEqual(queue.pending().map(\.messageID), [newest.messageID])
+        XCTAssertEqual(notices.posted, [.init(reason: .waiting, reply: newest)])
+    }
+
     func testWhitespaceAloneSendsNothing() async {
         let sends = SendRecorder()
         let entry = await sender.reply(conversationID: "c1", text: " \n ", queue: queue) { sends.texts.append($0.text) }
@@ -245,6 +317,10 @@ final class NotificationReplyTests: XCTestCase {
             MaxClientError.http(statusCode: 503, body: ""),
             MaxClientError.http(statusCode: 500, body: ""),
             MaxClientError.updateNeeded(body: ""),
+            // Task 754: either can arrive after maxd accepted the PUT,
+            // so the entry and its id stay for an idempotent replay.
+            MaxClientError.invalidResponse,
+            MaxClientError.decodingFailed(detail: "bad body", codingPath: "", typeName: ""),
             URLError(.notConnectedToInternet),
             URLError(.timedOut),
             NoClientError(),
@@ -257,7 +333,6 @@ final class NotificationReplyTests: XCTestCase {
             MaxClientError.http(statusCode: 409, body: ""),
             MaxClientError.http(statusCode: 413, body: ""),
             MaxClientError.http(statusCode: 422, body: ""),
-            MaxClientError.invalidResponse,
         ]
         for error in refused {
             XCTAssertEqual(notificationReplySendOutcome(for: error), .refused, "\(error)")
@@ -288,4 +363,5 @@ final class RecordedReplyNotices: NotificationReplyNoticePosting {
 final class SendRecorder {
     var ids: [UUID] = []
     var texts: [String] = []
+    var entries: [QueuedNotificationReply?] = []
 }

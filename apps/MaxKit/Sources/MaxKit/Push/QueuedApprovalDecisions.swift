@@ -106,6 +106,34 @@ public struct ApprovalDecisionQueue {
     /// The most entries kept; a newer tap pushes the oldest out.
     public static let maxCount = 20
 
+    /// Queue metadata, not part of the public decision. Keep the same
+    /// flat JSON so previous builds can still read it. Entries from
+    /// before task 788 have no revision; every enqueue gets a fresh one,
+    /// even if the tap and timestamp are identical after a clear.
+    private struct Entry: Codable, Equatable {
+        let decision: QueuedApprovalDecision
+        let revision: UUID?
+
+        private enum CodingKeys: String, CodingKey { case revision }
+
+        init(_ decision: QueuedApprovalDecision) {
+            self.decision = decision
+            revision = UUID()
+        }
+
+        init(from decoder: Decoder) throws {
+            decision = try QueuedApprovalDecision(from: decoder)
+            let keys = try decoder.container(keyedBy: CodingKeys.self)
+            revision = try keys.decodeIfPresent(UUID.self, forKey: .revision)
+        }
+
+        func encode(to encoder: Encoder) throws {
+            try decision.encode(to: encoder)
+            var keys = encoder.container(keyedBy: CodingKeys.self)
+            try keys.encodeIfPresent(revision, forKey: .revision)
+        }
+    }
+
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults) {
@@ -116,7 +144,7 @@ public struct ApprovalDecisionQueue {
     /// Unreadable stored data is logged and cleared rather than trapping
     /// every later launch or silently swallowing the answers it held.
     public func pending(now: Date = Date()) -> [QueuedApprovalDecision] {
-        stored().filter { !Self.isExpired($0, now: now) }
+        stored().map(\.decision).filter { !Self.isExpired($0, now: now) }
     }
 
     /// Whether an entry is too old to answer a still-pending approval.
@@ -134,14 +162,14 @@ public struct ApprovalDecisionQueue {
         _ decision: QueuedApprovalDecision, now: Date = Date()
     ) -> [String] {
         var queued = stored()
-        if let index = queued.firstIndex(where: { $0.approvalID == decision.approvalID }) {
-            queued[index] = decision
+        if let index = queued.firstIndex(where: { $0.decision.approvalID == decision.approvalID }) {
+            queued[index] = Entry(decision)
         } else {
-            queued.append(decision)
+            queued.append(Entry(decision))
         }
         var dropped: [String] = []
         while queued.count > Self.maxCount {
-            dropped.append(queued.removeFirst().approvalID)
+            dropped.append(queued.removeFirst().decision.approvalID)
         }
         if !dropped.isEmpty {
             queueLogger.warning(
@@ -155,7 +183,7 @@ public struct ApprovalDecisionQueue {
     /// Takes one approval's entry out, once it is delivered or refused,
     /// or the owner decided it in the app instead.
     public func remove(approvalID: String) {
-        save(stored().filter { $0.approvalID != approvalID })
+        save(stored().filter { $0.decision.approvalID != approvalID })
     }
 
     /// Empties the queue, as when this device unpairs or re-pairs and its
@@ -178,17 +206,25 @@ public struct ApprovalDecisionQueue {
         send: (QueuedApprovalDecision) async -> ApprovalDecisionSendOutcome
     ) async -> [String] {
         let all = stored()
-        let expired = all.filter { Self.isExpired($0, now: now) }
+        let expired = all.map(\.decision).filter { Self.isExpired($0, now: now) }
+        let snapshot = all.filter { !Self.isExpired($0.decision, now: now) }
         if !expired.isEmpty {
             queueLogger.warning(
                 "dropping \(expired.count, privacy: .public) expired queued approval decisions: \(expired.map(\.approvalID).joined(separator: ","), privacy: .public)"
             )
-            save(all.filter { !Self.isExpired($0, now: now) })
+            save(snapshot)
         }
-        for decision in pending(now: now) {
-            switch await send(decision) {
+        // Each await lets a tap replace this entry or a later one.
+        // Never send a withdrawn revision, or retire its replacement.
+        // New work belongs to the next connection, not this snapshot.
+        for entry in snapshot {
+            guard stored().contains(entry) else { continue }
+            switch await send(entry.decision) {
             case .delivered, .refused:
-                remove(approvalID: decision.approvalID)
+                var current = stored()
+                guard let index = current.firstIndex(of: entry) else { continue }
+                current.remove(at: index)
+                save(current)
             case .retryLater:
                 continue
             }
@@ -196,10 +232,10 @@ public struct ApprovalDecisionQueue {
         return expired.map(\.approvalID)
     }
 
-    private func stored() -> [QueuedApprovalDecision] {
+    private func stored() -> [Entry] {
         guard let data = defaults.data(forKey: Self.defaultsKey) else { return [] }
         do {
-            return try JSONDecoder().decode([QueuedApprovalDecision].self, from: data)
+            return try JSONDecoder().decode([Entry].self, from: data)
         } catch {
             queueLogger.error(
                 "queued approval decisions unreadable, clearing them: \(error.localizedDescription, privacy: .public)"
@@ -209,7 +245,7 @@ public struct ApprovalDecisionQueue {
         }
     }
 
-    private func save(_ queued: [QueuedApprovalDecision]) {
+    private func save(_ queued: [Entry]) {
         do {
             defaults.set(try JSONEncoder().encode(queued), forKey: Self.defaultsKey)
         } catch {

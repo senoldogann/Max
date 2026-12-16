@@ -17,7 +17,8 @@
   run once at their earlier occurrence. A new schedule whose body names no timezone gets the Mac's own
   zone, never UTC by default; if that zone cannot be read the request gets a 503 with the reason. A cron whose
   wall-clock slots come closer than 15 minutes is refused (`cron_too_frequent`), in the ideas flow's proposals
-  too, and at most 20 schedules may be on at once (`too_many_enabled_schedules`); both codes are what the apps
+  too, and at most 20 schedules may be on at once (`too_many_enabled_schedules`; a one-off that already fired
+  never fires again and holds no place, task 734); both codes are what the apps
   localize. A scheduled run's provider prompt carries a firing frame ("This is a scheduled run firing now; do
   the task, do not set up a schedule.") that is never stored in its conversation; it marks only the
   newest turn. A conversation's `kind` (`chat`, `schedule`, `engine`) is stored at creation, and
@@ -52,13 +53,17 @@
   slot is consumed when its row is stored, so if starting that run then fails the slot does not
   fire again: a scheduled run starts at most once. The one exception is a cut-off run's
   retry (task 333): a scheduled run a restart, a provider error or the watchdog cut off retries once, 15 s later, in the same conversation with
-  the resume note, only when it made no outward call and is not itself a resume. The retry is
+  the resume note, only when it made no outward call and is not itself a resume. An expired
+  owner hold is never retried automatically, even across a restart; the owner may resume it by hand.
+  The retry is
   claimed in `run_resumes` before its timer starts, so a restart inside the delay re-arms it and
   it still happens once only; with an outward call there is no automatic retry and the owner
   resumes by hand. When the retry fires it re-checks that the cut-off run is still the newest in
   its chat; if anything ran there since (the owner, another slot), it is skipped, the claim is
   marked spent with `skipped = 'chat_moved_on'`, and nothing re-runs the old task. There is no
-  retry under OpenCode Go. The retry is a second run of the consumed slot, never a second slot, and its
+  retry under OpenCode Go. Stop everything spends pending retries and eligible watchdog endings
+  it joins, without turning off their schedules or preventing manual Resume.
+  The retry is a second run of the consumed slot, never a second slot, and its
   outcome feeds the failure streak like any scheduled run. A failure to store the row leaves
   the slot unconsumed for the next tick. The timezone and desktop need are read at claim time, so a locked
   or sleeping display fails the claim, and a schedule deleted while its run waited leaves the
@@ -92,7 +97,7 @@
   stands in for that proof. The agent's prompt is at most 2000 characters (the owner's routes keep
   8192), so the card can show all of it; a longer one is refused with an error naming both lengths.
   The agent keeps at most 10 active schedules of its own (switched on and not a one-off that already
-  fired), half the owner's 20 enabled, so it can never fill them; one more is refused with an error
+  fired), half the owner's 20 enabled (counted the same way), so it can never fill them; one more is refused with an error
   naming the cap. The scheduler picks a new
   schedule up at its next check, within a minute. A scheduled run's create still asks, and waits on
   the card like any scheduled approval.
