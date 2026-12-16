@@ -29,6 +29,10 @@ ATTRIBUTES_TYPE = "MaxRunActivityAttributes"
 STALE_AFTER_SECONDS = 15 * 60
 #: How long a finished activity lingers after its end push.
 END_DISMISSAL_SECONDS = 15 * 60
+#: The fixed words of the alert Apple requires on a push-to-start, as
+#: localization keys the phone resolves; never anything of the run.
+START_TITLE_KEY = "Max is working"
+START_BODY_KEY = "Open Max to see it."
 
 #: Visible progress: text and tool activity only. Usage and vault fills
 #: say nothing actionable (a fill must never announce itself). A refused
@@ -158,8 +162,11 @@ def start_payload(
 ) -> JsonObject:
     """The push-to-start payload: attributes carry ids only, no text.
 
-    The ids let a tap open the run's chat. No banner until slice 5
-    designs one: a free-form alert would hole the text-free claim.
+    The ids let a tap open the run's chat. Apple requires an alert on a
+    start (a person is told of an activity they did not start), so it
+    carries fixed localization keys and no sound, like Dot's live start;
+    ``input-push-token`` asks iOS to hand the app the activity's own
+    update token to upload back.
     """
     aps: JsonObject = {
         "timestamp": timestamp,
@@ -167,6 +174,8 @@ def start_payload(
         "content-state": content_state(state),
         "attributes-type": ATTRIBUTES_TYPE,
         "attributes": {"runID": run_id, "conversationID": conversation_id},
+        "input-push-token": 1,
+        "alert": {"title-loc-key": START_TITLE_KEY, "body-loc-key": START_BODY_KEY},
         "stale-date": timestamp + STALE_AFTER_SECONDS,
     }
     return {"aps": aps}
@@ -176,11 +185,14 @@ def update_payload(
     state: LiveActivityState,
     *,
     timestamp: int,
+    dismissal_seconds: int = END_DISMISSAL_SECONDS,
 ) -> JsonObject:
     """The update or end payload for a state, by whether it is terminal.
 
     An end carries a dismissal date; an update a stale date, so a run
-    the engine stops reporting on stops claiming to work.
+    the engine stops reporting on stops claiming to work. A superseded
+    or gone run ends with ``dismissal_seconds=0``: it leaves the lock
+    screen at once instead of lingering like a finished one.
     """
     aps: JsonObject = {
         "timestamp": timestamp,
@@ -188,7 +200,7 @@ def update_payload(
         "content-state": content_state(state),
     }
     if state.is_terminal:
-        aps["dismissal-date"] = timestamp + END_DISMISSAL_SECONDS
+        aps["dismissal-date"] = timestamp + dismissal_seconds
     else:
         aps["stale-date"] = timestamp + STALE_AFTER_SECONDS
     return {"aps": aps}

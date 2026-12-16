@@ -306,6 +306,8 @@ public final class ChatSession {
     /// about four seconds, inside the five-second budget, without marking
     /// the chat read-only on one dropped packet.
     static let watchPollInterval: Duration = .seconds(2)
+    /// The interval this session's watch sleeps between polls; tests shorten it.
+    @ObservationIgnored var watchInterval: Duration = ChatSession.watchPollInterval
     static let lostAfterFailures = 2
     /// How many reloads in a row may fail with an answer from maxd before
     /// the reconnect stops retrying and goes live, which hands the chat to

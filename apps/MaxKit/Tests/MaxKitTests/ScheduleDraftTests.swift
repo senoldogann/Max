@@ -167,6 +167,45 @@ final class ScheduleDraftTests: XCTestCase {
         XCTAssertNil(mergedScheduleContent(once, cronPatch).runAt)
     }
 
+    // MARK: - Active switch
+
+    func testActiveDefaultsOnAndTravelsInTheSpec() throws {
+        var draft = ScheduleDraft.new(now: now, calendar: calendar)
+        draft.prompt = "Check the inbox"
+        XCTAssertTrue(draft.enabled)
+        XCTAssertTrue(try XCTUnwrap(draft.spec(now: now, timeZone: utc)).enabled)
+
+        draft.enabled = false
+        XCTAssertFalse(try XCTUnwrap(draft.spec(now: now, timeZone: utc)).enabled)
+    }
+
+    func testActiveEditSendsOnlyTheEnabledField() throws {
+        let stored = makeSchedule(kind: .cron, cron: "0 9 * * *", runAt: nil)
+        var draft = ScheduleDraft.editing(stored, now: now, calendar: calendar)
+        XCTAssertTrue(draft.enabled)
+        draft.enabled = false
+        let patch = try XCTUnwrap(draft.patch(for: stored, now: now, timeZone: utc))
+        XCTAssertFalse(try XCTUnwrap(patch.enabled))
+        XCTAssertNil(patch.prompt)
+        XCTAssertNil(patch.kind)
+        let object = try encoded(patch)
+        XCTAssertEqual(Set(object.keys), ["enabled"])
+        XCTAssertFalse(mergedScheduleContent(stored, patch).contentChanged)
+
+        var disabled = stored
+        disabled.enabled = false
+        var resumed = ScheduleDraft.editing(disabled, now: now, calendar: calendar)
+        XCTAssertFalse(resumed.enabled)
+        resumed.enabled = true
+        let resumedPatch = try XCTUnwrap(resumed.patch(for: disabled, now: now, timeZone: utc))
+        XCTAssertTrue(try XCTUnwrap(resumedPatch.enabled))
+        XCTAssertEqual(Set(try encoded(resumedPatch).keys), ["enabled"])
+        XCTAssertNil(
+            ScheduleDraft.editing(disabled, now: now, calendar: calendar)
+                .patch(for: disabled, now: now, timeZone: utc)
+        )
+    }
+
     private func encoded(_ patch: SchedulePatch) throws -> [String: Any] {
         let data = try JSONEncoder().encode(patch)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])

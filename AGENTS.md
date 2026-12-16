@@ -31,7 +31,7 @@ links (the design language) before any change. Setup, test, lint and run command
 
 ## Rules
 
-- The SOUL.md and MEMORY.md templates in `engine/src/maxd/defaults/` are product content shipped to every new
+- The IDENTITY.md, SOUL.md and MEMORY.md templates in `engine/src/maxd/defaults/` are product content shipped to every new
   install; change them only in a PR that says why.
 - Never commit secrets, API keys, `.env` files or provider credentials.
 - Files under 400 lines, functions under 60. Logic in pure functions, side effects in thin adapters.
@@ -54,12 +54,13 @@ From `engine/`:
   `openapi.json`): after changing a model in `engine/src/maxd/live/messages.py` run
   `uv run python scripts/generate_live_schema.py` from `engine/` and commit the result.
 - Prompt surface: `engine/tests/evals/prompt_surface/` holds one file per system prompt and per served
-  tool's schema, plus the prompt version id; after changing a prompt template, SOUL.md or MEMORY.md template,
-  or a tool's description or schema, run `uv run python scripts/generate_prompt_surface.py` from `engine/` and
-  commit the result. Its size ceiling (`SURFACE_CEILING_CHARS` in `tests/support/evals/surface.py`, computed
-  from `engine/surface-budget/`: `40500` in `base.txt` plus one `<task>-<slug>.txt` per task, holding one
-  line `+N task <task>: reason` or `-N task <task>: reason`) is raised only in a PR that says why, by adding
-  a file with the reason.
+  tool's schema, plus the prompt version id; after changing a prompt template, IDENTITY.md, SOUL.md or
+  MEMORY.md template, or a tool's description or schema, run
+  `uv run python scripts/generate_prompt_surface.py` from `engine/` and commit the result. On a merge
+  conflict in the snapshot, take either side and re-run the generate command. Its size ceiling
+  (`SURFACE_CEILING_CHARS` in `tests/support/evals/surface.py`, computed from `engine/surface-budget/`:
+  `40500` in `base.txt` plus one `<task>-<slug>.txt` per task, holding one line `+N task <task>: reason`
+  or `-N task <task>: reason`) is raised only in a PR that says why, by adding a file with the reason.
 - Agent evals: the tool cases in `tests/support/evals/cases.py` run through the real provider only with
   `MAX_RUN_EVALS_LIVE=1 uv run pytest -m live tests/evals` (the marker alone never spends the owner's
   subscription; also skipped without the Claude Code CLI). Each case runs three times and must pass two; the
@@ -138,7 +139,8 @@ mockup shows both platforms.
   OLD is installed by its own installer code compiled from that checkout, seeded
   with real-shaped data through its public API, upgraded by NEW's installer, and afterwards compared field by
   field: conversation and message rows, approvals, the permission policy, goals, ideas, schedules, devices,
-  the values in `settings.json`, both memory files, the problem report's stored row and screenshot file,
+  the values in `settings.json`, both memory files, IDENTITY.md (compared like them when OLD serves it, else
+  checked to be NEW's copy of the shipped template), the problem report's stored row and screenshot file,
   and the run history (SQLite rows, event replay, and stable activity fields).
   Before the real upgrade, a planted NEW that fails the health verdict is rolled back as the app does and the
   OLD data afterwards is compared against the same seed, so a failed update is proven to lose nothing and the
