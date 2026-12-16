@@ -228,6 +228,14 @@
     "type": "ToolStepReason"
   },
   {
+    "field": "GET /v1/memory-changes response 200.changes[].actor",
+    "type": "MemoryChangeActor"
+  },
+  {
+    "field": "GET /v1/memory-changes response 200.changes[].op",
+    "type": "MemoryChangeOp"
+  },
+  {
     "field": "POST /v1/schedules/{schedule_id}/run response 202.state",
     "type": "String"
   },

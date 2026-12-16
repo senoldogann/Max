@@ -108,3 +108,22 @@ def test_driver_writes_ours_and_reports_conflicts_by_exit_code(tmp_path: Path) -
     theirs.write_text(_catalog({"A": _entry("x"), "C": _entry("c")}), encoding="utf-8")
     ours.write_text(_catalog({"A": _entry("y")}), encoding="utf-8")
     assert subprocess.run(run, check=False, capture_output=True).returncode == 1
+
+
+def test_a_catalog_both_sides_added_merges_by_key(tmp_path: Path) -> None:
+    """Git passes an empty ancestor when both branches add one catalog (add/add).
+
+    The driver crashed on it with a JSONDecodeError, so git fell back to a
+    line conflict. Found on the merge queue (landq), 2026-12-16: #755, #799 and #664.
+    """
+    base, ours, theirs = (tmp_path / name for name in ("base", "ours", "theirs"))
+    base.write_text("", encoding="utf-8")
+    ours.write_text(_catalog({"A": _entry("a"), "B": _entry("b")}), encoding="utf-8")
+    theirs.write_text(_catalog({"A": _entry("a"), "C": _entry("c")}), encoding="utf-8")
+    script = _SCRIPTS / "merge_xcstrings.py"
+    run = [sys.executable, "-I", str(script), str(base), str(ours), str(theirs)]
+    assert subprocess.run(run, check=False).returncode == 0
+    assert list(json.loads(ours.read_text(encoding="utf-8"))["strings"]) == ["A", "B", "C"]
+    ours.write_text(_catalog({"A": _entry("y")}), encoding="utf-8")
+    theirs.write_text(_catalog({"A": _entry("x")}), encoding="utf-8")
+    assert subprocess.run(run, check=False, capture_output=True).returncode == 1
