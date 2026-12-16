@@ -684,6 +684,6 @@ public struct ChatScreen: View {
     }
 
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {
-        ChatNotice(icon: .alert, iconColor: .destructive, text: text, alignment: alignment)
+        ChatNotice(icon: .alert, text: text, alignment: alignment)
     }
 }

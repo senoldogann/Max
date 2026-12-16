@@ -1,39 +1,33 @@
 import SwiftUI
 
-/// How one activity row draws its leading icon: which glyph, in which tint,
-/// on which circle.
+/// How one activity row draws its leading icon: a bare monochrome glyph
+/// and, for kinds with a status, a small dot badged on it.
 public struct ActivityRowStyle: Equatable, Sendable {
     public var icon: MaxIcon
-    /// The glyph's color.
-    public var tint: MaxTheme.ColorToken
-    /// The circle behind the glyph, drawn at `fillOpacity`.
-    public var fill: MaxTheme.ColorToken
-    public var fillOpacity: Double
+    /// The status dot's token, or nil when the kind carries no status.
+    public var statusDot: MaxTheme.ColorToken?
 
-    public init(icon: MaxIcon, tint: MaxTheme.ColorToken, fill: MaxTheme.ColorToken, fillOpacity: Double) {
+    public init(icon: MaxIcon, statusDot: MaxTheme.ColorToken?) {
         self.icon = icon
-        self.tint = tint
-        self.fill = fill
-        self.fillOpacity = fillOpacity
+        self.statusDot = statusDot
     }
 }
 
-/// The icon, tint and circle of one activity kind.
+/// The glyph and status dot of one activity kind.
 ///
-/// A chat is neutral ink on the muted circle, scheduled work is blue, and
-/// anything that ended badly is destructive; the colored kinds sit on a
-/// 15% circle of their own color. A kind this build does not know reads
-/// as a chat: neutral, never alarming.
+/// The glyph is always monochrome; scheduled work carries a blue dot and
+/// anything that ended badly a destructive one. A chat and a kind this
+/// build does not know carry no dot: neutral, never alarming.
 public func activityRowStyle(for kind: ActivityKind) -> ActivityRowStyle {
     switch kind {
     case .chat:
-        return ActivityRowStyle(icon: .chat, tint: .textPrimary, fill: .surfaceMuted, fillOpacity: 1)
+        return ActivityRowStyle(icon: .chat, statusDot: nil)
     case .scheduled:
-        return ActivityRowStyle(icon: .clockThree, tint: .statusBlue, fill: .statusBlue, fillOpacity: 0.15)
+        return ActivityRowStyle(icon: .clockThree, statusDot: .statusBlue)
     case .interrupted, .failed:
-        return ActivityRowStyle(icon: .alert, tint: .destructive, fill: .destructive, fillOpacity: 0.15)
+        return ActivityRowStyle(icon: .alert, statusDot: .destructive)
     case .unknown:
-        return ActivityRowStyle(icon: .chat, tint: .textPrimary, fill: .surfaceMuted, fillOpacity: 1)
+        return ActivityRowStyle(icon: .chat, statusDot: nil)
     }
 }
 

@@ -6,6 +6,11 @@ from pathlib import Path
 
 from maxd.store.db import connect
 
+# Only a stopped automatic attempt with no replacement is manually adoptable.
+OWNER_STOPPED_RETRY = (
+    "kind = 'scheduled_retry' AND skipped IS 'owner_stopped' AND new_run_id IS NULL"
+)
+
 _EXPIRED_HOLD_RETRY = (
     "kind = 'scheduled_retry' AND new_run_id IS NULL AND skipped IS NULL"
     " AND (SELECT json_extract(e.data, '$.code') FROM run_events e"

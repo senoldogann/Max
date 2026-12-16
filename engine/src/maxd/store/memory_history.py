@@ -309,10 +309,8 @@ class MemoryHistoryStore:
         ).fetchall()
         return blank_forgotten(connection, (mark_of(row) for row in forgotten))
 
-    def reconcile(
-        self, memory_sha256: str, soul_sha256: str, now: datetime
-    ) -> tuple[DroppedPending, ...]:
-        """Settle pending batches against the file hashes on disk.
+    def reconcile(self, on_disk: dict[str, str], now: datetime) -> tuple[DroppedPending, ...]:
+        """Settle pending batches against each file's hash on disk, by file name.
 
         Walks each file's pending chain in order: batches whose after-hash
         the file has reached commit, the rest drop. A file matching no hash
@@ -333,28 +331,25 @@ class MemoryHistoryStore:
                     " FROM memory_changes WHERE state = 'pending' ORDER BY id"
                 ).fetchall()
                 rows_by_batch: dict[str, list[tuple[str, str, str | None]]] = {}
-                by_file: dict[str, list[tuple[str, str, str]]] = {"memory": [], "soul": []}
+                by_file: dict[str, list[tuple[str, str, str]]] = {file: [] for file in on_disk}
+                # An owner save names its file by key hash; every other batch is MEMORY.md.
+                saved = {key_hash(file): file for file in on_disk}
                 for batch_id, before, after, op, hashed, reason in pending:
                     if batch_id not in rows_by_batch:
                         rows_by_batch[batch_id] = []
-                        file = (
-                            "soul"
-                            if op == "owner_save" and hashed == key_hash("soul")
-                            else "memory"
-                        )
+                        file = saved.get(hashed, "memory") if op == "owner_save" else "memory"
                         by_file[file].append((batch_id, before, after))
                     rows_by_batch[batch_id].append((op, hashed, reason))
                 commit: list[str] = []
                 drop: list[str] = []
                 unmatched: list[DroppedPending] = []
                 for file, chain in by_file.items():
-                    on_disk = soul_sha256 if file == "soul" else memory_sha256
-                    settled = self._settled(chain, on_disk)
+                    settled = self._settled(chain, on_disk[file])
                     commit.extend(settled)
                     dropped = [b for b, _, _ in chain if b not in settled]
                     drop.extend(dropped)
                     hashes = {hashed for _, before, after in chain for hashed in (before, after)}
-                    if dropped and on_disk not in hashes:
+                    if dropped and on_disk[file] not in hashes:
                         unmatched.extend(
                             DroppedPending(op, hashed)
                             for batch_id in dropped

@@ -36,6 +36,7 @@ from maxd.store.goal_tree import GoalHasChildrenError, InvalidGoalParentError
 from maxd.store.goals import (
     GoalInUseError,
     GoalStore,
+    ScheduleIntentTakenError,
     ScheduleStore,
     TooManyEnabledSchedulesError,
     UnknownGoalError,
@@ -318,11 +319,14 @@ def register_schedules(
             created = await _change(
                 changed,
                 lambda: store.create_with_proof(
-                    ScheduleSpec.model_validate(spec.model_dump(exclude={"proof"})),
+                    ScheduleSpec.model_validate(spec.model_dump(exclude={"proof", "id"})),
                     proof,
                     clock.now(),
+                    None if spec.id is None else spec.id.hex,
                 ),
             )
+        except ScheduleIntentTakenError:
+            raise HTTPException(409, detail="This create id names another schedule.") from None
         except DeviceProofError as error:
             # Every proof failure answers the same 403; the reason goes
             # only to the structured log, never to the client.

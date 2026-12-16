@@ -28,7 +28,11 @@ from maxd.api.browser_profiles import register_browser_profiles
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
 from maxd.api.chrome_history import register_chrome_history
 from maxd.api.conversations import register_conversations
-from maxd.api.devices import register_proof_key, register_push_token
+from maxd.api.devices import (
+    register_live_activity_tokens,
+    register_proof_key,
+    register_push_token,
+)
 from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_local_claude_schedule, register_schedules
 from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
@@ -40,7 +44,11 @@ from maxd.api.memory import register_memory
 from maxd.api.message_attachments import (
     attachment_limits,
 )
-from maxd.api.message_routes import register_literal_message_route, register_message_route
+from maxd.api.message_routes import (
+    register_literal_message_route,
+    register_located_message_route,
+    register_message_route,
+)
 from maxd.api.needs_you import register_needs_you
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
@@ -64,10 +72,12 @@ from maxd.api.run_resume import register_run_resume
 from maxd.api.secret_requests import register_secret_requests
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.api.skills import register_skills
+from maxd.api.turn_location_routes import register_turn_location_route
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
+from maxd.store.live_activity_tokens import LiveActivityTokenStore
 from maxd.store.media import MediaStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_resume import provider_supports_resume
@@ -90,6 +100,9 @@ from maxd.store.skills import SkillStore
 #: ``library``: ``GET /v1/library`` lists the files the owner sent and
 #: Max wrote; the apps' Library tab asks only when this name is listed
 #: (task 572).
+#: ``turn_location``: ``GET`` and ``PUT /v1/turn-location`` (the opt-in) and
+#: ``PUT .../located-messages/{id}`` (a message with the phone's approximate
+#: location); the iPhone sends one only when this name is listed (task 460).
 #: ``chrome_history``: the Privacy screen's own consent tick and manual
 #: Chrome history import (task 678).
 #: ``feed_generate``: feed prompt card and Generate button (task 659).
@@ -114,6 +127,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_artifacts",
     "permission_request",
     "library",
+    "turn_location",
     "chrome_history",
     #: ``provider_models``: ``GET /v1/providers/{provider_id}/models`` lists the
     #: models and efforts the selected provider accepts (task 629).
@@ -123,6 +137,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     # (task 541).
     "schedule_run_now",
     "needs_you",
+    "live_activity",
 )
 
 
@@ -156,7 +171,7 @@ def _register_run_stop_routes(
 
     @protected.post("/v1/runs/{run_id}/stop", status_code=204)
     async def stop_run(run_id: str) -> Response:
-        outcome = await launcher.stop(run_id)
+        outcome = await launcher.stop(run_id, reason="owner")
         if outcome == "unknown":
             raise HTTPException(status_code=404, detail="run not found")
         if outcome == "finished":
@@ -178,6 +193,7 @@ def _version_router(settings: Settings, *, teach_enabled: bool, skills_enabled: 
             engine_build=engine_build,
             chat_queue=True,
             push_available=settings.apns_configured,
+            identity_file=True,
             features=[
                 *VERSION_FEATURES,
                 *([TEACH_FEATURE] if teach_enabled else []),
@@ -331,6 +347,8 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     ),
     _conversations,
     lambda w: register_message_route(w.protected, w.parts.launcher, w.parts.attachments),
+    lambda w: register_turn_location_route(w.protected, w.settings.database_path),
+    lambda w: register_located_message_route(w.protected, w.parts.launcher, w.parts.attachments),
     _skills,
     lambda w: register_run_events(w.protected, w.parts.run_store, w.settings, w.parts.run_watchers),
     lambda w: register_run_artifacts(w.protected, w.settings),
@@ -352,12 +370,15 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_memory(
         w.protected, w.parts.files, w.parts.memory_writer, w.parts.memory_saved
     ),
-    lambda w: register_permissions(w.protected),
+    lambda w: register_permissions(w.protected, w.parts.escape_stop),
     lambda w: register_provider_models(w.protected),
     lambda w: register_policy(
         w.protected, PolicyStore(w.settings.database_path), w.parts.approval_broker
     ),
     lambda w: register_push_token(w.protected, w.parts.token_store),
+    lambda w: register_live_activity_tokens(
+        w.protected, LiveActivityTokenStore(w.settings.database_path)
+    ),
     lambda w: register_push_preferences(w.protected, w.settings.database_path),
     lambda w: register_proof_key(w.protected, w.parts.token_store),
     lambda w: register_reports(w.protected, w.settings),
@@ -371,7 +392,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
     _include_routers,
     lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
-    lambda w: register_permission_request(w.app.router),
+    lambda w: register_permission_request(w.app.router, w.parts.escape_stop),
     lambda w: register_settings(w.app.router, w.settings, w.parts.run_store, w.restart),
     _local_claude_schedule,
     lambda w: register_browser_profiles(w.app.router, w.parts.browser),
