@@ -385,7 +385,7 @@ Dark mode follows the appearance setting with the existing dark pairs. The Mac t
 | `Spacing.railSelectionSize` | 44 | selected icon's soft circle |
 | `Spacing.chatColumnWidth` | 720 | transcript and composer column |
 | `Spacing.pageColumnWidth` | 900 | content pages |
-| `Spacing.inspectorWidth` | 420 | inspector panel |
+| `MacInspectorWidth.defaultWidth` | 420 | inspector panel, until the owner drags it |
 | `Spacing.composerHeight` | 64 | composer pill |
 | `Spacing.macRowMinHeight` | 28 | Mac content-page list rows, minimum height |
 | `Radius.bubbleMac` | 18 | Mac owner bubble (iOS keeps 22) |
