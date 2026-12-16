@@ -33,9 +33,17 @@ def _loggers() -> dict[str, logging.Logger]:
     return found
 
 
-def snapshot_logging() -> dict[str, LoggerState]:
-    """Every current logger's state, by name."""
-    return {
+@dataclass(frozen=True)
+class LoggingSnapshot:
+    """Every logger's state by name, plus the global ``logging.disable`` level."""
+
+    loggers: dict[str, LoggerState]
+    disable_level: int
+
+
+def snapshot_logging() -> LoggingSnapshot:
+    """Every current logger's state and the global disable level."""
+    loggers = {
         name: LoggerState(
             handlers=tuple(logger.handlers),
             level=logger.level,
@@ -44,17 +52,19 @@ def snapshot_logging() -> dict[str, LoggerState]:
         )
         for name, logger in _loggers().items()
     }
+    return LoggingSnapshot(loggers=loggers, disable_level=logging.root.manager.disable)
 
 
-def restore_logging_state(saved: dict[str, LoggerState]) -> None:
+def restore_logging_state(saved: LoggingSnapshot) -> None:
     """Put every logger back as ``saved`` had it and close added handlers.
 
     A logger created after the snapshot goes back to a fresh logger's
     state: no handlers, NOTSET, propagating, enabled.
     """
+    logging.disable(saved.disable_level)
     fresh = LoggerState(handlers=(), level=logging.NOTSET, propagate=True, disabled=False)
     for name, logger in _loggers().items():
-        state = saved.get(name, fresh)
+        state = saved.loggers.get(name, fresh)
         for handler in logger.handlers:
             if handler not in state.handlers:
                 handler.close()

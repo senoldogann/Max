@@ -65,29 +65,32 @@ def test_routine_mcp_sdk_lines_stay_out_but_its_warnings_do_not(tmp_path: Path) 
         mcp.setLevel(previous_mcp_level)
 
 
-def test_a_restore_after_a_logging_leak_keeps_the_next_record_quiet(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+def test_a_restore_after_a_logging_leak_drops_the_leaked_handlers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Regression for task 825, in one test so xdist cannot reorder it.
+    """Regression for task 825, checked on state alone so no xdist order or thread matters.
 
     Found when ``test_request_logs_are_selective_and_safe_on_both_listeners``
     flaked: a ``main()`` test under ``capsys`` left ``configure_logging``'s
     root ``StreamHandler`` on a capture stream pytest then closed, and the
     next test's first record printed ``--- Logging error ---`` to stderr.
-    Here the leaked stream is closed by hand. Without the restore the probe
-    record hits the closed stream; after ``restore_logging_state`` it does not.
+    Here the leaked stream is closed by hand; after ``restore_logging_state``
+    no root handler writes to it and the leaked file handler is closed.
     """
     saved = snapshot_logging()
     leaked = io.StringIO()
     monkeypatch.setattr(sys, "stdout", leaked)
     configure_logging(logging.INFO, tmp_path)
     leaked.close()
-    logging.getLogger("maxd.test").warning("probe before restore")
-    assert "Logging error" in capsys.readouterr().err
+    root = logging.getLogger()
+    added = [handler for handler in root.handlers if handler not in saved.loggers[""].handlers]
+    assert any(cast("TextIO", getattr(h, "stream", None)) is leaked for h in added)
 
     restore_logging_state(saved)
-    logging.getLogger("maxd.test").warning("probe after restore")
-    assert "Logging error" not in capsys.readouterr().err
-    for handler in logging.getLogger().handlers:
-        if isinstance(handler, logging.StreamHandler):
-            assert not cast("TextIO", handler.stream).closed
+
+    assert root.handlers == list(saved.loggers[""].handlers)
+    assert root.level == saved.loggers[""].level
+    assert all(getattr(h, "stream", None) is not leaked for h in root.handlers)
+    file_handlers = [h for h in added if isinstance(h, logging.FileHandler)]
+    assert file_handlers
+    assert all(h.stream is None for h in file_handlers)
