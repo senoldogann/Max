@@ -91,6 +91,27 @@ final class PolicyPresentationTests: XCTestCase {
         XCTAssertTrue(inTurkish.contains("dış içerik okumuş"), inTurkish)
     }
 
+    /// While Never ask is on, only Block stays editable, in both
+    /// directions; Ask and Allow moves lock until it goes off (task 830).
+    func testNeverAskLocksNonBlockChoices() {
+        let asking = category(.payment, .ask, askRisky: .ask, fullAuto: .ask)
+        for choice in [PolicyChoice.inherit, .allow] {
+            XCTAssertFalse(policyChoiceIsEnabled(
+                choice, for: asking, availability: .canSign, neverAsk: true), "\(choice)")
+        }
+        for choice in [PolicyChoice.ask, .block] {
+            XCTAssertTrue(policyChoiceIsEnabled(
+                choice, for: asking, availability: .canSign, neverAsk: true), "\(choice)")
+        }
+        let blocked = category(.payment, .block, askRisky: .block, fullAuto: .block)
+        XCTAssertTrue(policyChoiceIsEnabled(
+            .ask, for: blocked, availability: .canSign, neverAsk: true))
+        XCTAssertEqual(neverAskTitle(locale: english), "Never ask")
+        XCTAssertEqual(neverAskTitle(locale: turkish), "Hiç sorma")
+        XCTAssertTrue(neverAskFooter(locale: english).contains("Block still blocks"))
+        XCTAssertTrue(neverAskFooter(locale: turkish).contains("Engelle yine engeller"))
+    }
+
     func testStaleRevisionMessageReadsInBothLanguages() {
         XCTAssertEqual(
             policyStaleRevisionMessage(locale: english),
