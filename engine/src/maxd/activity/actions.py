@@ -34,6 +34,8 @@ ActivityActionKind = Literal[
 #: search reads "Searched the web" in a row, like browsing, so it needs no new kind.
 #: Sorted by tool name (a test keeps it so): a new tool adds its one line where it sorts.
 TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
+    # A script drives the Mac's own apps (task 324), like the shell.
+    "apple_script": "used_mac",
     # A question is part of the answer itself, like a card.
     "ask_owner": "replied",
     "browser_act": "browsed_web",
@@ -61,6 +63,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "contacts_lookup": "used_mac",
     "desktop_act": "used_mac",
     "desktop_apps": "used_mac",
+    "desktop_clipboard_read": "used_mac",
+    "desktop_clipboard_write": "used_mac",
     "desktop_look": "used_mac",
     "desktop_point": "used_mac",
     "desktop_search": "used_mac",

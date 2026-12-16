@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Literal, cast
 
 from maxd.notify.notifier import BLOCKED_CODES
-from maxd.rich_items import QuestionItem, decode_items
+from maxd.rich_items import ITEMS_SCHEMA, QuestionItem, decode_items
 from maxd.store.approvals import ApprovalStore
 from maxd.store.db import connect, initialize_database
 from maxd.store.runs import RunStore
@@ -33,6 +33,7 @@ from maxd.store.runs import RunStore
 type NeedsYouKind = Literal["approval", "question", "blocked"]
 
 #: How many of each state are read at most: more than a person answers from a list.
+#: Each read filters and deduplicates in SQL before it applies this limit (task 739).
 MOST_ITEMS = 200
 #: How long a title is, as the activity rows cut it.
 TITLE_CHARS = 120
@@ -82,52 +83,76 @@ def _approvals(database_path: Path) -> list[NeedsYouItem]:
     ]
 
 
+#: The newest unanswered question of each chat, filtered and deduplicated
+#: before the limit, so newer cards or answered questions never push it out.
+_QUESTIONS_SQL = """
+SELECT id, conversation_id, run_id, created_at, items_json, items_schema FROM (
+  SELECT m.id, m.conversation_id, m.run_id, m.created_at, m.items_json, m.items_schema,
+    ROW_NUMBER() OVER (
+      PARTITION BY m.conversation_id ORDER BY m.created_at DESC, m.id DESC) AS newest
+  FROM messages m
+  WHERE m.role = 'assistant' AND m.items_schema = ?
+  AND EXISTS (
+    SELECT 1 FROM json_each(CASE WHEN json_valid(m.items_json) THEN m.items_json ELSE '[]' END) j
+    WHERE (CASE WHEN j.type = 'object' THEN json_extract(j.value, '$.type') END) = 'question')
+  AND NOT EXISTS (
+    SELECT 1 FROM messages n
+    WHERE n.conversation_id = m.conversation_id AND n.role = 'user'
+    AND (n.created_at > m.created_at OR (n.created_at = m.created_at AND n.id > m.id))))
+WHERE newest = 1 ORDER BY created_at DESC, id DESC LIMIT ?
+"""
+
+#: The newest failed run of each chat when it stopped on a used-up window and
+#: no owner message came after it, filtered before the limit.
+_BLOCKED_SQL = f"""
+SELECT id, conversation_id, created_at FROM (
+  SELECT r.id, r.conversation_id, r.created_at,
+    ROW_NUMBER() OVER (
+      PARTITION BY r.conversation_id ORDER BY r.created_at DESC, r.id DESC) AS newest
+  FROM runs r WHERE r.status = 'error') AS failed
+WHERE newest = 1
+AND (
+  SELECT json_extract(e.data, '$.code') FROM run_events e
+  WHERE e.run_id = failed.id AND e.type = 'error' ORDER BY e.id DESC LIMIT 1
+) IN ({", ".join("?" for _ in BLOCKED_CODES)})
+AND NOT EXISTS (
+  SELECT 1 FROM messages n
+  WHERE n.conversation_id = failed.conversation_id AND n.role = 'user'
+  AND n.created_at > failed.created_at)
+ORDER BY created_at DESC, id DESC LIMIT ?
+"""
+
+
+def _question_text(items_json: str, schema: int | None) -> str | None:
+    return next(
+        (
+            item.question
+            for item in decode_items(items_json, schema) or []
+            if isinstance(item, QuestionItem)
+        ),
+        None,
+    )
+
+
 def _questions(database_path: Path) -> list[NeedsYouItem]:
     """The newest question of each chat that the owner has not answered."""
     with closing(connect(database_path)) as db:
         rows = cast(
             "list[tuple[str, str, str | None, str, str, int | None]]",
-            db.execute(
-                "SELECT m.id, m.conversation_id, m.run_id, m.created_at,"
-                " m.items_json, m.items_schema"
-                " FROM messages m"
-                " WHERE m.role = 'assistant' AND m.items_json IS NOT NULL"
-                " AND NOT EXISTS ("
-                "   SELECT 1 FROM messages n"
-                "   WHERE n.conversation_id = m.conversation_id AND n.role = 'user'"
-                "   AND (n.created_at > m.created_at"
-                "        OR (n.created_at = m.created_at AND n.id > m.id)))"
-                " ORDER BY m.created_at DESC, m.id DESC LIMIT ?",
-                (MOST_ITEMS,),
-            ).fetchall(),
+            db.execute(_QUESTIONS_SQL, (ITEMS_SCHEMA, MOST_ITEMS)).fetchall(),
         )
-    items: list[NeedsYouItem] = []
-    answered: set[str] = set()
-    for message_id, conversation_id, run_id, created_at, items_json, schema in rows:
-        if conversation_id in answered:
-            continue
-        question = next(
-            (
-                item.question
-                for item in decode_items(items_json, schema) or []
-                if isinstance(item, QuestionItem)
-            ),
-            None,
+    return [
+        NeedsYouItem(
+            id=message_id,
+            kind="question",
+            run_id=run_id or "",
+            conversation_id=conversation_id,
+            title=_cut(question),
+            since=created_at,
         )
-        if question is None:
-            continue
-        answered.add(conversation_id)
-        items.append(
-            NeedsYouItem(
-                id=message_id,
-                kind="question",
-                run_id=run_id or "",
-                conversation_id=conversation_id,
-                title=_cut(question),
-                since=created_at,
-            )
-        )
-    return items
+        for message_id, conversation_id, run_id, created_at, items_json, schema in rows
+        if (question := _question_text(items_json, schema)) is not None
+    ]
 
 
 def _blocked(database_path: Path) -> list[NeedsYouItem]:
@@ -135,43 +160,21 @@ def _blocked(database_path: Path) -> list[NeedsYouItem]:
     with closing(connect(database_path)) as db:
         rows = cast(
             "list[tuple[str, str, str]]",
-            db.execute(
-                "SELECT id, conversation_id, created_at FROM runs"
-                " WHERE status = 'error' ORDER BY created_at DESC, id DESC LIMIT ?",
-                (MOST_ITEMS,),
-            ).fetchall(),
+            db.execute(_BLOCKED_SQL, (*BLOCKED_CODES, MOST_ITEMS)).fetchall(),
         )
-    newest: dict[str, tuple[str, str, str]] = {}
-    for run_id, conversation_id, created_at in rows:
-        newest.setdefault(conversation_id, (run_id, conversation_id, created_at))
-    errors = RunStore(database_path).terminal_errors([run_id for run_id, _, _ in newest.values()])
-    items: list[NeedsYouItem] = []
-    for conversation_id, (run_id, _, created_at) in newest.items():
-        error = errors.get(run_id)
-        if error is None or error.code not in BLOCKED_CODES:
-            continue
-        with closing(connect(database_path)) as db:
-            later = cast(
-                "tuple[int] | None",
-                db.execute(
-                    "SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'user'"
-                    " AND created_at > ? LIMIT 1",
-                    (conversation_id, created_at),
-                ).fetchone(),
-            )
-        if later is not None:
-            continue
-        items.append(
-            NeedsYouItem(
-                id=run_id,
-                kind="blocked",
-                run_id=run_id,
-                conversation_id=conversation_id,
-                title=_cut(error.message),
-                since=created_at,
-            )
+    errors = RunStore(database_path).terminal_errors([run_id for run_id, _, _ in rows])
+    return [
+        NeedsYouItem(
+            id=run_id,
+            kind="blocked",
+            run_id=run_id,
+            conversation_id=conversation_id,
+            title=_cut(error.message),
+            since=created_at,
         )
-    return items
+        for run_id, conversation_id, created_at in rows
+        if (error := errors.get(run_id)) is not None and error.code in BLOCKED_CODES
+    ]
 
 
 def read_needs_you(database_path: Path) -> NeedsYou:
