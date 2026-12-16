@@ -1,0 +1,1 @@
++2512 task 441: calendar_create_event and reminders_create joined main's surface: the run sends 46,612, and the two descriptions (when to use them, all-day, which calendar or list) are what tell the model a reminder is not an event and where the write lands.

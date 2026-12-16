@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from maxd.api import create_app
 from maxd.api.app import MAX_MESSAGE_TEXT_LENGTH
+from maxd.api.auth import API_VERSION
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 
@@ -24,7 +25,9 @@ def _client(tmp_path: Path) -> httpx.Client:
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     return cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     )
 
 

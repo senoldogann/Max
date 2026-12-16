@@ -79,6 +79,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "browser_upload": "page_act",
     "browser_viewport": "page_act",
     "browser_wait_text": "page_read",
+    "calendar_create_event": "calendar_write",
     "calendar_events": "calendar_read",
     # Record that Contacts was read, never the queried name or result.
     "contacts_lookup": "app_read",
@@ -134,6 +135,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "present_page": None,
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
+    "reminders_create": "reminder_write",
     "reminders_list": "calendar_read",
     # The help request is part of the answer itself, like the secret card;
     # its kind never enters a step.

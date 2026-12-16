@@ -22,6 +22,7 @@ from fastapi import FastAPI
 from websockets.asyncio.client import ClientConnection, connect
 
 from maxd.api import create_app_with_browser
+from maxd.api.auth import API_VERSION
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.live import FrameType, StreamKind, decode_frame
@@ -125,7 +126,8 @@ def test_browser_live_view_sends_twenty_frames_within_budget(tmp_path: Path) -> 
                 session = await browser.session()
                 await session.navigate("perf", url)
                 async with connect(
-                    f"ws://127.0.0.1:{port}/v1/live", additional_headers={"X-Max-API": "3"}
+                    f"ws://127.0.0.1:{port}/v1/live",
+                    additional_headers={"X-Max-API": str(API_VERSION)},
                 ) as websocket:
                     await websocket.send(json.dumps({"token": token}))
                     await websocket.send(
