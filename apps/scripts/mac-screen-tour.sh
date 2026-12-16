@@ -5,10 +5,11 @@
 #
 # The tour is a UI test (`MaxMacTourUITests`) against the same scripted maxd
 # the other Mac UI tests use. It takes two passes: the chat fixture for the
-# pages, and the approvals fixture with `MAX_E2E_APPROVALS=1` for the card and
-# the Approvals inspector. Each pass runs in English and in Turkish, and each
-# test launches the app light and dark, so one run holds every page in four
-# variants.
+# pages (including the pairing sheet and prompt, and the connection screens
+# the test-mode fixture pins), and the approvals fixture with
+# `MAX_E2E_APPROVALS=1` for the card and the Approvals inspector. Each pass
+# runs in English and in Turkish, and each test launches the app light and
+# dark, so one run holds every page in four variants.
 #
 # A failing test does not stop the export: the screenshots of the pages before
 # the failure are the evidence, so the script exports what the result bundle
@@ -98,6 +99,16 @@ run_tour() {
   run_language=$2
   run_dir="$work_dir/$run_phase-$run_language"
   mkdir -p "$run_dir"
+  # The pairing prompt stop exchanges a code over the local API; maxd and
+  # the test runner need the same pairing windows (task 665). Generous,
+  # unlike the pairing phase's short ones: the tour only photographs the
+  # prompt and answers Don't pair.
+  MAX_PAIRING_CODE_SECONDS=120
+  MAX_PAIRING_CONFIRM_SECONDS=120
+  TEST_RUNNER_MAX_PAIRING_CODE_SECONDS=$MAX_PAIRING_CODE_SECONDS
+  TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS=$MAX_PAIRING_CONFIRM_SECONDS
+  export MAX_PAIRING_CODE_SECONDS MAX_PAIRING_CONFIRM_SECONDS
+  export TEST_RUNNER_MAX_PAIRING_CODE_SECONDS TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS
   start_maxd "$3"
   TEST_RUNNER_MAX_E2E_TOUR=$run_phase
   TEST_RUNNER_MAX_E2E_TOUR_LANGUAGE=$run_language

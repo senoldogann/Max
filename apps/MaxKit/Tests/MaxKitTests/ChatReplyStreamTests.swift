@@ -84,6 +84,45 @@ final class ChatReplyStreamTests: XCTestCase {
         XCTAssertEqual(chatTimelineRows(step.transcript).last?.id, .approval("one"))
     }
 
+    /// Task 798: a retried final answer replaces both the published part
+    /// and the held suffix without losing a card or another message.
+    func testRetryReplacesOnlyTheCurrentCandidate() throws {
+        let earlier = ChatMessage(id: UUID(), role: .assistant, text: "Earlier answer", date: now, failure: nil)
+        let running = startingRun(with: "Count them.", at: now, in: .idle(messages: [earlier]))
+        let owner = try XCTUnwrap(running.messages.last)
+        let laterID = UUID()
+        let queued = queuingOwnerMessage(
+            id: laterID, text: "Next question", at: now, in: followingReply(for: owner.id, in: running)
+        )
+        let events: [RunEvent] = [
+            .textDelta("Count: "), .textDelta("120"),
+            .approvalRequested(ApprovalRequestedEvent(
+                id: "one", category: .send, categories: [.send], summary: "Send"
+            )),
+        ]
+        let provisional = events.reduce(ChatStreamStep(transcript: queued, pending: .empty)) {
+            streaming($1, at: now, into: $0.transcript, pending: $0.pending, locale: english)
+        }
+        let candidate = try XCTUnwrap(provisional.transcript.collectingReplyID)
+        let rowsBefore = chatTimelineRows(provisional.transcript).map(\.id)
+        let marked = Data(#"{"type":"text_delta","text":"\n\n    Count: 12","starts_turn":true}"#.utf8)
+        let replacement = try JSONDecoder().decode(RunEvent.self, from: marked)
+        let retried = streaming(
+            replacement, at: now, into: provisional.transcript, pending: provisional.pending, locale: english
+        )
+
+        XCTAssertEqual(retried.transcript.collectingReplyID, candidate)
+        XCTAssertEqual(retried.transcript.messages.first { $0.id == candidate }?.text, "    Count: 12")
+        XCTAssertEqual(retried.transcript.streamedTextLength, "    Count: 12".count)
+        XCTAssertEqual(retried.pending, .empty)
+        XCTAssertTrue(rowsBefore.contains(.approval("one")))
+        XCTAssertEqual(chatTimelineRows(retried.transcript).map(\.id), rowsBefore)
+        let done = applying(.done, at: now, to: retried.transcript, locale: english)
+        XCTAssertEqual(
+            done.messages.map(\.text), ["Earlier answer", "Count them.", "    Count: 12", "Next question"]
+        )
+    }
+
     func testBlankTailWaitsForTheStoredFallback() {
         let running = startingRun(with: "Find shoes", at: now, in: .idle(messages: []))
         let events: [RunEvent] = [

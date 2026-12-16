@@ -21,6 +21,10 @@ class TooManyEnabledSchedulesError(Exception):
     """The owner already has the maximum schedules switched on."""
 
 
+class ScheduleIntentTakenError(Exception):
+    """A create reused another create's intent id with a different spec."""
+
+
 def schedule_from_row(row: sqlite3.Row | None) -> ScheduleOut | None:
     if row is None:
         return None
@@ -52,17 +56,40 @@ def require_enabled_room(db: sqlite3.Connection) -> None:
         raise TooManyEnabledSchedulesError
 
 
+def created_by_intent(
+    db: sqlite3.Connection, schedule_id: str, spec: ScheduleSpec
+) -> ScheduleOut | None:
+    """The schedule an earlier create with this intent id made, if any (task 761).
+
+    A lost response's retry gets that schedule instead of a second
+    one, its home chat and its run. ``enabled`` is left out of the
+    match: the scheduler switches a one-off off once it has run.
+    """
+    row = db.execute("SELECT * FROM schedules WHERE id = ?", (schedule_id,)).fetchone()
+    existing = schedule_from_row(row)
+    if existing is None:
+        return None
+    stored = ScheduleSpec.model_validate(
+        existing.model_dump(include=set(ScheduleSpec.model_fields))
+    )
+    if stored.model_copy(update={"enabled": spec.enabled}) != spec:
+        raise ScheduleIntentTakenError
+    return existing
+
+
 def insert_schedule(
     db: sqlite3.Connection,
     spec: ScheduleSpec,
     calling_chat_id: str | None,
     created_by: ScheduleCreator = "owner",
     source_conversation_id: str | None = None,
+    schedule_id: str | None = None,
 ) -> ScheduleOut:
     """Insert one validated schedule and its home chat; the proof never reaches the row.
 
     The home chat commits with the schedule, even one that starts
     switched off, so it is there when the owner switches it on.
+    ``schedule_id`` is the client's intent id when it sent one.
     """
     if spec.enabled:
         require_enabled_room(db)
@@ -71,7 +98,7 @@ def insert_schedule(
         db, spec.kind, spec.prompt, spec.approval_mode, calling_chat_id, created_at
     )
     args = spec.model_dump(mode="json", exclude={"proof"}) | {
-        "id": uuid4().hex,
+        "id": uuid4().hex if schedule_id is None else schedule_id,
         "created_at": created_at,
         "conversation_id": home_id,
         "created_by": created_by,

@@ -106,7 +106,7 @@ def test_ref_is_classified_before_native_input() -> None:
         gate = DenySend()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a1"}]}
@@ -143,7 +143,7 @@ def test_refresh_during_approval_never_retargets_or_presses() -> None:
         gate = RefreshOnApproval()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             pending = asyncio.create_task(
                 tools.call(_RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a1"}]})
@@ -171,7 +171,7 @@ def test_a_focus_step_restores_under_the_lock_and_says_so() -> None:
         service = DesktopService(driver, monotonic)
         driver.service = service
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "focus", "app": "test.other"}]}
             )
@@ -194,7 +194,7 @@ def test_a_click_from_max_window_puts_max_back_and_says_so() -> None:
         service = DesktopService(driver, monotonic)
         driver.service = service
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a1"}]}
@@ -216,7 +216,7 @@ def test_a_failed_restore_is_reported_in_the_step_text() -> None:
         service = DesktopService(driver, monotonic)
         driver.service = service
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "focus", "app": "test.other"}]}
             )
@@ -237,7 +237,7 @@ def test_a_failed_restore_never_replaces_the_original_error() -> None:
         service = DesktopService(driver, monotonic)
         driver.service = service
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "focus", "app": "test.other"}]}
             )
@@ -262,7 +262,7 @@ def test_desktop_live_identity_change_without_a_new_view(change: str) -> None:
         gate = RefreshOnApproval()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             pending = asyncio.create_task(
                 tools.call(_RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a1"}]})
@@ -297,7 +297,7 @@ def test_an_open_step_looks_at_the_bundle_it_opened() -> None:
         service = DesktopService(driver, monotonic)
         driver.service = service
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             result = await tools.call(
                 _RUN, "desktop_act", {"steps": [{"action": "open", "app": "TextEdit"}]}
             )
@@ -326,7 +326,7 @@ def test_an_app_step_is_never_part_of_a_batch(action: str) -> None:
         driver = Driver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             result = await tools.call(
                 _RUN,
@@ -353,7 +353,7 @@ def test_an_open_step_with_a_path_is_refused_before_the_gate() -> None:
         gate = DenySend()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             result = await tools.call(
                 _RUN,
                 "desktop_act",
@@ -375,7 +375,7 @@ def test_the_act_description_says_its_result_is_a_fresh_look() -> None:
     result ends with a look; the description says so and asks for one batch."""
     specs = {
         spec.name: spec.description
-        for spec in DesktopTools(DesktopService(Driver(), monotonic), FullAutoGate())
+        for spec in DesktopTools(DesktopService(Driver(), monotonic), FullAutoGate(), None)
         .registry()
         .specs
     }

@@ -46,7 +46,7 @@ extension ChatSession {
                 if self.isForegroundActive {
                     await self.pollOnce()
                 }
-                try? await Task.sleep(for: Self.watchPollInterval)
+                try? await Task.sleep(for: self.watchInterval)
             }
         }
     }
@@ -66,6 +66,9 @@ extension ChatSession {
         // chip is never uploading from two sessions at once.
         for task in attachmentTasks.values { task.cancel() }
         attachmentTasks = [:]
+        // A discarded session never keeps the microphone: a held start
+        // abandons and a running capture stops (task 728).
+        dictation.cancel()
         watchTask?.cancel()
         watchTask = nil
         detachReply()

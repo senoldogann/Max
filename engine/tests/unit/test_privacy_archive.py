@@ -41,6 +41,7 @@ def _data() -> ExportData:
         ],
         soul="Soul text\n",
         memory="Memory text\n",
+        identity="Identity text\n",
         goals=[],
         schedules=[],
         settings={"provider": "claude-subscription", "tailnet_port": 8771},
@@ -68,6 +69,7 @@ def test_archive_holds_every_exported_part() -> None:
         "manifest.json",
         "README.txt",
         "chats.json",
+        "memory/IDENTITY.md",
         "memory/SOUL.md",
         "memory/MEMORY.md",
         "schedules.json",
@@ -84,6 +86,7 @@ def test_archive_holds_every_exported_part() -> None:
     assert chats[0]["title"] == "Çay molası"
     messages = cast(list[JsonObject], chats[0]["messages"])
     assert messages[0]["text"] == "Bugün ne var?"
+    assert entries["memory/IDENTITY.md"] == "Identity text\n"
     assert entries["memory/SOUL.md"] == "Soul text\n"
     assert entries["memory/MEMORY.md"] == "Memory text\n"
     schedules = cast(JsonObject, json.loads(entries["schedules.json"]))
