@@ -32,6 +32,9 @@ public final class ChatSession {
     /// The card the next message replies to, drawn as the chip above the
     /// composer; see `ChatSessionReply.swift`.
     public internal(set) var replyTarget: ChatReplyTarget?
+    /// Whether the reply focus layer (task 926) is up; closing it only
+    /// drops back to the chip, sending or clearing takes it down.
+    public internal(set) var isReplyFocusPresented = false
     /// Why the last dictation start failed, shown under the composer.
     public internal(set) var dictationError: DictationError?
     /// Push-to-talk dictation into the draft. It never sends.
