@@ -28,6 +28,7 @@ from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversations import Conversation, Message
 from maxd.store.run_resume import resumable_context_ids, resume_origins, resume_root
+from maxd.store.runs import Run
 from maxd.turn_location import decode_location
 
 USER_ROLE = "user"
@@ -84,13 +85,39 @@ def failures_for_messages(
     return result
 
 
-def conversation_failures(
+def _chat_resumes(
+    messages: Sequence[Message], runs: Sequence[Run], origins: Mapping[str, str]
+) -> dict[str, Run]:
+    """The current attempt for each resumed owner message, keyed by message id.
+
+    Follow links from chain tips, not timestamps: a clock change cannot
+    make a spent attempt current. Scheduled event rows remain anchored
+    to their slot for the feed and notification links.
+    """
+    if not origins:
+        return {}
+    owners = {
+        message.run_id: message.id
+        for message in messages
+        if message.role == USER_ROLE and message.kind != "scheduled_event"
+    }
+    spent = set(origins.values())
+    attempts: dict[str, Run] = {}
+    for run in runs:
+        if run.id in origins and run.id not in spent:
+            owner = owners.get(resume_root(origins, run.id))
+            if owner is not None:
+                attempts[owner] = run
+    return attempts
+
+
+def _message_runs(
     messages: Sequence[Message],
     run_store: RunStore,
     conversation_id: str,
     resume_supported: bool = True,
-) -> dict[str, MessageFailureOut]:
-    """Read a conversation's messages and failed runs, and pair them.
+) -> tuple[dict[str, Run], dict[str, MessageFailureOut]]:
+    """Pair each owner message with its current resume and any failure.
 
     A resume run (task 333) stores no owner message: its failure belongs to
     the original's, through any chain of resumes, and the newest run's
@@ -100,9 +127,11 @@ def conversation_failures(
     linked = {message.run_id: message.id for message in messages if message.role == USER_ROLE}
     answered = _answered_message_ids(messages)
     origins = resume_origins(run_store.database_path, conversation_id)
+    runs = run_store.list_runs(conversation_id)
+    resumes = _chat_resumes(messages, runs, origins)
     legacy: list[RunFailure] = []
     failures: dict[str, MessageFailureOut] = {}
-    error_runs = [run for run in run_store.list_runs(conversation_id) if run.status == ERROR_STATUS]
+    error_runs = [run for run in runs if run.status == ERROR_STATUS]
     errors = run_store.terminal_errors([run.id for run in error_runs])
     resumable = (
         resumable_context_ids(run_store.database_path, [run.id for run in error_runs])
@@ -117,7 +146,7 @@ def conversation_failures(
         message_id = linked.get(resume_root(origins, run.id))
         if message_id is None:
             legacy.append(RunFailure(run.created_at, error.code, error.message, can_resume))
-        elif message_id not in answered:
+        elif message_id not in answered and resumes.get(message_id, run).id == run.id:
             failures[message_id] = MessageFailureOut(
                 code=error.code,
                 message=error.message,
@@ -125,7 +154,7 @@ def conversation_failures(
                 can_resume=can_resume,
             )
     failures.update(failures_for_messages([m for m in messages if m.run_id is None], legacy))
-    return failures
+    return resumes, failures
 
 
 def _answered_message_ids(messages: Sequence[Message]) -> set[str]:
@@ -146,7 +175,9 @@ def _answered_message_ids(messages: Sequence[Message]) -> set[str]:
     return answered
 
 
-def _run_state(message: Message, failed: bool) -> ChatRunState | None:
+def _run_state(message: Message, failed: bool, resume: Run | None) -> ChatRunState | None:
+    if resume is not None:
+        return cast(ChatRunState, resume.status)
     if message.role == USER_ROLE and message.run_id is not None:
         return "error" if failed else cast(ChatRunState | None, message.run_status)
     return None
@@ -168,13 +199,9 @@ def message_responses(
     *,
     pending_skills: Callable[[str], Mapping[str, str]] | None = None,
 ) -> list[MessageOut]:
-    """A conversation's messages with their run error, files and presentation hints.
-
-    ``attachments`` groups a chat's claimed files by message id, so a message
-    is returned with the files it carried and every other message with none.
-    """
+    """A chat's messages, with current run state and files grouped by message id."""
     messages = conversation_store.list_messages(conversation.id)
-    failures = conversation_failures(messages, run_store, conversation.id, resume_supported)
+    resumes, failures = _message_runs(messages, run_store, conversation.id, resume_supported)
     references: Mapping[str, str] = (
         pending_skills(conversation.id)
         if pending_skills is not None and conversation.origin == "chat"
@@ -189,8 +216,8 @@ def message_responses(
             text=message.text,
             created_at=message.created_at,
             failure=failures.get(message.id),
-            run_id=message.run_id,
-            run_state=_run_state(message, message.id in failures),
+            run_id=resume.id if resume else message.run_id,
+            run_state=_run_state(message, message.id in failures, resume),
             steered_into=message.steered_into,
             text_kind=engine_message_kind(
                 conversation.title_kind, position, message.role, message.text
@@ -214,5 +241,6 @@ def message_responses(
             location=location_out(decode_location(message.location_json)),
         )
         for position, message in enumerate(messages, start=1)
+        for resume in [resumes.get(message.id)]
         for items in [decode_items(message.items_json, message.items_schema)]
     ]

@@ -92,6 +92,7 @@ class FilePlace:
             "file_edit": tools.edit,
             "file_trash": tools.trash,
             "file_undo": tools.undo,
+            "office_file": tools.office,
         }[tool]
 
     def call(self, run: RunContext, tool: str, arguments: JsonObject) -> ToolResult:

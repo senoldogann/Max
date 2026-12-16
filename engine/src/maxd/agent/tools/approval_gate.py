@@ -23,6 +23,7 @@ from maxd.agent.taint import asks_when_tainted, effective_taint
 from maxd.agent.tools.desktop_card import UNSHOWABLE_TEXT, desktop_card_target
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_card import ApprovalCard, build_card
+from maxd.agent.tools.gate_card_binding import card_binding, card_run_outcome
 from maxd.agent.tools.gate_categories import (
     action_categories,
     always_asks,
@@ -35,6 +36,7 @@ from maxd.agent.tools.gate_categories import (
 )
 from maxd.agent.tools.gate_clipboard import clipboard_write_live
 from maxd.agent.tools.gate_outcome import (
+    STEP_REASONS,
     GateOutcome,
     hard_deny_text,
     unopened_card_outcome,
@@ -55,19 +57,7 @@ from maxd.store.policy import (
 )
 from maxd.store.site_rules import SiteRule, site_rule_for
 from maxd.tool_step_targets import record_approval_step, record_cancelled_approval_step
-from maxd.tool_steps import ToolStepReason, note_step_refusal, utc_now_iso
-
-#: The step reason each gate refusal records on the tool call it stopped.
-_STEP_REASONS: dict[GateReason, ToolStepReason] = {
-    "owner": "owner_denied",
-    "block": "policy_blocked",
-    "expired": "approval_expired",
-    "already_asking": "already_asking",
-    "policy_unreadable": "policy_unreadable",
-    "ended": "run_ended",
-    "hard_deny": "hard_denied",
-    "unshowable": "unshowable",
-}
+from maxd.tool_steps import note_step_refusal, utc_now_iso
 
 _ENDED = "This run has ended. The action was not taken."
 
@@ -151,7 +141,7 @@ class ApprovalGate:
             )
             raise
         if not outcome.decision.allowed and outcome.reason is not None:
-            note_step_refusal(_STEP_REASONS[outcome.reason])
+            note_step_refusal(STEP_REASONS[outcome.reason])
         write_gate_line(run, tool, target, tainted, outcome)
         return outcome.decision
 
@@ -164,7 +154,7 @@ class ApprovalGate:
         """
         outcome = await self._decide(run, tool, target, ask=False)
         if not outcome.decision.allowed and outcome.reason is not None:
-            note_step_refusal(_STEP_REASONS[outcome.reason])
+            note_step_refusal(STEP_REASONS[outcome.reason])
             write_gate_line(run, tool, target, effective_taint(run, tool), outcome)
         return outcome.decision
 
@@ -215,6 +205,12 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
+        # Task 311: an earlier card answer in this run, never past the Block check.
+        card_outcome = card_run_outcome(
+            run, card_binding(tool, target), self.tokens.is_live(run) and state.running, allowed
+        )
+        if card_outcome is not None:
+            return card_outcome
         if "ask" in results.values() and refuses_instead_of_asking(tool):
             # No card, no step refusal: a card picture fetch goes without and
             # the tool call still succeeds (task 626 review); no reason is set.
@@ -330,7 +326,10 @@ class ApprovalGate:
             return outcome(
                 GateDecision(False, blocked_reason(blocking), step_refusal=refusal), "block"
             )
+        binding = card_binding(tool, target)
         if status != "allowed":
+            if binding is not None:
+                run.activity.deny_card_fills()
             return outcome(
                 GateDecision(
                     False,
@@ -341,6 +340,8 @@ class ApprovalGate:
             )
         if not self.tokens.is_live(run) or not state.running:
             return outcome(GateDecision(False, _ENDED), "ended")
+        if binding is not None:
+            run.activity.approve_card(*binding)
         # Bound to the offered revision; a change grants nothing (task 392).
         if (
             answer.scope == "run"

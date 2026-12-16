@@ -1,4 +1,4 @@
-"""The six file tools as the model sees them: their names, descriptions and schemas."""
+"""The file tools as the model sees them: their names, descriptions and schemas."""
 
 from typing import cast
 
@@ -15,6 +15,36 @@ _WHERE = (
 
 def _schema(model: type[BaseModel]) -> JsonObject:
     return cast(JsonObject, model.model_json_schema())
+
+
+def _office_schema() -> JsonObject:
+    """The office shapes, hand-compact: the generated schema of the nested
+    content models would spend the prompt budget on titles and bounds the
+    description already carries; validation stays strict in the handler."""
+    obj = {"type": "object"}
+    return cast(
+        JsonObject,
+        {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["path", "action"],
+            "properties": {
+                "path": {"type": "string"},
+                "action": {
+                    "type": "string",
+                    "enum": ["create", "append", "replace_text", "set_cells", "append_rows"],
+                },
+                "word": obj,
+                "excel": obj,
+                "powerpoint": obj,
+                "cells": {"type": "array", "items": obj},
+                "sheet": obj,
+                "old": {"type": "string"},
+                "new": {"type": "string"},
+                "replace_all": {"type": "boolean", "default": False},
+            },
+        },
+    )
 
 
 def file_specs() -> tuple[ToolSpec, ...]:
@@ -46,6 +76,19 @@ def file_specs() -> tuple[ToolSpec, ...]:
             "Move a file or folder to the Trash; there is no other delete. Asks under the "
             "Delete permission.",
             _schema(FilePathArgs),
+        ),
+        ToolSpec(
+            "office_file",
+            "Create or edit a Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) file. "
+            "action create (never replaces) or append takes word {title, blocks: "
+            "[{kind: heading|paragraph|bullet, text, level}]}, excel {sheets: [{name, "
+            "rows: [[cell, ...]]}]} or powerpoint {title, slides: [{title, bullets}]} "
+            "matching the suffix; append fits .docx and .pptx. replace_text (.docx, "
+            ".pptx) takes old, new and replace_all like file_edit. set_cells (.xlsx) "
+            'takes cells [{sheet, cell: "B3", value}]; append_rows (.xlsx) takes '
+            "sheet {name, rows}. " + _WHERE + " Outside the workspace it asks, showing "
+            "the content; file_undo puts an edit back for 24 h.",
+            _office_schema(),
         ),
         ToolSpec(
             "file_undo",

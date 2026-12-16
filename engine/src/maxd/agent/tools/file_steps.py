@@ -9,6 +9,7 @@ import logging
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,6 +19,14 @@ from maxd.agent.tools.taint import mark_tainted
 from maxd.files.access import FileAccessBlocked
 from maxd.files.changes import FileToolError
 from maxd.files.journal import JournalDamaged
+from maxd.files.office import (
+    CellEdit,
+    ExcelContent,
+    OfficeError,
+    PowerPointContent,
+    SheetContent,
+    WordContent,
+)
 from maxd.files.operations import os_error_text
 from maxd.files.paths import (
     PathClass,
@@ -61,6 +70,21 @@ class FileWriteArgs(FilePathArgs):
 class FileEditArgs(FilePathArgs):
     old: str = Field(min_length=1, max_length=MAX_WRITE_BYTES)
     new: str = Field(max_length=MAX_WRITE_BYTES)
+    replace_all: bool = False
+
+
+class OfficeFileArgs(FilePathArgs):
+    """One ``office_file`` call; which fields an action takes is checked in
+    :mod:`maxd.agent.tools.office_file`, against the path's suffix."""
+
+    action: Literal["create", "append", "replace_text", "set_cells", "append_rows"]
+    word: WordContent | None = None
+    excel: ExcelContent | None = None
+    powerpoint: PowerPointContent | None = None
+    cells: list[CellEdit] | None = Field(default=None, max_length=10_000)
+    sheet: SheetContent | None = None
+    old: str | None = Field(default=None, min_length=1, max_length=MAX_WRITE_BYTES)
+    new: str | None = Field(default=None, max_length=MAX_WRITE_BYTES)
     replace_all: bool = False
 
 
@@ -119,6 +143,7 @@ EXPECTED_ERRORS: tuple[type[Exception], ...] = (
     FileAccessBlocked,
     FileToolError,
     EditRefused,
+    OfficeError,
     TrashFailed,
     JournalDamaged,
     OSError,
