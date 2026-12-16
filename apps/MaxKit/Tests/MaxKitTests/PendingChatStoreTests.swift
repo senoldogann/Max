@@ -21,8 +21,12 @@ final class PendingChatStoreTests: XCTestCase {
         second.phase = .review
         try store.save(second)
 
+        // Loading drops the spoken language an older build journaled
+        // (task 888); everything else about the entry survives.
+        var loadedFirst = first
+        loadedFirst.spokenLanguage = nil
         let reopened = PendingChatStore(directory: directory)
-        XCTAssertEqual(try reopened.load(), [first, second])
+        XCTAssertEqual(try reopened.load(), [loadedFirst, second])
         XCTAssertTrue(first.phase.mayPost(queueSupported: true))
         XCTAssertFalse(second.phase.mayPost(queueSupported: false))
         XCTAssertFalse(second.phase.mayPost(queueSupported: true))

@@ -402,7 +402,7 @@ run_cadence() {
 
 # The Mac phases, in order. Each one is recorded; none stops the others.
 # Every phase needs the Mac build, so a failed build leaves them not run.
-MAC_PHASE_COUNT=17
+MAC_PHASE_COUNT=18
 run_mac_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" mac-build build_mac
@@ -442,7 +442,7 @@ run_mac_phases() {
 # The iOS phases, in order. They need the iOS build and the booted
 # simulator. The boot is waited for here, not in a phase's subshell: only
 # the shell that started it can wait for it.
-IOS_PHASE_COUNT=12
+IOS_PHASE_COUNT=14
 run_ios_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" ios-build build_ios

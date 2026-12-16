@@ -83,7 +83,7 @@ def test_a_draft_is_saved_recorded_and_shown_as_a_card(tmp_path: Path) -> None:
     [card] = run.activity.items()
     assert isinstance(card, MessageDraftItem)
     assert (card.to, card.preview, card.fallback) == (
-        "+15551234567",
+        ["+15551234567"],
         "On my way",
         MESSAGE_DRAFT_TEXT,
     )
@@ -132,3 +132,26 @@ def test_the_draft_item_decodes_and_has_a_fixed_fallback() -> None:
     assert len(item.preview) <= 280 and item.fallback == MESSAGE_DRAFT_TEXT
     decoded = decode_items(f"[{item.model_dump_json()}]", 1)
     assert decoded == [item]
+
+
+def test_the_recipient_is_sent_as_a_list_like_a_mail_draft() -> None:
+    """Task 883 (dot's audit of #1016): a string ``to`` failed every shipped
+    app's history decode, which reads ``to`` as ``[String]`` on any item."""
+    item = message_draft_item("draft-1", "+15551234567", "hi")
+    assert item.model_dump(mode="json")["to"] == ["+15551234567"]
+
+
+def test_a_draft_stored_with_a_string_recipient_still_reads() -> None:
+    """Task 883: main stored ``to`` as a string for a few hours; those rows
+    read as a one-recipient list, and the other items of the reply stay."""
+    stored = (
+        '[{"id": "draft-1", "type": "message_draft", "fallback": "f", "to": "+15551234567",'
+        ' "preview": "hi"}, {"id": "draft-2", "type": "message_draft", "fallback": "f",'
+        ' "to": "", "preview": "hi"}]'
+    )
+    decoded = decode_items(stored, 1)
+    assert decoded is not None
+    assert [item.to for item in decoded if isinstance(item, MessageDraftItem)] == [
+        ["+15551234567"],
+        [],
+    ]
