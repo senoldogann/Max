@@ -7,6 +7,7 @@ work; ``RunLauncher`` supplies the collaborators and the refusal.
 
 import asyncio
 
+from maxd.agent.instant.admission import MessageSource
 from maxd.api.run_chat_queue import ChatQueue
 from maxd.api.run_execute import RunToolAccess
 from maxd.api.run_feed import FeedOutcome, FeedRuns
@@ -67,10 +68,19 @@ class LauncherEntries:
         literal: bool = False,
         reply_to: ReplyTarget | None = None,
         location: TurnLocation | None = None,
+        source: MessageSource | None = None,
     ) -> str | None:
         self.refuse_when_closing()
         return self._chats.interactive(
-            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to, location
+            conversation_id,
+            text,
+            message_id,
+            attachment_ids,
+            skill,
+            literal,
+            reply_to,
+            location,
+            source,
         )
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:

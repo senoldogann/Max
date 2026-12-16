@@ -28,6 +28,7 @@ from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.recall import RecallTools
 from maxd.api.app import create_app_with_approvals
+from maxd.api.auth import API_VERSION
 from maxd.approvals.types import Approval
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -296,7 +297,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
                 "/v1/policy/categories/send",
                 json={"choice": "block"},
                 headers={
-                    "X-Max-API": "3",
+                    "X-Max-API": str(API_VERSION),
                     "Authorization": f"Bearer {token}",
                     "If-Match": f'"{revision}"',
                 },

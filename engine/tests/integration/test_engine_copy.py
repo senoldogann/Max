@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from maxd.agent.progress import SILENCE_MESSAGE
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.api.responses import ErrorEvent, run_event_from_json
 from maxd.api.run_limits import RunKind, timed_out_message
 from maxd.providers.base import Error
@@ -53,7 +54,9 @@ def test_rename_replaces_the_title_kind_even_when_the_english_text_matches(
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     ) as client:
         # An engine conversation is out of the chat list (task 565); it
         # still reads and renames by id, as its Activity row opens it.
@@ -78,7 +81,9 @@ def test_provider_mismatch_is_structured_in_activity_and_sse(tmp_path: Path) -> 
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     ) as client:
         item = client.get("/v1/activity?limit=10").json()[0]
         assert item["error_code"] == "unavailable"
@@ -133,7 +138,9 @@ def test_only_the_original_engine_messages_get_copy_hints(tmp_path: Path) -> Non
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     ) as client:
         for index, chat in enumerate((literal, ideas)):
             path = f"/v1/conversations/{chat.id}"

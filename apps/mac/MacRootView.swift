@@ -27,6 +27,10 @@ struct MacRootView: View {
     /// The needs-you list behind the rail entry and its sheet.
     @State var needsYou: MacNeedsYouModel?
     @State var isNeedsYouPresented = false
+    /// The Soul and Memory sessions, kept at the root rather than in
+    /// the inspector panel so a draft survives the panel closing and
+    /// an offline spell; the reconnect adopts its client (task 728).
+    @State var memoryDocuments: MemoryDocumentsSession?
     /// Scroll the approvals panel to this request, if any.
     @State var highlightedApprovalID: String?
     /// The live models kept through an offline spell while the live panel
@@ -383,6 +387,7 @@ struct MacRootView: View {
         ideasSession = nil
         schedulesSession = nil
         approvalsSession = nil
+        memoryDocuments = nil
         sideChatList = nil
         // The palette's rows are the old connection's chats; after an
         // erase they are chats that no longer exist.
