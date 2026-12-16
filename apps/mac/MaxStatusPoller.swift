@@ -72,24 +72,66 @@ final class MaxStatusPoller {
         }
     }
 
-    /// Stops every run in flight, then reads the state again.
-    func stopEverything() async {
-        guard let client = connectedClient(), !isStopping else { return }
+    /// Stops every run in flight, then reads the state again. The typed
+    /// outcome is shared with the Mac rail (task 728, item 1): a missing
+    /// client, a stop already running and a failed request all come
+    /// back unconfirmed instead of vanishing, and the state is re-read
+    /// either way so the bar and the badge never keep a stale count.
+    @discardableResult
+    func stopEverything() async -> StopEverythingOutcome {
+        let client = connectedClient()
+        switch stopEverythingAttempt(hasClient: client != nil, isStopping: isStopping) {
+        case .unconfirmedAlreadyStopping:
+            return .unconfirmed(
+                message: String(localized: "A stop is already running.")
+            )
+        case .unconfirmedMissingClient:
+            let outcome = StopEverythingOutcome.unconfirmed(
+                message: String(
+                    localized: "Max could not reach the engine, so the stop is unconfirmed."
+                )
+            )
+            panel.beginStop()
+            panel.recordStopResult(stopResultText(for: outcome))
+            await pollOnce()
+            return outcome
+        case .send:
+            break
+        }
+        guard let client else {
+            // Unreachable: `.send` above means a client was there. The
+            // guard keeps the compiler, not the owner, from seeing it.
+            return .unconfirmed(
+                message: String(
+                    localized: "Max could not reach the engine, so the stop is unconfirmed."
+                )
+            )
+        }
         isStopping = true
         panel.beginStop()
-        let resultText: String
+        let outcome: StopEverythingOutcome
         do {
-            let stopped = try await client.stopAllRuns()
-            resultText =
-                stopped.isEmpty
-                ? String(localized: "Nothing was running.")
-                : String(localized: "Stopped \(stopped.count) tasks.")
+            outcome = .stopped(count: try await client.stopAllRuns().count)
         } catch {
-            resultText = localEngineErrorText(for: error)
+            outcome = .unconfirmed(message: localEngineErrorText(for: error))
         }
         isStopping = false
-        panel.recordStopResult(resultText)
+        panel.recordStopResult(stopResultText(for: outcome))
         await pollOnce()
+        return outcome
+    }
+
+    /// The panel's line for an outcome; the rail words its own alert
+    /// from the same outcome.
+    private func stopResultText(for outcome: StopEverythingOutcome) -> String {
+        switch outcome {
+        case .stopped(let count):
+            return count == 0
+                ? String(localized: "Nothing was running.")
+                : String(localized: "Stopped \(count) tasks.")
+        case .unconfirmed(let message):
+            return message
+        }
     }
 
     /// The panel opened: the stop note starts empty, and a stop that ends
