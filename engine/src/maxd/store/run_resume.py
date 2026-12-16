@@ -357,19 +357,24 @@ def resume_note_for(path: Path, run_id: str) -> str | None:
     return row[0] if row is not None else None
 
 
+def resume_origins_in(db: sqlite3.Connection, conversation_id: str) -> dict[str, str]:
+    """Each resume run in the conversation, mapped to the run it resumed."""
+    rows = cast(
+        "list[tuple[str, str]]",
+        db.execute(
+            "SELECT rr.new_run_id, rr.original_run_id FROM run_resumes rr"
+            " JOIN runs r ON r.id = rr.new_run_id"
+            " WHERE r.conversation_id = ? AND rr.new_run_id IS NOT NULL",
+            (conversation_id,),
+        ).fetchall(),
+    )
+    return dict(rows)
+
+
 def resume_origins(path: Path, conversation_id: str) -> dict[str, str]:
     """Each resume run in the conversation, mapped to the run it resumed."""
     with closing(connect(path)) as db:
-        rows = cast(
-            "list[tuple[str, str]]",
-            db.execute(
-                "SELECT rr.new_run_id, rr.original_run_id FROM run_resumes rr"
-                " JOIN runs r ON r.id = rr.new_run_id"
-                " WHERE r.conversation_id = ? AND rr.new_run_id IS NOT NULL",
-                (conversation_id,),
-            ).fetchall(),
-        )
-    return dict(rows)
+        return resume_origins_in(db, conversation_id)
 
 
 def resume_root(origins: Mapping[str, str], run_id: str) -> str:
