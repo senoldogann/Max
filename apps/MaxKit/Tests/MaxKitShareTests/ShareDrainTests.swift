@@ -19,7 +19,10 @@ final class ShareDrainTests: XCTestCase {
     }
 
     private func payload(files: Int) -> SharePayload {
+        // A fixed date: `Date()` may not survive the seconds-since-1970
+        // round trip bit for bit, so a pending() equality would flake.
         SharePayload(
+            createdAt: Date(timeIntervalSince1970: 10),
             target: .newChat, note: "", texts: ["hi"], urls: [],
             files: (0..<files).map {
                 SharedFile(name: "\($0).pdf", contentType: "application/pdf", storedName: "\($0)-\($0).pdf")
