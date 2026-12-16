@@ -15,7 +15,7 @@ from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, Run
 from maxd.store.goals import ScheduleStore
 from maxd.store.push_preferences import PushPreferenceStore
-from support.push_fixture import APPROVAL_SECONDS, DEVICE_A, RecordingSender
+from support.push_fixture import APPROVAL_SECONDS, DEVICE_A, RecordingSender, alerts
 
 NOW = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
 
@@ -67,7 +67,7 @@ def test_an_approval_switch_off_suppresses_the_push_and_logs_it(
         with caplog.at_level(logging.INFO, logger="maxd.notify.notifier"):
             await notifier.approval_needed(_approval())
             await notifier.wait_idle()
-        assert sender.sent == []
+        assert alerts(sender.sent) == []
         assert "push_suppressed" in caplog.text
 
     asyncio.run(scenario())
@@ -83,7 +83,7 @@ def test_a_finished_switch_off_suppresses_the_finished_and_failed_pushes(tmp_pat
         await notifier.run_ended(record, Done(), "Done.", True)
         await notifier.run_ended(record, Error("transient", "boom"), "", True, schedule_failures=1)
         await notifier.wait_idle()
-        assert sender.sent == []
+        assert alerts(sender.sent) == []
 
     asyncio.run(scenario())
 
@@ -98,7 +98,7 @@ def test_a_blocked_switch_off_suppresses_blocked_pushes(tmp_path: Path) -> None:
         await notifier.run_ended(record, Error("quota", "The window is used up."), "", True)
         await notifier.desktop_blocked(record, "Unlock the Mac first.", True)
         await notifier.wait_idle()
-        assert sender.sent == []
+        assert alerts(sender.sent) == []
 
     asyncio.run(scenario())
 
@@ -110,12 +110,12 @@ def test_a_switched_off_push_does_not_stop_another_kind(tmp_path: Path) -> None:
         assert preferences.set("finished", False)["finished"] is False
         notifier, sender = _notifier(settings, preferences)
         # No switch covers a SOUL.md change, and blocked is still on.
-        notifier.soul_changed("run-1", "conv-1")
+        notifier.standing_changed("soul", "run-1", "conv-1")
         await notifier.approval_needed(_approval())
         record = Run("run-2", "conv-1", "finished", NOW.isoformat(), None)
         await notifier.run_ended(record, Error("quota", "The window is used up."), "", True)
         await notifier.wait_idle()
-        assert sorted(str(payload["kind"]) for _, _, _, payload in sender.sent) == [
+        assert sorted(str(payload["kind"]) for _, _, _, payload in alerts(sender.sent)) == [
             "approval",
             "run_blocked",
             "soul_changed",
@@ -132,10 +132,10 @@ def test_the_switch_is_read_at_push_time(tmp_path: Path) -> None:
         assert preferences.set("approval", False)["approval"] is False
         await notifier.approval_needed(_approval())
         await notifier.wait_idle()
-        assert sender.sent == []
+        assert alerts(sender.sent) == []
         assert preferences.set("approval", True)["approval"] is True
         await notifier.approval_needed(_approval())
         await notifier.wait_idle()
-        assert len(sender.sent) == 1
+        assert len(alerts(sender.sent)) == 1
 
     asyncio.run(scenario())

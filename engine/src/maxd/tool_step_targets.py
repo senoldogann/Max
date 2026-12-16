@@ -35,12 +35,18 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger(__name__)
 
+#: The file a ``memory_write`` step or card names, by its ``file`` argument.
+_MEMORY_WRITE_NAMES = {"identity": "IDENTITY.md", "soul": "SOUL.md", "memory": "MEMORY.md"}
+
 #: Every registered tool's step kind; ``None`` records no step. The tidy
 #: registry serves ``memory_write`` alone, under the same name and kind.
 #: ``memory_write`` is refined by its ``file`` argument in ``step_kind``:
-#: a SOUL.md write is a ``soul_write``, not a memory write. Sorted by tool
-#: name (a test keeps it so): a new tool adds its one line where it sorts.
+#: SOUL.md and IDENTITY.md writes are ``soul_write``/``identity_write``.
+#: Sorted by tool name (a test keeps it so): one line per new tool.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
+    # A script is a command_run step with no target (task 324): the
+    # script text is the owner's content, never a step's target.
+    "apple_script": "command_run",
     # A question is part of the answer itself, like a card: no step.
     "ask_owner": None,
     "browser_act": "page_act",
@@ -78,11 +84,21 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "contacts_lookup": "app_read",
     "desktop_act": "app_act",
     "desktop_apps": "app_read",
+    "desktop_clipboard_read": "app_read",
+    "desktop_clipboard_write": "app_act",
     "desktop_look": "app_read",
     "desktop_point": "app_read",
     "desktop_search": "app_read",
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
+    # Files on the owner's Mac (task 322); the step names the file's name
+    # only, never its folder or its text.
+    "file_edit": "file_write",
+    "file_list": "file_read",
+    "file_read": "file_read",
+    "file_trash": "file_trash",
+    "file_undo": "file_write",
+    "file_write": "file_write",
     "fill_secret": "page_act",
     "find_help": None,
     # Kiwi.com's flight search is a public web read; the step names the
@@ -159,8 +175,11 @@ def step_kind(tool: str, arguments: Mapping[str, object]) -> ToolStepKind | None
     Callers that meet a model-chosen name check the registry first.
     """
     kind = TOOL_STEP_TOOLS[tool]
-    if tool == "memory_write" and arguments.get("file") == "soul":
-        return "soul_write"
+    if tool == "memory_write":
+        # Max's standing self, not a memory write (review-423).
+        file = arguments.get("file")
+        if file in ("soul", "identity"):
+            return cast(ToolStepKind, f"{file}_write")
     if tool == "browser_tabs":
         match arguments.get("action"):
             case "open":
@@ -277,15 +296,13 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             return None
         case "memory_write":
             file = arguments.get("file")
-            return (
-                {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(file)
-                if isinstance(file, str)
-                else None
-            )
+            return _MEMORY_WRITE_NAMES.get(file) if isinstance(file, str) else None
         case "memory_append" | "memory_edit":
             return "MEMORY.md"
         case "mail_search" | "mail_read" | "mail_draft":
             return "Mail"
+        case "file_read" | "file_list" | "file_write" | "file_edit" | "file_trash" | "file_undo":
+            return file_target(arguments.get("path"))
         case _:
             return None
 
@@ -364,7 +381,7 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             # The card names the fixed endpoint host alone (task 616).
             return KIWI_HOST
         case "memory_write":
-            return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")
+            return _MEMORY_WRITE_NAMES.get(target.name or "")
         case _:
             return None
 

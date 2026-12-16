@@ -10,6 +10,7 @@ import importlib.util
 import sqlite3
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -78,6 +79,7 @@ def _stub_engine(monkeypatch: pytest.MonkeyPatch, survived: list[bool]) -> None:
     monkeypatch.setattr(module, "connect_args", _answer(client))
     monkeypatch.setattr(module, "snapshot", _answer(_manifest()))
     monkeypatch.setattr(module, "snapshot_run_history", _answer(empty_history()))
+    monkeypatch.setattr(module, "verify_identity", _answer(Check("IDENTITY.md", True, "")))
     monkeypatch.setattr(module, "paired_token_authenticates", _answer(Check("paired", True, "")))
 
     def report_survived(client: object, before: Manifest) -> object:
@@ -150,3 +152,37 @@ def test_verify_and_seed_fail_on_a_stored_state_read_error(
     with pytest.raises(ApiError, match="database is locked"):
         seed_upgrade_data.seed(args)
     assert not Path(args.manifest).exists()
+
+
+def test_verify_reads_identity_into_the_manifest_it_compares(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review-423 (blocking): seed records IDENTITY.md's digest with
+    ``with_identity`` but verify built its manifest from plain
+    ``snapshot``, so once a stable tag serves IDENTITY.md every release
+    smoke would fail "identity: abc… -> ". Through verify's own path:
+    the seeded manifest holds the digest, the snapshot does not, and
+    the engine serves the same digest."""
+    digest = "a" * 64
+    before = replace(_manifest(), memory_sha256={"soul": "b" * 64, "identity": digest})
+    snapshot = replace(_manifest(), memory_sha256={"soul": "b" * 64})
+
+    def get_identity(path: str) -> dict[str, str]:
+        assert path == "/v1/memory/identity"
+        return {"sha256": digest}
+
+    client = SimpleNamespace(
+        api_version=3,
+        version={"engine_build": "seed-build", "identity_file": True},
+        get=get_identity,
+    )
+    module = seed_upgrade_data
+    monkeypatch.setattr(module, "read_manifest", _answer(before))
+    monkeypatch.setattr(module, "connect_args", _answer(client))
+    monkeypatch.setattr(module, "snapshot", _answer(snapshot))
+    monkeypatch.setattr(module, "snapshot_run_history", _answer(empty_history()))
+    monkeypatch.setattr(module, "paired_token_authenticates", _answer(Check("paired", True, "")))
+    monkeypatch.setattr(module, "report_survived", _answer(Check("survived", True, "")))
+    clean = upgrade_data.ReportState(dict(_ROW), "e" * 64)
+    monkeypatch.setattr(module, "report_state", _answer(clean))
+    assert seed_upgrade_data.verify(_verify_args(tmp_path)) == 0

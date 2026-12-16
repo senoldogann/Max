@@ -24,6 +24,7 @@ from maxd.store.attachments import AttachmentStore
 from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.reply_quotes import new_nonce, prompt_text
 from maxd.store.run_resume import resume_origins, resume_root
+from maxd.turn_location import decode_location
 
 log = logging.getLogger(__name__)
 
@@ -126,6 +127,8 @@ def chat_history(
                 if current
                 else stub_attachments(by_message.get(turn.id, ()))
             ),
+            current,
+            decode_location(turn.location_json),
         )
         for turn in chat_turns(messages, run_id)
         for current in [

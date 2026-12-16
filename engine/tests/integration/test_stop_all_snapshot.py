@@ -276,7 +276,7 @@ def test_two_chats_queue_independently(tmp_path: Path) -> None:
             b2 = _accept(launcher, two.id, "b2")
             await asyncio.wait_for(provider.started("a1").wait(), HANG_GUARD_SECONDS)
             await asyncio.wait_for(provider.started("b1").wait(), HANG_GUARD_SECONDS)
-            assert await launcher.stop(a1) == "stopped"
+            assert await launcher.stop(a1, reason="owner") == "stopped"
             await asyncio.wait_for(provider.completed("a2").wait(), HANG_GUARD_SECONDS)
             assert _status(settings, b1) == "running"
             assert _status(settings, b2) == "queued"

@@ -19,7 +19,7 @@ def test_point_guides_to_the_ref_and_posts_no_input() -> None:
     async def scenario() -> None:
         driver, process = _Driver(), _Process()
         service = DesktopService(driver, monotonic, _overlay(process))
-        tools = DesktopTools(service, FullAutoGate()).registry()
+        tools = DesktopTools(service, FullAutoGate(), None).registry()
         try:
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             result = await tools.call(
@@ -51,7 +51,7 @@ def test_a_stale_or_foreign_ref_and_coordinates_are_refused() -> None:
     async def scenario() -> None:
         driver, process = _Driver(), _Process()
         service = DesktopService(driver, monotonic, _overlay(process))
-        tools = DesktopTools(service, FullAutoGate()).registry()
+        tools = DesktopTools(service, FullAutoGate(), None).registry()
         other = RunContext("other", "full_auto", None, "chat", ConversationTaint(False))
         try:
             early = await tools.call(_RUN, "desktop_point", {"ref": "a2"})
@@ -80,7 +80,7 @@ def test_a_block_on_desktop_control_refuses_the_guide(tmp_path: Path) -> None:
         driver, process = _Driver(), _Process()
         service = DesktopService(driver, monotonic, _overlay(process))
         try:
-            tools = DesktopTools(service, fixture.gate).registry()
+            tools = DesktopTools(service, fixture.gate, None).registry()
             run = fixture.run("full_auto")
             assert not (await tools.call(run, "desktop_look", {})).is_error
             fixture.set_policy("desktop_control", "block")
@@ -97,7 +97,7 @@ def test_the_guide_is_hidden_from_a_model_capture() -> None:
     async def scenario() -> None:
         driver, process = _Driver(), _Process()
         service = DesktopService(driver, monotonic, _overlay(process))
-        tools = DesktopTools(service, FullAutoGate()).registry()
+        tools = DesktopTools(service, FullAutoGate(), None).registry()
         try:
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             assert not (await tools.call(_RUN, "desktop_point", {"ref": "a2"})).is_error

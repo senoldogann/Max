@@ -15,7 +15,7 @@ from typing import Literal
 
 from maxd.attachments.records import AttachmentKind
 
-#: What an item is: images (and videos, when they exist) are media.
+#: What an item is: images and videos are media.
 LibraryKind = Literal["file", "media"]
 
 #: Who produced the item. ``web`` is the browser's downloads; no stored
@@ -53,22 +53,13 @@ class LibraryItem:
 
 
 def item_kind(kind: AttachmentKind) -> LibraryKind:
-    """An image is media; a PDF or a text file is a file."""
-    return "media" if kind == "image" else "file"
+    """An image or a video is media; a PDF or a text file is a file."""
+    return "media" if kind in ("image", "video") else "file"
 
 
 def item_source(run_id: str | None) -> LibrarySource:
     """A row a run drew is Max's; an upload is the owner's."""
     return "max" if run_id is not None else "you"
-
-
-def _order_key(row: LibraryRow) -> tuple[str, str]:
-    return (row.created_at, row.id)
-
-
-def page(rows: Sequence[LibraryRow], limit: int) -> list[LibraryRow]:
-    """The newest ``limit`` rows; the id breaks a tie on the created time."""
-    return sorted(rows, key=_order_key, reverse=True)[:limit]
 
 
 def item(row: LibraryRow) -> LibraryItem:
@@ -85,6 +76,6 @@ def item(row: LibraryRow) -> LibraryItem:
     )
 
 
-def items(rows: Sequence[LibraryRow], limit: int) -> list[LibraryItem]:
-    """One page of library items: rows to items, newest first."""
-    return [item(row) for row in page(rows, limit)]
+def items(rows: Sequence[LibraryRow]) -> list[LibraryItem]:
+    """One page of library items, in the order the store read the rows."""
+    return [item(row) for row in rows]
