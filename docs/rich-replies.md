@@ -324,7 +324,7 @@ an action. State that must change still goes through the approval gate.
 
 ### Rendering
 
-The question sits inside the assistant bubble, under its text: the sentence, then the options as
+The question sits under the assistant reply's text, on its own surface: the sentence, then the options as
 full-width rows with dashed outlines.
 
 - Before an answer: every row is a button with a numbered leading label, the label, and the
@@ -430,7 +430,8 @@ ALTER TABLE messages ADD COLUMN reply_to_item_id TEXT;
 ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 ```
 
-- All three are null for a message that is not a reply, so every existing row is unchanged.
+- All three are null for a message that is not a reply. A database check requires
+  `reply_to_message_id` whenever `reply_to_item_id` is set (task 645).
 - `reply_to_item_id` is null unless the reply targets one entry; it is that entry's `id`, the tool
   call that drew it. `reply_to_option_id` holds the chosen option on a `question` target and, on a
   `cards` target, the card's 1-based place in that entry, so a reply names one card; it may be left
@@ -470,8 +471,8 @@ ALTER TABLE messages ADD COLUMN reply_to_option_id TEXT;
 
 ### The prompt
 
-At claim time `run_launch.py` builds the input; a reply adds one short block before the owner's
-text:
+At claim time `api/chat_history.py` builds the chat input, and the OpenCode Go path in
+`api/run_plans.py` prepares the current prompt. A reply adds one short block before the owner's text:
 
 - Sender and snippet, 2,000 characters at most, cut on a line boundary; with `item_id`, the card's
   fields or the chosen option follow, so "the second one" has a referent.

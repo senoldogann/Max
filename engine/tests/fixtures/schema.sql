@@ -1,4 +1,4 @@
--- user_version 52
+-- user_version 53
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -61,7 +61,7 @@ CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
 
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
-        ON messages(conversation_id, created_at, id);
+    ON messages(conversation_id, created_at, id);
 
 -- index messages_run_role on messages
 CREATE UNIQUE INDEX messages_run_role ON messages(run_id, role) WHERE run_id IS NOT NULL;
@@ -457,14 +457,26 @@ CREATE TABLE memory_tombstones (
     );
 
 -- table messages on messages
-CREATE TABLE messages (
-        id TEXT PRIMARY KEY,
-        conversation_id TEXT NOT NULL REFERENCES conversations(id),
-        role TEXT NOT NULL,
-        text TEXT NOT NULL,
-        created_at TEXT NOT NULL
-    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
-        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT, reply_to_message_id TEXT, reply_to_item_id TEXT, reply_to_option_id TEXT, origin TEXT CHECK (origin IS NULL OR origin = 'idea'));
+CREATE TABLE "messages" (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    role TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    run_id TEXT REFERENCES runs(id),
+    search_text TEXT,
+    search_text_tr TEXT,
+    items_json TEXT,
+    items_schema INTEGER,
+    kind TEXT CHECK (kind IS NULL OR kind = 'scheduled_event'),
+    tool_digest TEXT,
+    reply_to_message_id TEXT,
+    reply_to_item_id TEXT,
+    reply_to_option_id TEXT,
+    origin TEXT CHECK (origin IS NULL OR origin = 'idea'),
+    CONSTRAINT reply_item_requires_message
+        CHECK (reply_to_item_id IS NULL OR reply_to_message_id IS NOT NULL)
+);
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (

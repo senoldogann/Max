@@ -96,7 +96,14 @@ def visible_keys(snapshot_text: str) -> frozenset[str] | None:
     copy = prompt_copy(snapshot_text)
     if len(copy.strip().encode("utf-8")) <= MEMORY_BUDGET_BYTES:
         return None
-    return frozenset(entry.key for entry in parse(cap_memory_text(copy)).entries)
+    # Match each real entry's copy line: parse() of the shrunk copy would
+    # derive fresh l- keys from its "_key_" tails, naming no real key.
+    capped = set(cap_memory_text(copy).splitlines())
+    return frozenset(
+        entry.key
+        for entry in parse(snapshot_text).entries
+        if f"- {entry.text} _{entry.key}_" in capped
+    )
 
 
 def outside_copy(ops: tuple[Op, ...], snapshot_text: str, copy_keys: frozenset[str]) -> bool:

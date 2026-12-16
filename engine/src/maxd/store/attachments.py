@@ -9,12 +9,13 @@ bytes as uploaded, image dimensions and when it arrived. Files are flat:
 import sqlite3
 from collections.abc import Generator, Sequence
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 
 from maxd.attachments.limits import (
+    MAX_CONCURRENT_UPLOADS_PER_DEVICE,
     MAX_PER_MESSAGE,
     MAX_STORED_BYTES,
     MAX_UPLOADS_PER_HOUR,
@@ -22,7 +23,7 @@ from maxd.attachments.limits import (
 )
 from maxd.attachments.message_limits import check_message_totals
 from maxd.attachments.records import AttachmentKind, AttachmentRecord, PreparedAttachment
-from maxd.store.attachment_files import publish_bytes, remove_orphans
+from maxd.store.attachment_files import UploadGate, UploadSlot, publish_bytes, remove_orphans
 from maxd.store.db import connect_existing
 
 type StoreResult = Literal["created", "replayed", "conflict"]
@@ -159,6 +160,10 @@ class AttachmentStore:
 
     database_path: Path
     root: Path
+    #: The uploads in flight through this store (task 646). Only the
+    #: upload routes' store admits, so only its gate ever fills; a
+    #: store built to read carries an empty one.
+    gate: UploadGate = field(default_factory=UploadGate, compare=False, repr=False)
 
     @contextmanager
     def _writer(self) -> Generator[sqlite3.Connection]:
@@ -170,12 +175,16 @@ class AttachmentStore:
         """Where the file for ``key`` lives; the name never comes from a request."""
         return self.root / key
 
-    def admit(self, key: str, conversation_id: str, device_id: int, now: datetime) -> None:
-        """Refuse an upload before its body is read: unknown chat, rate, quota.
+    def admit(self, key: str, conversation_id: str, device_id: int, now: datetime) -> UploadSlot:
+        """Refuse an upload before its body is read: chat, rate, bounds, quota.
 
         Every admitted upload counts against the device's hour, whether it is
         later refused, replayed or stored, so a client cannot loop full-size
-        bodies the engine streams, parses and refuses without limit.
+        bodies the engine streams, parses and refuses without limit. The
+        returned slot is held until the upload settles: it bounds how many
+        uploads one device has in flight and counts their staged bytes
+        toward the quota, so parallel uploads cannot each stage a whole
+        video past a quota only the create step used to check (task 646).
         """
         with self._writer() as db:
             _require_conversation(db, conversation_id)
@@ -188,11 +197,36 @@ class AttachmentStore:
                 "INSERT INTO attachment_admissions (device_id, received_at) VALUES (?, ?)",
                 (device_id, now.timestamp()),
             )
-            if _find(db, key) is not None:
-                return
-            stored = _stored_bytes(db)
-            if stored >= MAX_STORED_BYTES:
-                raise AttachmentCapacity(stored, MAX_STORED_BYTES)
+            slot = self.gate.acquire(device_id, MAX_CONCURRENT_UPLOADS_PER_DEVICE)
+            if slot is None:
+                raise AttachmentRateLimited
+            try:
+                if _find(db, key) is not None:
+                    slot.replay = True
+                    return slot
+                held = _stored_bytes(db) + self.gate.staged_bytes
+                if held >= MAX_STORED_BYTES:
+                    raise AttachmentCapacity(held, MAX_STORED_BYTES)
+            except BaseException:
+                slot.close()
+                raise
+            return slot
+
+    def require_staged_within_quota(self, slot: UploadSlot) -> None:
+        """Refuse a streaming upload once held bytes pass the quota.
+
+        Stored plus every in-flight upload's staged bytes: admission
+        counted what was staged then, and this is the same sum while
+        bodies arrive, so the disk a parallel burst can claim is the
+        quota plus the check interval, not a video per upload. A
+        replay is exempt, as at admission.
+        """
+        if slot.replay:
+            return
+        with closing(connect_existing(self.database_path)) as db:
+            held = _stored_bytes(db) + slot.staged_bytes
+        if held > MAX_STORED_BYTES:
+            raise AttachmentCapacity(held, MAX_STORED_BYTES)
 
     def create(self, upload: PreparedAttachment, now: datetime) -> StoreResult:
         """Store the validated bytes and their row in one writer transaction.
