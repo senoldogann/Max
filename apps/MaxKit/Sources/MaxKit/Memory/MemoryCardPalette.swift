@@ -1,6 +1,6 @@
 import Foundation
 
-/// One gradient stop of a Soul or Memory card: a design token and where it sits along the gradient.
+/// One gradient stop of an Identity, Soul or Memory card: a design token and where it sits along the gradient.
 public struct MemoryCardStop: Equatable, Sendable {
     public let token: MaxTheme.ColorToken
     public let location: Double
@@ -18,10 +18,21 @@ public struct MemoryCardPalette: Equatable, Sendable {
     public let grainSeed: UInt64
 }
 
-/// The card palette for a document: a dusty rose for Soul, an olive green for Memory. Every stop is a
-/// design token, so white `cardText` clears 4.5:1 on it in both appearances.
+/// The card palette for a document: slate for Identity, a dusty rose for Soul, an olive green for
+/// Memory. Every stop is a design token, so white `cardText` clears 4.5:1 on it in both
+/// appearances. An unknown file from a newer engine reuses the Memory green, so its card still
+/// renders instead of failing.
 public func memoryCardPalette(for file: MemoryDocumentFile) -> MemoryCardPalette {
     switch file {
+    case .identity:
+        return MemoryCardPalette(
+            stops: [
+                MemoryCardStop(token: .identityCardStart, location: 0),
+                MemoryCardStop(token: .identityCardMiddle, location: 0.5),
+                MemoryCardStop(token: .identityCardEnd, location: 1),
+            ],
+            grainSeed: 0x2545F4914F6CDD1D
+        )
     case .soul:
         return MemoryCardPalette(
             stops: [
@@ -49,9 +60,11 @@ public func memoryCardAccessibilityIdentifier(for file: MemoryDocumentFile) -> S
     "memory-card-\(file.rawValue)"
 }
 
-/// The glyph in a card's corner: a heart for who Max is, a speech bubble for what Max knows.
+/// The glyph in a card's corner: a fingerprint for the identity, a heart for who Max is, a speech
+/// bubble for what Max knows.
 public func memoryCardIcon(for file: MemoryDocumentFile) -> MaxIcon {
     switch file {
+    case .identity: return .fingerprint
     case .soul: return .heartFilled
     case .memory: return .chatFilled
     case .unknown: return .fileText
@@ -67,6 +80,7 @@ public let memoryCardMetaOpacity: Double = 1
 public func memoryCardSubtitle(for file: MemoryDocumentFile, locale: Locale) -> String {
     let key: String.LocalizationValue
     switch file {
+    case .identity: key = "Name and character"
     case .soul: key = "Who Max is"
     case .memory: key = "What Max knows"
     case .unknown: key = "Memory file"

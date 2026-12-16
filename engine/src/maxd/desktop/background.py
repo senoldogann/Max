@@ -21,6 +21,7 @@ from typing import Protocol
 
 from maxd.desktop import cua, cua_check, native_input
 from maxd.desktop.ax import AX
+from maxd.desktop.escape_stop import silence_escape
 from maxd.desktop.focus import bring_forward_needed, choose_input_path
 from maxd.desktop.front import control_window_frame, same_frame, system_focus
 from maxd.desktop.input import Step
@@ -275,7 +276,13 @@ class InputPaths:
             assert step.key is not None
             key, modifiers = cua.cua_key(step.key) or ("", ())
             _require_live(ctx)
-            driver.call("press_key", cua.key_args(ctx.pid, window_id, key, modifiers))
+            args = cua.key_args(ctx.pid, window_id, key, modifiers)
+            if key == "escape" and not modifiers:
+                with silence_escape():
+                    _require_live(ctx)
+                    driver.call("press_key", args)
+            else:
+                driver.call("press_key", args)
         return CUA_NOTE
 
     def _pixel(self, driver: cua.BackgroundDriver, ctx: StepInput, window_id: int,

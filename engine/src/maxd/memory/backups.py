@@ -1,7 +1,7 @@
 """Private recovery copies of the memory files, and scrubbing a forget.
 
 A backup is due only before a review, an owner save, an op that
-normalizes a tail-less line, a tidy and a SOUL.md write; ``back_up``
+normalizes a tail-less line, a tidy and an IDENTITY.md or SOUL.md write; ``back_up``
 keeps the ten latest copies plus the newest of each of the last seven
 local days. That retention has no age limit, so a forgotten line would
 sit in a backup forever: a forget therefore scrubs every backup
@@ -22,7 +22,7 @@ from maxd.memory.files import MemoryFile
 BACKUP_LIMIT = 10
 BACKUP_DAILY_DAYS = 7
 BACKUP_DIR_NAME = "memory-backups"
-_BACKUP_STEM: dict[MemoryFile, str] = {"soul": "SOUL", "memory": "MEMORY"}
+_BACKUP_STEM: dict[MemoryFile, str] = {"identity": "IDENTITY", "soul": "SOUL", "memory": "MEMORY"}
 
 
 def _backup_files(directory: Path, file: MemoryFile) -> list[Path]:
