@@ -261,11 +261,11 @@ Warn when a Block conflicts with desktop schedules (“This schedule needs Mac c
 
 Contacts is an optional MaxAgent grant. The contacts lookup tool takes a specific name and
 one kind of address (phone or email); it does not read other fields or write contacts.
-The grant row and the lookup never request Contacts permission. Without existing access,
-Max reports the missing grant and links to macOS Privacy & Security → Contacts; opening
-this pane does not itself establish a first grant. A first-use, owner-initiated grant
-flow is not provided here. Limited access only exposes contacts macOS made available
-to MaxAgent. Contacts lookup does not send messages.
+The grant row and the lookup never request Contacts permission; only Mac setup asks,
+through the local permission request route below. Without existing access, Max reports
+the missing grant and links to macOS Privacy & Security → Contacts; opening this pane
+does not itself establish a first grant. Limited access only exposes contacts macOS made
+available to MaxAgent. Contacts lookup does not send messages.
 
 This read uses the active-run gate and macOS grant without a new approval card in either
 mode. It is exposed to Claude subscription runs, not to the current restricted OpenCode Go
@@ -283,7 +283,8 @@ that is not given. Calendar and Reminders show on both apps (task 440); while ma
 not asked yet, Mac setup offers “Allow…” instead of System Settings, because their
 panes list only apps already prompted. That button calls the Mac-listener-only
 `POST /v1/permissions/request` (feature `permission_request`), so the prompt is
-MaxAgent’s and a paired phone cannot raise it; once refused, the row offers the pane. When Mac control is Allow but
+MaxAgent’s and a paired phone cannot raise it; once refused, the row offers the pane.
+The same route asks for Accessibility, Screen Recording, Input Monitoring, Contacts and Automation (feature `permission_request_all`, task 857): each kind calls the native registration or prompt API, so the click either shows the system prompt or registers MaxAgent in that pane for the owner to flip. An Automation ask names its target with `bundle_id`, defaulting to Messages. A native failure logs only the NSError domain and code, never its message or user info. When Mac control is Allow but
 Accessibility is missing, show “Accessibility is off on your Mac” /
 “Mac’inde Erişilebilirlik kapalı” on that row. Permissions, scope actions, and
 device-proof failure must be readable in English and Turkish on both surfaces.
