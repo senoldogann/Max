@@ -17,13 +17,13 @@ import asyncio
 from collections.abc import Callable
 from functools import partial
 from time import perf_counter
-from urllib.parse import urlsplit
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import asks_when_tainted, effective_taint
 from maxd.agent.tools.desktop_card import UNSHOWABLE_TEXT, desktop_card_target
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_card import ApprovalCard, build_card
+from maxd.agent.tools.gate_card_binding import card_binding, card_run_outcome
 from maxd.agent.tools.gate_categories import (
     action_categories,
     always_asks,
@@ -36,6 +36,7 @@ from maxd.agent.tools.gate_categories import (
 )
 from maxd.agent.tools.gate_clipboard import clipboard_write_live
 from maxd.agent.tools.gate_outcome import (
+    STEP_REASONS,
     GateOutcome,
     hard_deny_text,
     unopened_card_outcome,
@@ -56,33 +57,9 @@ from maxd.store.policy import (
 )
 from maxd.store.site_rules import SiteRule, site_rule_for
 from maxd.tool_step_targets import record_approval_step, record_cancelled_approval_step
-from maxd.tool_steps import ToolStepReason, note_step_refusal, utc_now_iso
-
-#: The step reason each gate refusal records on the tool call it stopped.
-_STEP_REASONS: dict[GateReason, ToolStepReason] = {
-    "owner": "owner_denied",
-    "block": "policy_blocked",
-    "expired": "approval_expired",
-    "already_asking": "already_asking",
-    "policy_unreadable": "policy_unreadable",
-    "ended": "run_ended",
-    "hard_deny": "hard_denied",
-    "unshowable": "unshowable",
-}
+from maxd.tool_steps import note_step_refusal, utc_now_iso
 
 _ENDED = "This run has ended. The action was not taken."
-
-
-def _card_binding(tool: str, target: ToolTarget) -> tuple[str, str, str | None] | None:
-    """The (merchant host, entry ref, amount) a card approval binds to
-    (task 311), or ``None`` for every other call. A card fill without a
-    ref or a readable host binds nothing and asks every time."""
-    if tool != "fill_secret" or target.fill_kind != "card" or not target.fill_entry_ref:
-        return None
-    host = urlsplit(target.url).hostname
-    if not host:
-        return None
-    return host, target.fill_entry_ref, target.fill_amount
 
 
 class ApprovalGate:
@@ -164,7 +141,7 @@ class ApprovalGate:
             )
             raise
         if not outcome.decision.allowed and outcome.reason is not None:
-            note_step_refusal(_STEP_REASONS[outcome.reason])
+            note_step_refusal(STEP_REASONS[outcome.reason])
         write_gate_line(run, tool, target, tainted, outcome)
         return outcome.decision
 
@@ -177,7 +154,7 @@ class ApprovalGate:
         """
         outcome = await self._decide(run, tool, target, ask=False)
         if not outcome.decision.allowed and outcome.reason is not None:
-            note_step_refusal(_STEP_REASONS[outcome.reason])
+            note_step_refusal(STEP_REASONS[outcome.reason])
             write_gate_line(run, tool, target, effective_taint(run, tool), outcome)
         return outcome.decision
 
@@ -228,26 +205,12 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
-        card = _card_binding(tool, target)
-        if card is not None and run.activity.card_fills_denied():
-            # A deny or timeout earlier this run blocks every further
-            # card fill (task 311); no card is opened again.
-            return GateOutcome(
-                GateDecision(
-                    False,
-                    "The owner did not approve a card fill in this run, so no "
-                    "further card fills are allowed. Do not retry this or an "
-                    "equivalent action.",
-                ),
-                reason="owner",
-            )
-        if card is not None and run.activity.card_approved(*card):
-            # One approval covers number, expiry and CVC on this host
-            # (task 311): skip the card, never the Block check above or
-            # the live check the fill re-runs before the secret is sent.
-            if not self.tokens.is_live(run) or not state.running:
-                return GateOutcome(GateDecision(False, _ENDED), reason="ended")
-            return allowed
+        # Task 311: an earlier card answer in this run, never past the Block check.
+        card_outcome = card_run_outcome(
+            run, card_binding(tool, target), self.tokens.is_live(run) and state.running, allowed
+        )
+        if card_outcome is not None:
+            return card_outcome
         if "ask" in results.values() and refuses_instead_of_asking(tool):
             # No card, no step refusal: a card picture fetch goes without and
             # the tool call still succeeds (task 626 review); no reason is set.
@@ -363,7 +326,7 @@ class ApprovalGate:
             return outcome(
                 GateDecision(False, blocked_reason(blocking), step_refusal=refusal), "block"
             )
-        binding = _card_binding(tool, target)
+        binding = card_binding(tool, target)
         if status != "allowed":
             if binding is not None:
                 run.activity.deny_card_fills()
