@@ -11,14 +11,17 @@ A memory write is the exception: the owner approves the text itself, so its
 card shows that text, or a short diff for a rewrite, bounded. A goal or
 schedule write is the other: its card shows the text that will be stored,
 and a tainted write whose text does not fit the card whole is refused
-before the gate (``maxd.approvals.card_fit``, task 319). The stored
+before the gate (``maxd.approvals.card_fit``, task 319). A ``web_fetch``
+card shows the host first and then the whole address, query in full,
+because the called server reads all of it (task 358). The stored
 form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
 (review-424-r2, the 400-line limit); its two entry points re-export here.
 """
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.calendar_card import calendar_write
-from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
+from maxd.approvals.card_fit import EXCERPT_LIMIT
+from maxd.approvals.card_fit import excerpt as _excerpt
 from maxd.approvals.card_rows import category_row as _category
 from maxd.approvals.card_rows import command_rows as _command_rows
 from maxd.approvals.card_rows import row as _row
@@ -29,11 +32,13 @@ from maxd.approvals.file_card import file_presentation
 from maxd.approvals.fill_card import fill_secret_card
 from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_mail import mail_presentation
+from maxd.approvals.presentation_memory import memory_presentation
+from maxd.approvals.presentation_web import upload_card, web_fetch_card
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
 from maxd.approvals.presentation_wire import stored_target
 from maxd.approvals.schedule_card import schedule_card
-from maxd.approvals.summary import clean_label, display_host, display_origin
+from maxd.approvals.summary import clean_label, display_host
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
@@ -43,7 +48,6 @@ from maxd.approvals.types import (
     ApprovalTitleKey,
 )
 from maxd.json_types import JsonObject
-from maxd.memory.diff import LineCounts, change_counts
 
 _MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
 _SETTINGS_BUNDLES = frozenset({"com.apple.systempreferences", "com.apple.settings"})
@@ -73,49 +77,6 @@ def _browser(
             _row("Form fields", ", ".join(field for field in fields if field)),
             _row("Key", clean_label(target.key, 40)),
             _typed_text(target),
-            _category(category),
-        ),
-    )
-
-
-def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    """Giving a page files: the card names every file in full.
-
-    The name carries each file's resolved path and its size; paths are
-    capped at 280 characters before they reach the gate, so 300 keeps the
-    whole row, size included, where the stored rows are cut. A drop on a
-    drop zone (task 504) adds a Control row naming the zone and reads
-    "drop": for a file input the input is implied by the site, for a drop
-    area the owner must see where the files go. A file the run
-    downloaded also names where it came from (task 398), one row per
-    distinct origin, so the owner sees both sites when they differ; an
-    origin Max does not know reads as unknown, never as the Site row.
-    """
-    host = display_host(target.url)
-    return ApprovalPresentation(
-        "browser_use_control",
-        ApprovalTitleArgs(site=host),
-        _site_icon(host),
-        _rows(
-            # The origin, not the bare host: scheme and a non-default port
-            # are part of which site receives the file (task 327).
-            _row("Site", display_origin(target.url)),
-            *(
-                _row(
-                    "Downloaded from",
-                    clean_label(display_origin(source) or source, 300)
-                    if source
-                    else "unknown site",
-                )
-                for source in target.downloaded_from
-            ),
-            _row("Action", "drop" if target.drop_target else "upload"),
-            _row(
-                "Control",
-                clean_label(target.drop_target, 100)
-                or (clean_label(target.role, 80) if "chooser" in (target.role or "") else ""),
-            ),
-            _row("Files", clean_label(target.name, 300)),
             _category(category),
         ),
     )
@@ -160,55 +121,6 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
             if target.reviewed_text is None
             else _row("Typed text", target.reviewed_text),
             _row("Status", "Known secrets are hidden.") if target.text_was_redacted else None,
-            _category(category),
-        ),
-    )
-
-
-def _excerpt(text: str) -> str:
-    """Text for a card row, cleaned and cut to ``EXCERPT_LIMIT`` with an ellipsis."""
-    flat = clean_label(text, EXCERPT_LIMIT + 1)
-    return flat if len(flat) <= EXCERPT_LIMIT else flat[: EXCERPT_LIMIT - 1] + "…"
-
-
-def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
-    """What the owner approves: the appended text, or a short diff of a rewrite."""
-    change = target.change
-    if change is None:
-        return (_row("Text", _excerpt(target.text)),) if target.text is not None else ()
-    if isinstance(change, LineCounts):
-        return (_row("Change", change_counts(change)),)
-    return (
-        _row("Change", change_counts(change)),
-        _row("Adds", _excerpt(joined_lines(change.added))),
-        _row("Removes", _excerpt(joined_lines(change.removed))),
-    )
-
-
-def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    names: dict[str, str] = {"identity": "IDENTITY.md", "soul": "SOUL.md"}
-    file = names.get(target.name or "", "MEMORY.md")
-    key: ApprovalTitleKey = "memory_append" if target.action == "memory_append" else "memory_edit"
-    # A forget shows key and count only; the card is stored.
-    count = len(target.forgotten)
-    forgotten = (
-        _row(
-            "Forget",
-            f"{', '.join(clean_label(k, 40) for k in target.forgotten)} "
-            f"({count} {'entry' if count == 1 else 'entries'})",
-        )
-        if count
-        else None
-    )
-    return ApprovalPresentation(
-        key,
-        ApprovalTitleArgs(file=file),
-        "memory",
-        _rows(
-            _row("File", file),
-            _row("Action", clean_label(target.action, 32)),
-            forgotten,
-            *_memory_text(target),
             _category(category),
         ),
     )
@@ -294,6 +206,8 @@ def approval_presentation(
 ) -> ApprovalPresentation:
     """The card for one gated tool call, from its resolved target."""
     match tool:
+        case "web_fetch":
+            return web_fetch_card(category, target)
         case "browser_navigate":
             return _browser(category, target, "browser_open_site")
         case "browser_history" | "browser_tabs" if target.action == "navigate":
@@ -311,7 +225,7 @@ def approval_presentation(
         case "browser_tabs" if target.action == "look":
             return _browser(category, target, "browser_read_site")
         case "browser_upload":
-            return _upload(category, target)
+            return upload_card(category, target)
         case "browser_act":
             # Acting on a form's fields submits it; any other act uses the
             # resolved control. The detail rows name the action either way.
@@ -333,7 +247,7 @@ def approval_presentation(
         case "desktop_clipboard_read" | "desktop_clipboard_write":
             return clipboard_presentation(target, _category(category))
         case "memory_recall" | "memory_write" | "memory_append" | "memory_edit":
-            return _memory(category, target)
+            return memory_presentation(category, target)
         case "goal_list" | "schedule_list":
             return _goal(category, target, "goal_read")
         case "goal_create" | "goal_update_progress":

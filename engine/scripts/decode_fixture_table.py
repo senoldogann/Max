@@ -157,6 +157,14 @@ ROUTES: tuple[Route, ...] = (
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
     _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
     _route("library", "GET", "/v1/library", "[LibraryItem]", "json"),
+    _route("push-preferences", "GET", "/v1/push-preferences", "PushPreferences", "json"),
+    _route(
+        "push-preference-set",
+        "PUT",
+        "/v1/push-preferences/{kind}",
+        "PushPreferences",
+        "json",
+    ),
     _route("needs-you", "GET", "/v1/needs-you", "NeedsYouList", "json"),
     _route("ideas", "GET", "/v1/ideas", "[Idea]", "json"),
     _route("ideas-refresh", "POST", "/v1/ideas/refresh", "CreatedRun", "json"),
@@ -178,6 +186,13 @@ ROUTES: tuple[Route, ...] = (
         "json",
     ),
     _route("policy-challenge", "POST", "/v1/policy/challenges", "PolicyChallenge", "json"),
+    _route(
+        "policy-site-rule",
+        "DELETE",
+        "/v1/policy/site-rules/{scheme}/{host}",
+        "PermissionPolicy",
+        "json",
+    ),
     _route("proof-key", "PUT", "/v1/devices/self/proof-key", "Void", "void"),
     _route("pairing-create", "POST", "/v1/pairing", "PairingCode", "json"),
     _route("pairing-pending", "GET", "/v1/pairing/pending", "[PendingDevice]", "json"),
@@ -280,13 +295,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ),
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
-    ),
-    ("GET", "/v1/push-preferences"): (
-        "the Notifications settings pane lands in a later task; "
-        "no MaxKit call site lists the switches"
-    ),
-    ("PUT", "/v1/push-preferences/{kind}"): (
-        "the Notifications settings pane lands in a later task; no MaxKit call site moves a switch"
     ),
     ("GET", "/v1/providers/{provider_id}/models"): (
         "the apps slice adds the MaxKit client behind the provider_models capability"
@@ -391,6 +399,7 @@ _TITLE_KEYS = (
     "calendar_create_event",
     "calendar_create_reminder",
     "schedule_create",
+    "web_fetch_send",
     "generic",
 )
 
@@ -483,6 +492,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("feed", "[].error_detail.kind", _DETAIL_KINDS),
     _slot("library", "[].kind", ("file", "media")),
     _slot("library", "[].source", ("you", "max", "web")),
+    _slot("push-preferences", ".kinds[].kind", ("approval", "finished", "blocked", "question")),
     _slot("needs-you", ".items[].kind", ("approval", "question", "blocked")),
     _slot("goals", "[].status", ("tracking", "active", "done")),
     _slot("goals", "[].previous_status", ("tracking", "active")),
@@ -594,4 +604,5 @@ POLICY_ERROR_CODES: tuple[str, ...] = (
     "unknown_category",
     "unknown_choice",
     "precondition_required",
+    "unknown_site_rule",
 )

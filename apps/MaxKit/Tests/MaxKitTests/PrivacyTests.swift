@@ -44,6 +44,74 @@ final class PrivacyTests: XCTestCase {
         XCTAssertEqual(privacyArchiveFileName(at: date), "max-export-20261213-093005.zip")
     }
 
+    // MARK: - What the archive leaves out
+
+    func testDownloadAndEraseCopyNameEveryArchiveExclusionInBothLanguages() {
+        let exclusions = [
+            ("attachments", "ekler"),
+            ("saved skills", "kayıtlı beceriler"),
+            ("drawn pictures", "çizilmiş resimler"),
+            ("ideas", "fikirler"),
+            ("browser actions", "tarayıcı eylemleri"),
+            ("problem reports", "sorun bildirimleri"),
+        ]
+        for locale in [Locale(identifier: "en_US"), Locale(identifier: "tr")] {
+            let isTurkish = locale.identifier.hasPrefix("tr")
+            // The archive holds the imported Chrome history (chrome-history.json), so
+            // the download sentence must not list it as left out; the erase still
+            // deletes it, so the erase sentence names it.
+            let chrome = isTurkish ? "Chrome geçmişi" : "Chrome history"
+            XCTAssertFalse(
+                privacyDownloadSentence(locale: locale).contains(chrome),
+                "download \(locale.identifier) lists \(chrome) as left out"
+            )
+            XCTAssertTrue(
+                privacyEraseSentence(locale: locale).contains(chrome),
+                "erase \(locale.identifier) omits \(chrome)"
+            )
+            for (english, turkish) in exclusions {
+                let term = isTurkish ? turkish : english
+                XCTAssertTrue(
+                    privacyDownloadSentence(locale: locale).contains(term),
+                    "download \(locale.identifier) omits \(term)"
+                )
+                XCTAssertTrue(
+                    privacyEraseSentence(locale: locale).contains(term),
+                    "erase \(locale.identifier) omits \(term)"
+                )
+            }
+        }
+    }
+
+    func testPrivacyCopyNoLongerPromisesEverythingAndPointsToChatSaves() {
+        let english = Locale(identifier: "en_US")
+        let turkish = Locale(identifier: "tr")
+        XCTAssertFalse(
+            privacyDownloadSentence(locale: english).lowercased().contains("download everything")
+        )
+        XCTAssertFalse(privacyDownloadSentence(locale: turkish).contains("her şeyi"))
+        XCTAssertTrue(
+            privacyDownloadSentence(locale: english).contains(
+                "save attachments and drawn pictures from the chat before erasing"
+            )
+        )
+        XCTAssertTrue(
+            privacyEraseSentence(locale: english).contains(
+                "save any attachments or drawn pictures you want to keep from the chat first"
+            )
+        )
+        XCTAssertTrue(
+            privacyDownloadSentence(locale: turkish).contains(
+                "sohbetteki ekleri ve çizilmiş resimleri kaydedebilirsin"
+            )
+        )
+        XCTAssertTrue(
+            privacyEraseSentence(locale: turkish).contains(
+                "sohbetteki ekleri ve çizilmiş resimleri kaydet"
+            )
+        )
+    }
+
     // MARK: - Byte counts
 
     func testByteCountsReadAsFileSizes() {

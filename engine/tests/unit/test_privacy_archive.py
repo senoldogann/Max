@@ -99,7 +99,12 @@ def test_archive_holds_every_exported_part() -> None:
     # review-386 finding 12: it claimed "everything Max keeps", which the
     # archive is not; it now names what it leaves out.
     assert "everything Max keeps" not in entries["README.txt"]
-    assert "not in it" in entries["README.txt"]
+    readme = " ".join(entries["README.txt"].split())
+    assert (
+        "Saved skills, ideas, attachments, drawn pictures, browser actions"
+        " and problem reports are not in it"
+    ) in readme
+    assert "plus any imported Chrome history" in readme
 
 
 def test_archive_is_byte_identical_for_the_same_values() -> None:

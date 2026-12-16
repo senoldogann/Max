@@ -76,8 +76,8 @@ struct ApprovalsSegment: View {
                 PendingApprovalCard(
                     approval: approval,
                     isDeciding: session.decidingIDs.contains(approval.id)
-                ) { allow in
-                    Task { await session.decide(id: approval.id, allow: allow) }
+                ) { allow, scope in
+                    Task { await session.decide(id: approval.id, allow: allow, scope: scope) }
                 }
             }
         }
