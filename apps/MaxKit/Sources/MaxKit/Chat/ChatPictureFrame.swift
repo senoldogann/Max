@@ -76,7 +76,17 @@ func sentPhotoThumbnailPixels(scale: CGFloat) -> Int {
 /// The owner's photos in one bubble (task 791): left to right at their own
 /// small sizes, wrapping to a new row when the next one would pass the
 /// bubble's width, rows top-aligned.
-struct ChatPictureFlow: Layout {
+struct ChatPictureFlow<Content: View>: View {
+    @Environment(\.displayScale) private var displayScale
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ChatPictureFlowLayout(displayScale: displayScale) { content() }
+    }
+}
+
+private struct ChatPictureFlowLayout: Layout {
+    let displayScale: CGFloat
     let spacing: CGFloat = 6
 
     func sizeThatFits(
@@ -84,14 +94,17 @@ struct ChatPictureFlow: Layout {
     ) -> CGSize {
         let frames = rowFrames(proposal: proposal, subviews: subviews)
         return CGSize(
-            width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0
+            width: sentPhotoPixelWidth(frames.map(\.maxX).max() ?? 0, scale: displayScale, rule: .up),
+            height: frames.map(\.maxY).max() ?? 0
         )
     }
 
     func placeSubviews(
         in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
     ) {
-        let frames = rowFrames(proposal: ProposedViewSize(bounds.size), subviews: subviews)
+        // The parent uses this same proposal when measuring. The
+        // fitted bounds can be rounded, so they cannot decide wraps.
+        let frames = rowFrames(proposal: proposal, subviews: subviews)
         for (subview, frame) in zip(subviews, frames) {
             subview.place(
                 at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
@@ -103,9 +116,9 @@ struct ChatPictureFlow: Layout {
 
     /// Each photo's frame from the top-left corner, wrapped at the width.
     private func rowFrames(proposal: ProposedViewSize, subviews: Subviews) -> [CGRect] {
-        let limit = proposal.width ?? .infinity
-        let lane = ProposedViewSize(width: proposal.width, height: nil)
+        let width = proposal.width.map { sentPhotoPixelWidth($0, scale: displayScale, rule: .down) }
+        let lane = ProposedViewSize(width: width, height: nil)
         let sizes = subviews.map { $0.sizeThatFits(lane) }
-        return sentPhotoFrames(sizes: sizes, limit: limit, spacing: spacing)
+        return sentPhotoFrames(sizes: sizes, limit: width ?? .infinity, spacing: spacing)
     }
 }

@@ -65,10 +65,33 @@ final class SentPhotoTests: XCTestCase {
         let frames = sentPhotoFrames(sizes: photos, limit: 216, spacing: 6)
         XCTAssertEqual(frames.map(\.size), photos)
         XCTAssertEqual(frames.map(\.origin), [
-            .zero, CGPoint(x: 96, y: 0), CGPoint(x: 0, y: 126), CGPoint(x: 126, y: 126),
+            CGPoint(x: 0, y: 0), CGPoint(x: 96, y: 0), CGPoint(x: 0, y: 126), CGPoint(x: 126, y: 126),
         ])
         let narrow = sentPhotoFrames(sizes: photos, limit: 215, spacing: 6)
         XCTAssertEqual(narrow[1].origin, CGPoint(x: 0, y: 126))
         XCTAssertTrue(sentPhotoFrames(sizes: [], limit: 216, spacing: 6).isEmpty)
+    }
+
+    /// Found reviewing PR #869: a 234.57 pt row snapped to 234.5 pt
+    /// at 2x and added a row only during placement, outside its height.
+    func testFractionalRowsMeasureAndFitOnTheSamePixelGrid() {
+        for (scale, first, outward, inward) in [
+            (2.0, 108.57, 235.0, 234.5), (3.0, 108.49, 704.0 / 3, 703.0 / 3),
+        ] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
+            let photos = [CGSize(width: first, height: 120), CGSize(width: 120, height: 90)]
+            let roomy = sentPhotoFrames(sizes: photos, limit: 260, spacing: 6)
+            let width = roomy[1].maxX
+            let snappedWidth = sentPhotoPixelWidth(width, scale: scale, rule: .up)
+            XCTAssertEqual(snappedWidth, outward, accuracy: 0.0001)
+            XCTAssertGreaterThanOrEqual(snappedWidth, width)
+            XCTAssertEqual(sentPhotoFrames(sizes: photos, limit: snappedWidth, spacing: 6), roomy)
+
+            let tightWidth = sentPhotoPixelWidth(width, scale: scale, rule: .down)
+            XCTAssertEqual(tightWidth, inward, accuracy: 0.0001)
+            XCTAssertLessThanOrEqual(tightWidth, width)
+            let tight = sentPhotoFrames(sizes: photos, limit: tightWidth, spacing: 6)
+            XCTAssertEqual(tight.map(\.size), photos)
+            XCTAssertEqual(tight[1].origin, CGPoint(x: 0, y: 126))
+        }
     }
 }

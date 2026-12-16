@@ -123,6 +123,15 @@ package func sentPhotoFrames(sizes: [CGSize], limit: CGFloat, spacing: CGFloat) 
     return frames
 }
 
+/// Round offered space inward and occupied space outward so a row
+/// stays inside its allocated width even after pixel snapping.
+package func sentPhotoPixelWidth(
+    _ width: CGFloat, scale: CGFloat, rule: FloatingPointRoundingRule
+) -> CGFloat {
+    let displayScale = scale.isFinite && scale >= 1 ? scale : 1
+    return (width * displayScale).rounded(rule) / displayScale
+}
+
 /// The longest side, in pixels, a bubble picture decodes to: the box
 /// it draws in at `scale` pixels per point. With a known shape that is
 /// the fitted box's longest side; without one the picture may turn out
