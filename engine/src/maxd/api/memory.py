@@ -5,12 +5,13 @@ import logging
 import sqlite3
 from collections.abc import Callable
 from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict
 
 from maxd.erase_generation import ERASE_GENERATION
-from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
+from maxd.memory import IDENTITY_MAX_BYTES, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.files import (
     MemoryChangedError,
     MemoryFile,
@@ -18,6 +19,7 @@ from maxd.memory.files import (
     normalize_trailing_newline,
 )
 from maxd.memory.writer import MemoryWriter
+from maxd.response_model import ResponseModel
 
 _LOG = logging.getLogger(__name__)
 _MAX_DOCUMENT_BYTES = 64 * 1024
@@ -31,6 +33,26 @@ class MemoryDocumentOut(BaseModel):
     bytes: int
     budget_bytes: int | None
     updated_at: datetime
+
+
+class MemoryChangeOut(ResponseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    actor: str
+    op: str
+    section: str | None
+    section_before: str | None
+    before_text: str | None
+    after_text: str | None
+    source: str | None
+    reason: str | None
+    created_at: datetime
+
+
+class MemoryChangesOut(ResponseModel):
+    changes: list[MemoryChangeOut]
+    next_before: int | None
 
 
 class EditMemoryDocument(BaseModel):
@@ -57,8 +79,12 @@ def _validate(file: MemoryFile, content: str) -> None:
         raise HTTPException(422, "Use valid UTF-8 text.", headers=_PRIVATE) from error
     if max(submitted, normalized) > _MAX_DOCUMENT_BYTES:
         raise HTTPException(413, "The file must be at most 64 KB.", headers=_PRIVATE)
-    if file == "soul" and not content.strip():
-        raise HTTPException(422, "SOUL.md cannot be empty.", headers=_PRIVATE)
+    if file == "identity" and max(submitted, normalized) > IDENTITY_MAX_BYTES:
+        # IDENTITY.md rides in every prompt, so it has its own cap (review-423).
+        raise HTTPException(413, "IDENTITY.md must be at most 8 KB.", headers=_PRIVATE)
+    if file in ("identity", "soul") and not content.strip():
+        name = "IDENTITY.md" if file == "identity" else "SOUL.md"
+        raise HTTPException(422, f"{name} cannot be empty.", headers=_PRIVATE)
 
 
 def register_memory(
@@ -77,6 +103,28 @@ def register_memory(
             return _document(file, files.snapshot(file))
         except (OSError, UnicodeDecodeError) as error:
             raise HTTPException(500, "The file could not be read.", headers=_PRIVATE) from error
+
+    @router.get(
+        "/v1/memory-changes",
+        openapi_extra={"x-max-requires-capability": "memory_changes"},
+    )
+    def recent_changes(
+        response: Response,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        before: Annotated[int | None, Query(ge=1)] = None,
+    ) -> MemoryChangesOut:
+        # Read-only history of MEMORY.md (task 545): committed rows,
+        # newest first, paged by the before cursor. A forgotten
+        # entry's row carries no text; the app names it instead.
+        response.headers.update(_PRIVATE)
+        try:
+            changes, next_before = writer.recent_changes(limit, before)
+        except sqlite3.Error as error:
+            raise HTTPException(500, "The changes could not be read.", headers=_PRIVATE) from error
+        return MemoryChangesOut(
+            changes=[MemoryChangeOut.model_validate(change) for change in changes],
+            next_before=next_before,
+        )
 
     @router.put("/v1/memory/{file}")
     async def write_memory(

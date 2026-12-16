@@ -68,6 +68,14 @@
     "capability": "schedule_run_now"
   },
   {
+    "route": "GET /v1/settings/daily-ideas",
+    "capability": "daily_idea_notifications"
+  },
+  {
+    "route": "PUT /v1/settings/daily-ideas",
+    "capability": "daily_idea_notifications"
+  },
+  {
     "route": "GET /v1/turn-location",
     "capability": "turn_location"
   },
@@ -93,6 +101,10 @@
   },
   {
     "route": "GET /v1/privacy/chrome-history",
+    "capability": "chrome_history"
+  },
+  {
+    "route": "DELETE /v1/privacy/chrome-history",
     "capability": "chrome_history"
   },
   {

@@ -14,6 +14,7 @@ from fastapi import FastAPI
 
 from maxd.api import app as app_factory
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.desktop.permissions import permission_report
 from maxd.pairing.state import Pairing
 from maxd.settings import Settings
@@ -37,7 +38,7 @@ class _Clock:
 
 
 def _auth(token: str) -> dict[str, str]:
-    return {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    return {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
 
 
 def _local(tmp_path: Path) -> tuple[FastAPI, dict[str, str]]:

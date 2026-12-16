@@ -401,6 +401,7 @@ class ScheduledRuns:
             schedule.approval_mode,
             None,
             run_now=schedule,
+            kind="scheduled",
         )
         run = enqueue(self._path, message)
         if run is None:
@@ -408,10 +409,11 @@ class ScheduledRuns:
             logger.info("run_now_dropped", extra={"schedule_id": call.schedule_id})
             return None
         self._queue.track(run.id, schedule_id=schedule.id)
-        self._advances.advance(run.require_conversation_id())
+        conversation_id = run.require_conversation_id()
+        self._advances.advance(conversation_id)
         call.outcome = "started"
         call.run_id = run.id
-        call.conversation_id = run.conversation_id
+        call.conversation_id = conversation_id
         return run.id
 
     def _hook_plan(

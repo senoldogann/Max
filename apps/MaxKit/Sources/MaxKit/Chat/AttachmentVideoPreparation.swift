@@ -104,8 +104,17 @@ private func exportFirstFittingVideo(
         guard !Task.isCancelled else { return .failure(.unreadable) }
         let output = attachmentTempURL(pathExtension: attempt.pathExtension)
         do {
-            try await exportVideo(asset, attempt: attempt, to: output)
+            try await exportVideo(
+                asset, attempt: attempt, to: output, limitBytes: limits.videoMaxBytes
+            )
         } catch {
+            // The export was stopped at the cap, not after writing
+            // a whole oversized file (task 646).
+            if let failure = error as? AttachmentPreparationFailure,
+                case .tooLarge = failure
+            {
+                sawTooLarge = true
+            }
             try? FileManager.default.removeItem(at: output)
             continue
         }
@@ -175,17 +184,38 @@ private func compatibleVideoAttempts(
 }
 
 /// The export session across the cancellation handler, which needs
-/// a Sendable capture to cancel the export with the task.
+/// a Sendable capture to cancel the export with the task, and
+/// whether the size watcher stopped it at the cap.
 private final class VideoExportBox: @unchecked Sendable {
     let session: AVAssetExportSession
+    private let lock = NSLock()
+    private var stoppedAtCap = false
+
     init(_ session: AVAssetExportSession) { self.session = session }
+
+    var capExceeded: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return stoppedAtCap
+    }
+
+    func cancelAtCap() {
+        lock.lock()
+        stoppedAtCap = true
+        lock.unlock()
+        session.cancelExport()
+    }
 }
 
 /// One export with no metadata carried over: an empty metadata set
 /// and the sharing filter, which drops location and the other
-/// identifying items. Cancelling the task cancels the export.
+/// identifying items. Cancelling the task cancels the export. The
+/// output is watched while it grows and the export is cancelled
+/// the moment it passes `limitBytes` (task 646), throwing
+/// `tooLarge` so the ladder's next rung is tried, instead of
+/// writing a whole oversized file and refusing it after.
 private func exportVideo(
-    _ asset: AVURLAsset, attempt: VideoExportAttempt, to output: URL
+    _ asset: AVURLAsset, attempt: VideoExportAttempt, to output: URL, limitBytes: Int
 ) async throws {
     guard let session = AVAssetExportSession(asset: asset, presetName: attempt.preset)
     else { throw AttachmentPreparationFailure.unreadable }
@@ -193,10 +223,32 @@ private func exportVideo(
     session.metadataItemFilter = .forSharing()
     session.shouldOptimizeForNetworkUse = true
     let box = VideoExportBox(session)
-    try await withTaskCancellationHandler {
-        try await box.session.export(to: output, as: attempt.fileType)
-    } onCancel: {
-        box.session.cancelExport()
+    let watcher = Task {
+        var cap = ByteCapState(limit: limitBytes)
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { break }
+            if cap.observe(total: fileByteSize(output) ?? 0) {
+                box.cancelAtCap()
+                break
+            }
+        }
+    }
+    defer { watcher.cancel() }
+    do {
+        try await withTaskCancellationHandler {
+            try await box.session.export(to: output, as: attempt.fileType)
+        } onCancel: {
+            box.session.cancelExport()
+        }
+    } catch {
+        if box.capExceeded {
+            throw AttachmentPreparationFailure.tooLarge(limitBytes: limitBytes)
+        }
+        throw error
+    }
+    if box.capExceeded {
+        throw AttachmentPreparationFailure.tooLarge(limitBytes: limitBytes)
     }
 }
 
