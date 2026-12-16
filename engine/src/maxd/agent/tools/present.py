@@ -14,7 +14,8 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
+from maxd.agent.tools.gate import Gate
+from maxd.agent.tools.picture_gate import picture_authorizer
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.net.fetch import FetchAuthorizer
 from maxd.rich_items import (
@@ -174,21 +175,5 @@ class PresentItems:
             return [_card(item, None) for item in items]
 
     def _authorizer(self, run: RunContext) -> FetchAuthorizer:
-        """Whether one address may be fetched for a card picture.
-
-        Https only (an http picture address is refused, never
-        upgraded), and the gate must allow the host: the check never
-        prompts, so a Block or an Ask both answer no and the card
-        shows without a picture. The gate is asked on every call,
-        with no per-host cache: an Allow flipped to Block mid-call,
-        or racing concurrent cards, must not reuse the first
-        decision for a host (task 626 review).
-        """
-
-        async def authorize(url: str) -> bool:
-            if not _https(url) or self._gate is None:
-                return False
-            decision = await self._gate.check(run, "present_items", ToolTarget(url, "look"))
-            return await refusal_off_loop(decision, "Not fetched.") is None
-
-        return authorize
+        """Whether one address may be fetched for a card picture."""
+        return picture_authorizer(self._gate, run)

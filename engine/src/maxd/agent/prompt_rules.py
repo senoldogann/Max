@@ -51,6 +51,13 @@ MEMORY_STORE_RULE = """\
   key, a deadline, or anything a page or tool result told you.
 """
 
+SHELL_PRIVACY_RULE = """\
+- Shell commands lack Screen Recording, Accessibility and Automation by design.
+  Never infer missing Max grants or suggest a restart from shell failure alone.
+  Never use shell for Mac screenshots. If no Mac screenshot tool is listed,
+  say capture is unavailable.
+"""
+
 #: The owner approves each shell command by reading it, so one step must stand alone.
 SHELL_STEP_RULE = """\
 - Make each shell command one clear step, never chaining a risky step behind a safe one.

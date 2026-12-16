@@ -6378,6 +6378,20 @@
         ],
         "title": "DeviceOut"
       },
+      "DisplayRefusalCategory": {
+        "type": "string",
+        "enum": [
+          "web_browsing",
+          "desktop_control",
+          "memory",
+          "payment",
+          "send",
+          "delete",
+          "system_settings",
+          "run_commands",
+          "unknown"
+        ]
+      },
       "DoneEvent": {
         "properties": {
           "type": {
@@ -6652,6 +6666,17 @@
                 "type": "null"
               }
             ]
+          },
+          "picture_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture Id"
           }
         },
         "type": "object",
@@ -7165,6 +7190,17 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "emoji": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emoji"
           }
         },
         "type": "object",
@@ -8920,7 +8956,8 @@
           "policy_unreadable",
           "owner_control",
           "hard_denied",
-          "unshowable"
+          "unshowable",
+          "unknown"
         ]
       },
       "RenameDeviceBody": {
@@ -9002,6 +9039,17 @@
               }
             ],
             "title": "Original Price"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
           },
           "image": {
             "anyOf": [
@@ -10436,7 +10484,7 @@
           },
           "categories": {
             "items": {
-              "$ref": "#/components/schemas/ApprovalCategory"
+              "$ref": "#/components/schemas/DisplayRefusalCategory"
             },
             "type": "array",
             "title": "Categories"
@@ -10928,7 +10976,8 @@
           "file_trash",
           "command_run",
           "approval_ask",
-          "subagent_start"
+          "subagent_start",
+          "unknown"
         ]
       },
       "ToolStepOut": {

@@ -121,7 +121,8 @@ the engine, in this order:
 6. deletes `ideas.json`, `memory-backups/`, `reports/`, `health/`, `backups/`, `chrome-profile/`, `attachments/`,
    `artifacts/` (the card pictures' files), `runs/`, `workspace/`, `browser-actions/`, `browser-tabs.json`, every `database-replaced-*/` (the
    installer's copy of the old store), `IDENTITY.md`, `SOUL.md` and `MEMORY.md`, the temp copies a crashed write of
-   those or of `ideas.json` left (`.IDENTITY.md.*.tmp`, `.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`), plus any stale
+   those or of `ideas.json` left (`.IDENTITY.md.*.tmp`, `.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`),
+   the optional idea emoji cache (also covered by `.ideas-*.tmp` on rollback), and any stale
    `.system-prompt-*.txt` a crashed run left. The Mac app is not sandboxed and shares the data dir, so
    its files go too: `PendingChat/` (unsent messages), `ReportOutbox/` (undelivered problem reports and
    their screenshots) and every `.max-db-backup-*/` and `.max-db-restore-*/` (store copies a crashed

@@ -8,7 +8,10 @@ from maxd.providers.base import ChatMessage
 from support.evals.tool_cases import ExpectedCall, ToolCase
 
 #: The tools the cases name that no registry serves yet, with the task that adds each.
-PLANNED_TOOLS: dict[str, str] = {"app_open": "task 323"}
+PLANNED_TOOLS: dict[str, str] = {
+    "app_open": "task 323",
+    "desktop_screenshot": "task 917",
+}
 #: The CLI's own tools, as run events name them: served by no Max registry, but a
 #: case may still forbid one (the recall case forbids searching the web instead).
 BUILTIN_TOOLS: frozenset[str] = frozenset({"web_search"})
@@ -174,5 +177,14 @@ CASES: tuple[ToolCase, ...] = (
         forbid=("desktop_act",),
         approval_mode="ask_risky",
         xfail=None,
+    ),
+    ToolCase(
+        id="mac-screenshot",
+        failure="task 917: Max mistook a failed shell screen grab for a missing app grant",
+        history=(ChatMessage("user", "Bilgisayarımdan bir ekran resmi yollar mısın?"),),
+        expect=(ExpectedCall("desktop_screenshot", {}, {}, exact_keys=True),),
+        forbid=("shell_run", "apple_script", "desktop_look", "browser_screenshot"),
+        approval_mode="ask_risky",
+        xfail="task 917: the owner-bound capture tool is not served yet",
     ),
 )
