@@ -89,6 +89,16 @@
         }
       }
     },
+    "A stop is already running." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir durdurma zaten çalışıyor."
+          }
+        }
+      }
+    },
     "A task is running" : {
       "localizations" : {
         "en" : {
@@ -601,6 +611,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bağlı"
+          }
+        }
+      }
+    },
+    "Could not confirm everything stopped. %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her şeyin durduğu doğrulanamadı. %@"
           }
         }
       }
@@ -1459,6 +1479,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max, kurtarmayı tamamlamak için motor dosyalarını taşıyamadı. Kurtarma dosyaların korundu."
+          }
+        }
+      }
+    },
+    "Max could not reach the engine, so the stop is unconfirmed." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max motora ulaşamadı, bu yüzden durdurma doğrulanamadı."
           }
         }
       }
