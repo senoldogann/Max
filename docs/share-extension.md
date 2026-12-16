@@ -33,9 +33,19 @@ builds, and the sheet says the share could not be kept.
 4. The drain engine in MaxKit (`ShareDrain`): oldest first, one
    flight, state before upload, coded refusals skipped.
 5. Sheet limits and image conversion: the sheet refuses what maxd
-   cannot take (a movie, an unknown type, a sixth file, over 20 MiB
-   in total) and converts HEIC and oversized pictures to JPEG at
+   cannot take (an unknown type, a sixth file, over 20 MiB in
+   total) and converts HEIC and oversized pictures to JPEG at
    2048 px before keeping them; the drain converts again as a guard
-   for shares kept earlier.
-6. Wiring: triggers and the refused row.
-7. Simulator check sharing a Safari link; Mac share sheet check.
+   for shares kept earlier. An MP4 or MOV video is kept by file copy
+   and uploaded from its kept file, never read into the extension's
+   memory; it counts toward the five-file and 20 MiB totals and has
+   a 200 MiB cap of its own.
+6. Wiring triggers: one `ShareDrainCoordinator` per app binds the
+   drain to each usable client and drains on launch, on return to
+   the foreground and when a chat opens.
+7. The refused row: one "Could not share" card at the top of each
+   app's root (the active window only on the Mac), listing up to
+   three refused shares and counting the rest, each with its
+   localized reason, Try again only where the refusal is
+   retryable, and a Dismiss that drops the share.
+8. Simulator check sharing a Safari link; Mac share sheet check.

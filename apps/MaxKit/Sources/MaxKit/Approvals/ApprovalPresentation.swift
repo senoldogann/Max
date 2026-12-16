@@ -216,17 +216,6 @@ public struct ApprovalDetailRow: Equatable, Sendable {
     }
 }
 
-public func approvalDetailRows(
-    _ details: [ApprovalDetail], locale: Locale
-) -> [ApprovalDetailRow] {
-    details.map { detail in
-        ApprovalDetailRow(
-            label: approvalDetailLabel(detail.label, locale: locale),
-            value: approvalDetailValue(detail, locale: locale)
-        )
-    }
-}
-
 /// Whether a notification for this title kind may offer Allow, or must
 /// offer Open and Deny only (task 319 round 2). The notification body
 /// is only the summary, so an approval whose card promises the whole
@@ -271,9 +260,16 @@ public func approvalNotificationAllowPermitted(titleKeyRawValue: String?) -> Boo
 /// value, words for an action id, and any other value verbatim. The App
 /// row keeps the exact bundle id: a name guessed from it can be wrong, so
 /// only the title uses the guess and this row stays the real identity.
-private func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> String {
+func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> String {
     if detail.sensitive {
         return "••••••••"
+    }
+    if detail.kind != "detail" && detail.kind != "command" && detail.kind != nil
+        && detail.value.count > 280
+    {
+        // An unknown kind's long value previews cut (task 361) and its
+        // Allow never opens: the app cannot show it whole.
+        return approvalFullTextPreview(detail.value)
     }
     switch detail.label {
     case "Action": return approvalActionLabel(detail.value, locale: locale)
@@ -293,7 +289,7 @@ private func approvalModeLabel(_ value: String, locale: Locale) -> String {
     return String(localized: LocalizedStringResource(key, table: "Schedules", locale: locale, bundle: .module))
 }
 
-private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
+public func approvalDetailLabelText(_ label: String, locale: Locale) -> String {
     let key: String.LocalizationValue?
     switch label {
     case "Site": key = "Site"
@@ -351,6 +347,7 @@ public func approvalCategoryLine(
 public func approvalCardRows(
     categories: [ApprovalCategory],
     details: [ApprovalDetail],
+    fullText: [ApprovalFullTextRow] = [],
     locale: Locale
 ) -> [ApprovalDetailRow] {
     let categoryRows = categories.map { category in
@@ -363,6 +360,7 @@ public func approvalCardRows(
     }
     var rows: [ApprovalDetailRow] = []
     var placedCategories = false
+    var unmatched = fullText
     for detail in details {
         if detail.label == "Category" {
             if !placedCategories {
@@ -370,9 +368,14 @@ public func approvalCardRows(
                 placedCategories = true
             }
         } else {
-            rows.append(contentsOf: approvalDetailRows([detail], locale: locale))
+            let match = unmatched.firstIndex(where: { $0.label == detail.label })
+                .map { [unmatched.remove(at: $0)] } ?? []
+            rows.append(
+                contentsOf: approvalDetailRows([detail], fullText: match, locale: locale)
+            )
         }
     }
+    rows.append(contentsOf: approvalDetailRows([], fullText: unmatched, locale: locale))
     if !placedCategories {
         rows.insert(contentsOf: categoryRows, at: 0)
     }
@@ -420,13 +423,14 @@ public func isHomeFolderPath(_ path: String) -> Bool {
 /// except the category and a home folder, which the folded card also
 /// leaves out (task 718).
 public func approvalExpandedRows(
-    details: [ApprovalDetail], locale: Locale
+    details: [ApprovalDetail], fullText: [ApprovalFullTextRow] = [], locale: Locale
 ) -> [ApprovalDetailRow] {
     approvalDetailRows(
         details.filter {
             $0.label != "Category"
                 && !($0.label == "Folder" && isHomeFolderPath($0.value))
         },
+        fullText: fullText,
         locale: locale
     )
 }

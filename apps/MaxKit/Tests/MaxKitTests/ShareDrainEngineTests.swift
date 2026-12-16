@@ -158,8 +158,8 @@ actor FakeDrainCalls {
     nonisolated var calls: ShareDrainCalls {
         ShareDrainCalls(
             createConversation: { await self.create() },
-            upload: { id, conversationID, _, _ in
-                try await self.upload(id: id, conversationID: conversationID) },
+            upload: { try await self.upload(
+                id: $0, conversationID: $1, file: $2, kept: $3) },
             send: { try await self.send(conversationID: $0, text: $1,
                                          messageID: $2, attachmentIDs: $3) })
     }
@@ -168,7 +168,14 @@ actor FakeDrainCalls {
         log.append(Entry(kind: "create")); return "c-new"
     }
 
-    private func upload(id: UUID, conversationID: String) throws {
+    private func upload(
+        id: UUID, conversationID: String, file: SharedFile, kept: ShareKeptFile
+    ) throws {
+        // A kept file must exist where the drain says it does; only
+        // bytes (a converted image) arrive without a file.
+        if case .file(let url) = kept {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        }
         let persisted = inbox.pending().contains {
             (try? inbox.drainState(for: $0)) != nil
         }

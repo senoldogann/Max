@@ -16,6 +16,8 @@ public struct NotificationReplyNotice: Equatable, Sendable {
         /// out, or there was no pairing to send it through. The body
         /// quotes the words, so the owner can write them again.
         case notSent
+        /// The words are still stored but do not belong to this connection.
+        case needsReview
     }
 
     public let reason: Reason
@@ -34,6 +36,8 @@ public struct NotificationReplyNotice: Equatable, Sendable {
         switch reason {
         case .waiting:
             String(localized: LocalizedStringResource("Your reply is waiting to send", table: "Push", locale: locale, bundle: .module))
+        case .needsReview:
+            String(localized: LocalizedStringResource("Review your reply", table: "Push", locale: locale, bundle: .module))
         case .notSent:
             String(localized: LocalizedStringResource("Your answer didn’t reach Max", table: "Push", locale: locale, bundle: .module))
         }
@@ -46,6 +50,12 @@ public struct NotificationReplyNotice: Equatable, Sendable {
             return String(
                 localized: LocalizedStringResource(
                     "Max will send it when the connection is back.", table: "Push", locale: locale, bundle: .module
+                )
+            )
+        case .needsReview:
+            return String(
+                localized: LocalizedStringResource(
+                    "Max won’t retry this reply here. Tap to copy it.", table: "Push", locale: locale, bundle: .module
                 )
             )
         case .notSent:
