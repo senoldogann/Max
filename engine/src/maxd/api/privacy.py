@@ -22,6 +22,8 @@ from maxd import __version__
 from maxd.api.auth import require_device
 from maxd.api.hooks import delete_hook_secret_quietly
 from maxd.api.parts import EngineParts
+from maxd.browser.profile.errors import CookieImportError
+from maxd.browser.profile.holder import profile_holder_pid
 from maxd.privacy.archive import archive_file_name, build_export_archive
 from maxd.privacy.collect import collect_export
 from maxd.privacy.erase import (
@@ -113,20 +115,33 @@ async def _kill_shell_jobs(parts: EngineParts) -> None:
         logger.exception("erase_shell_jobs_failed")
 
 
-async def _quiet(parts: EngineParts) -> tuple[str, ...]:
+async def _quiet(settings: Settings, parts: EngineParts) -> tuple[str, ...]:
     """Stop every run, kill every background shell job, end a teach lesson and
     close Chrome before the rows and the profile go, so nothing in flight writes
     them back (review-386).
 
-    Names the profile when Chrome did not close in time: it may write the
-    profile back after the erase removes it (recheck-386-r2, F2).
+    Names the profile when Chrome did not close in time, or when another
+    Chrome, such as the owner's sign-in window, still holds it: either may
+    write the profile back after the erase removes it (recheck-386-r2, F2;
+    PR #418 review).
     """
     await parts.launcher.stop_all()
     await _kill_shell_jobs(parts)
     await parts.teach.end_lesson()
     if parts.reset_browser is not None and not await parts.reset_browser():
         return (CHROME_PROFILE,)
+    if await asyncio.to_thread(_profile_held, settings):
+        return (CHROME_PROFILE,)
     return ()
+
+
+def _profile_held(settings: Settings) -> bool:
+    """Whether a Chrome outside the browser service holds Max's profile; an
+    unreadable lock cannot prove it is free."""
+    try:
+        return profile_holder_pid(settings.chrome_profile_dir) is not None
+    except CookieImportError:
+        return True
 
 
 def _revoke_now(parts: EngineParts) -> Callable[[tuple[int, ...]], None]:
@@ -143,7 +158,7 @@ def _revoke_now(parts: EngineParts) -> Callable[[tuple[int, ...]], None]:
 
 async def _run_erase(settings: Settings, parts: EngineParts) -> EraseResult:
     """Stop, erase and settle; runs under the gate ``_erase`` holds."""
-    unclosed = await _quiet(parts)
+    unclosed = await _quiet(settings, parts)
     # Off the event loop: the erase does SQLite, VACUUM and file work.
     result = await asyncio.to_thread(
         erase_max, settings, (parts.ideas.store.locked(),), _revoke_now(parts)

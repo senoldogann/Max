@@ -13,6 +13,7 @@ from functools import reduce
 from pathlib import Path
 
 from maxd.agent.local_time import system_zone
+from maxd.agent.tools.apple_script import AppleScriptTools
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.contacts import ContactTools
@@ -21,6 +22,7 @@ from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.goals import GoalTools
+from maxd.agent.tools.history_search import HistorySearchTools
 from maxd.agent.tools.mail import MailTools
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.messages import MessagesTools
@@ -121,6 +123,7 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     _goals,
     lambda s: s.memory_tools.registry(),
     lambda s: RecallTools(s.settings.database_path, s.held_gate).registry(),
+    lambda s: HistorySearchTools(s.settings.database_path, s.held_gate).registry(),
     lambda s: CalendarTools.on_this_mac(s.held_gate).registry(),
     lambda s: ContactTools.on_this_mac(s.held_gate).registry(),
     lambda s: MessagesTools.on_this_mac(s.held_gate, BrowserPageHost(s.browser)).registry(),
@@ -130,6 +133,7 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     lambda s: WebSearchTools.on_this_mac(s.held_gate, untrusted_mark(s.taint)).registry(),
     lambda s: FlightSearchTools.on_this_mac(s.held_gate, untrusted_mark(s.taint)).registry(),
     _shell,
+    lambda s: AppleScriptTools.on_this_mac(s.held_gate, untrusted_mark(s.taint)).registry(),
     lambda s: WebFetchTools.on_this_mac(s.held_gate).registry(),
     lambda s: WatchVideoTools.on_this_mac(s.held_gate).registry(),
     lambda s: GenerateImage.on_this_mac(s.settings).registry(),

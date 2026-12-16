@@ -35,6 +35,7 @@ from support.push_fixture import (
     PROMPT,
     PushFixture,
     alert,
+    alerts,
     build,
     last_run_id,
     wait_finished,
@@ -124,7 +125,7 @@ def _assert_ended(
     events = RunStore(fixture.settings.database_path).list_events(run_id, 0)
     [terminal] = [cast(dict[str, object], e.data) for e in events if e.type == "error"]
     assert terminal["code"] == "no_progress" and "fixture_click" in str(terminal["message"])
-    [(_, _, _, payload)] = fixture.sender.sent
+    [(_, _, _, payload)] = alerts(fixture.sender.sent)
     return payload
 
 

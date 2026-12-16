@@ -200,7 +200,8 @@ def _blocked_bodies(sender: _RecordingSender) -> list[str]:
     return [
         str(_alert(sent[3])["body"])
         for sent in sender.sent
-        if _alert(sent[3]).get("title-loc-key") == "Max is blocked"
+        if sent[3].get("kind") != "background"
+        and _alert(sent[3]).get("title-loc-key") == "Max is blocked"
     ]
 
 
