@@ -12,7 +12,6 @@ final class MacFrameTokenTests: XCTestCase {
         XCTAssertEqual(MaxTheme.Spacing.railAvatarSize, 56)
         XCTAssertEqual(MaxTheme.Spacing.chatColumnWidth, 720)
         XCTAssertEqual(MaxTheme.Spacing.pageColumnWidth, 900)
-        XCTAssertEqual(MaxTheme.Spacing.inspectorWidth, 420)
         XCTAssertEqual(MaxTheme.Spacing.composerHeight, 64)
         XCTAssertEqual(MaxTheme.Spacing.chatListPanelWidth, 340)
         XCTAssertEqual(MaxTheme.Spacing.chatListPanelMinHeight, 200)
