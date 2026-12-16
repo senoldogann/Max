@@ -125,7 +125,7 @@ final class MaxMacApprovalUITests: XCTestCase {
     func testOfflineHistoryPrime() throws {
         let dataDirectory = try requirePhase("MAX_E2E_OFFLINE_PRIME")
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
         // The mic control returns only when the run ended and the cache
         // was written, so the relaunch has history to show.
         XCTAssertTrue(
@@ -153,7 +153,7 @@ final class MaxMacApprovalUITests: XCTestCase {
             notReachable.waitForExistence(timeout: 25),
             "the not-reachable line did not appear. Accessibility tree:\n\(app.debugDescription)"
         )
-        E2EHarness.assertSaysNotReachable(notReachable)
+        try E2EHarness.assertSaysNotReachable(notReachable)
         assertText(E2EHarness.expectedReplyText, in: app, timeout: 10)
         assertComposerWritableOffline(in: app)
     }
@@ -175,7 +175,7 @@ final class MaxMacApprovalUITests: XCTestCase {
     func testOfflineLiveNoticesKilledMaxd() async throws {
         let dataDirectory = try requirePhase("MAX_E2E_OFFLINE_LIVE")
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
         // The mic control returns only when the run ended, so the chat
         // is idle when maxd is killed.
         XCTAssertTrue(
@@ -199,7 +199,7 @@ final class MaxMacApprovalUITests: XCTestCase {
             notReachable.waitForExistence(timeout: 10),
             "the not-reachable line did not appear within 10 s of the signal. Accessibility tree:\n\(app.debugDescription)"
         )
-        E2EHarness.assertSaysNotReachable(notReachable)
+        try E2EHarness.assertSaysNotReachable(notReachable)
         XCTAssertLessThan(
             Date().timeIntervalSince(signalled), 10,
             "not-reachable line appeared later than 10 s after the signal"
@@ -213,7 +213,7 @@ final class MaxMacApprovalUITests: XCTestCase {
     }
 
     /// The composer takes text while maxd is unreachable in a chat that
-    /// exists (#402, `docs/architecture/apps.md` "Writing while Max is
+    /// exists (#402, `docs/architecture/apps/offline-composer.md` "Writing while Max is
     /// unreachable"): enabled, and typed text lands in it.
     @MainActor
     private func assertComposerWritableOffline(in app: XCUIApplication) {

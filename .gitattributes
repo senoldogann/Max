@@ -1,4 +1,6 @@
 # Merge drivers; register them once per clone with engine/scripts/setup_merge_drivers.sh.
+# A pattern without a slash matches in every folder: every string catalog (MaxKit's per-feature
+# tables, the apps' own) merges key by key.
 *.xcstrings merge=xcstrings
 engine/openapi.json merge=generated
 engine/tests/evals/prompt_surface/** merge=generated

@@ -4,11 +4,37 @@
   "Allow" dialog and schedules run unattended. The owner signs in to sites inside Max's Chrome window. Max's
   Chrome uses the real macOS Keychain key (`Chrome Safe Storage`): the launch drops Playwright's default
   `--use-mock-keychain` and `--password-store=basic` switches, so the profile's cookies are not encrypted
-  with the public mock key and copied owner cookies decrypt under the shared key. A cookie
-  import adapter exists (`browser/profile/import_cookies.py`: it copies the owner's Chrome cookie files while
-  Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Max
-  does not attach to the owner's running Chrome: runs stay in Max's own profile, each run in its own tabs under the
-  one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
+  with the public mock key and copied owner cookies decrypt under the shared key. The profile records which keychain
+  it was written with in a marker (`browser/profile/keychain.py`); a profile without one infers it from the channel
+  (branded Chrome is the system key, the bundled Chromium the mock one), and every launch reads the marker, so a
+  profile is always read with the key it was written with. The owner can import their Chrome sign-ins from Mac
+  Settings › Browser (behind the `chrome_sign_in_import` version feature): the route, which needs the Mac's own token, closes the runs'
+  idle session, copies only the cookie files (with their SQLite sidecars) from the owner's Chrome profile while that
+  Chrome is quit — never `Local Storage`, passwords or card data: seeding stays cookies-only (`docs/vault.md` (c)) —
+  (refusing while either Chrome holds its profile, and before copying anything when a cookie file is over the
+  64 MiB per-file cap in `browser/profile/import_cookies.py`), marks Max's profile `system`, and ends by counting the cookies
+  Max's Chrome can read back, which is the count Settings shows; cookie values are never read or logged. The import
+  starts only after the owner confirms a dialog that says to click "Allow", never "Always Allow", on the Keychain
+  prompt and warns that Max's browser will then be signed in as the owner on those sites. While a run is using the
+  browser or a browser lesson's tab is open, the import and the sign-in window answer 409 and close nothing — a run
+  or lesson never loses its page under it — and Settings shows that reason. The sign-in route keeps the browser's
+  lifecycle lock until the window's Chrome holds the profile (bounded), so no browser action launches the runs'
+  Chrome on it in between; if the bound runs out it answers `opened=false` with reason `window_hold_timeout`
+  rather than claiming a window that may never have started, and a cancelled import or window request keeps the
+  lock until its thread work has finished, so nothing races a half-done import. The same pane opens an ordinary sign-in window — plain Chrome on Max's
+  profile with no automation switches and the marker's keychain switches — so the owner can sign in where automated
+  browsers are refused, and the runs' session then uses that sign-in once the window is quit. Before every start on
+  the profile its preferences say the last run crashed (`browser/profile/preferences.py`, with `--hide-crash-
+  restore-bubble`), so session cookies — imported or signed in — survive the start instead of being deleted by it.
+  This is a trade-off: session-only cookies, such as a bank's sign-in, never end on Max's profile and stay valid
+  until the site expires them or the owner signs out or erases, so Max's browser stays signed in longer than the
+  owner's own Chrome would.
+  The same preferences turn Chrome's own password, card and address saving and filling off before every start
+  (`docs/vault.md` (c)), so nothing the owner types in the sign-in window is saved there and filled into a run's
+  page. Neither the import nor the sign-in window starts while the owner's erase runs, and an erase that finds a
+  Chrome still holding the profile names it in `failed_paths`.
+  Max does not attach to the owner's running Chrome: runs stay in Max's own profile, each run in its own tabs
+  under the one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
   through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns
@@ -185,6 +211,49 @@ never judged is withheld as after an act, and then whether the text showed is no
 soon as the tab reaches such a page, so its length says nothing about that page either. History, tabs and
 viewport are input tools under owner control, and a sequence that used them is not saved as a browser action.
 
+## The owner's own Safari, and a made login (task 634)
+
+Max's browser is Chrome on its own profile. Some work has to happen where the owner is already signed in, so
+`safari_open`, `safari_read` and `safari_act` drive the owner's Safari through AppleScript and Safari's
+`do JavaScript`, one tab per run. A window and an index only name a place, so the run's tab carries a marker:
+a random token per pin that the page script keeps in the page's `sessionStorage` and window, and checks before
+it reads, writes or does anything. A tab without it (a fresh pin, or the run's tab after it went to another
+site) is taken on only while the window's other tabs stand as they did at the run's last look (a digest of
+their addresses and its index, never the addresses themselves), so a tab closed or moved before the run's own,
+which shifts its index onto a tab of the owner's, is refused as lost; a step never takes a tab on.
+`safari_open` loads an address into the tab Max opened for the run while it still shows what Max last saw
+there and still carries the marker, else into a new tab, never over a tab the owner had open. `safari_read`
+returns the tab's address, title, its interactive elements with refs (`s1`, `s2`, … kept in the page's window,
+so a ref survives from one read to the next and dies with the navigation) and the start of its visible text,
+250 elements and 6,000 characters. `safari_act` takes up to ten steps — click, fill, select, check, uncheck,
+press — each naming a ref from the latest read, and returns the page's answer for each and where the tab
+settled. The gate judges every step on the tab's address (room `web_browsing`): an Ask asks, a Block refuses,
+and the read is a gated look, judged again on the address it read when the tab went on since. A step runs only while the tab still shows the address Max read; a tab that
+moved or closed is reported, never acted on, and a page that shows no page any more is read again first.
+`url` is http or https without credentials, never maxd's own pages. No step types into a password or
+one-time-code field: the page's mark for the field (a password input, or its `current-password`,
+`new-password` or `one-time-code` autocomplete token, or text masked by `-webkit-text-security`) refuses the
+step with the same words `browser_act` uses, and the page script refuses it again at the step from what the
+field is then. The value of such a field, or of a card field (a `cc-*` token), never leaves the page: the read
+says only that it is filled, and the view drops a value the page sends anyway. Results are page text, so the conversation is marked tainted like any browser read.
+
+Safari needs two settings the owner turns on once, never Max: macOS's Automation permission for Max to send
+Apple events to Safari, and Safari's "Allow JavaScript from Apple Events" (Settings › Advanced, “Show
+features for web developers”, then Settings › Developer). Without either, the tool says which one and stops;
+no setting is changed by Max.
+
+`browser_create_login` makes a new account's password with `secrets` (20 characters, one of each class, no
+`l`, `1`, `O`, `0` or `I`), keeps the login in the vault for the page's host and the username the model passes,
+and fills the sign-up form's password field and its repeat field through the vault fill path, which checks
+the field in its own frame. The model never chooses, sees or records the password: it is held as a secret
+before either field is filled, so a page echo of it is redacted and a screenshot on that host is refused. It
+always asks, Full Auto included, and the vault must be available: the password goes into the Keychain before
+the page is touched, so an unavailable vault refuses with nothing typed. The login's row is added only once
+every field filled, in one transaction with the removal of the login it replaces; a fill that fails empties
+the fields already filled and takes the password back, so the old login stays and no form keeps a password
+nothing kept. A login that already exists for the host and username is refused unless `replace` is true, and only a
+`https` page on the default port is filled. The trail records the made login and its length, never its value.
+
 ## Max's pointer in the page
 
 While a run drives a tab, the page shows Max's own pointer: a Max-blue arrow with a white edge, a soft halo,
@@ -222,8 +291,10 @@ origin and path, and re-resolves a single, unambiguous control before each
 step. It uses the same browser tools and current approval gate as a model
 step, including owner take-over, Stop and current permission policy. Prior
 approval is never reused. If the page changed, a step was refused, or the
-owner took control, Max stops and shows the latest page state it was permitted
-to read. A partially executed action is not automatically repeated.
+owner took control, Max stops the replay; a replay call that was waiting on
+the owner then returns look-first after the hand-back (task 597), and a
+scheduled replay waits the hold out before the provider turn starts. A
+partially executed action is not automatically repeated.
 
 An unchanged recurring schedule can use a recipe only after two distinct
 successful firings produced the same supported sequence. Only a form value

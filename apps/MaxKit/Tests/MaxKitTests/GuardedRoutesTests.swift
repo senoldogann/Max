@@ -60,6 +60,18 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.saveBrowserTeach(lessonID: Self.lesson, name: "lesson", engine: engine)
             }
+        case "GET /v1/media/{media_id}":
+            return GuardedCall(request: "GET /v1/media/abc123") { client, engine in
+                _ = try await client.cardPicture(id: "abc123", engine: engine)
+            }
+        case "POST /v1/browser/import-chrome":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.importChromeSignIns(engine: engine)
+            }
+        case "POST /v1/browser/sign-in-window":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.openSignInWindow(engine: engine)
+            }
         case "POST /v1/runs/{run_id}/resume":
             // The engine sees the filled-in path, not the route template.
             return GuardedCall(request: "POST /v1/runs/run-old/resume") { client, engine in
@@ -80,6 +92,30 @@ final class GuardedRoutesTests: XCTestCase {
         case "GET /v1/runs/{run_id}/steps":
             return GuardedCall(request: "GET /v1/runs/run-old/steps") { client, engine in
                 _ = try await client.listRunSteps(runID: "run-old", engine: engine)
+            }
+        case "GET /v1/privacy/chrome-history":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.chromeHistoryStatus(engine: engine)
+            }
+        case "PUT /v1/privacy/chrome-history/consent":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.setChromeHistoryConsent(enabled: true, engine: engine)
+            }
+        case "POST /v1/privacy/chrome-history/import":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.importChromeHistory(engine: engine)
+            }
+        case "POST /v1/permissions/request":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.requestPermission(.calendar, engine: engine)
+            }
+        case "GET /v1/library":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.library(limit: 1, engine: engine)
+            }
+        case "GET /v1/needs-you":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.needsYou(engine: engine)
             }
         default:
             return nil

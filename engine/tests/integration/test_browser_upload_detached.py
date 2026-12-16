@@ -73,7 +73,7 @@ def test_a_chooser_from_a_never_attached_input_takes_the_files(tmp_path: Path) -
             page = tmp_path / "upload.html"
             page.write_text(_NEVER_ATTACHED)
             await service.session()
-            await service.view(ask_risky.run_id).navigate(page.as_uri())
+            await service.view(ask_risky.run_id, str).navigate(page.as_uri())
             looked = await tools.look(ask_risky, {})
             assert not looked.is_error, looked.text
             acted = await tools.act(
@@ -120,7 +120,7 @@ def test_a_ref_to_a_detached_input_is_refused_saying_why(tmp_path: Path) -> None
             page = tmp_path / "upload.html"
             page.write_text(_ATTACHED)
             await service.session()
-            await service.view(ask_risky.run_id).navigate(page.as_uri())
+            await service.view(ask_risky.run_id, str).navigate(page.as_uri())
             looked = await tools.look(ask_risky, {})
             assert not looked.is_error, looked.text
             target = ref(looked.text, "button", "Attachment")

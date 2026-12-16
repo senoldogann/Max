@@ -12,9 +12,11 @@ from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetailKind,
     ApprovalIcon,
+    ApprovalScope,
     ApprovalStatus,
     ApprovalTitleKey,
     DecidedCredentialKind,
+    ScopeNotOfferedError,
 )
 from maxd.diagnostics.current import request_id_of
 from maxd.response_model import ResponseModel
@@ -81,17 +83,27 @@ class ApprovalOut(ResponseModel):
     title_args: ApprovalTitleArgsOut = ApprovalTitleArgsOut()
     icon: ApprovalIcon = "generic"
     details: list[ApprovalDetailOut] = []  # noqa: RUF012 - pydantic copies the default
+    #: The "Always allow this site" offer (task 246): the exact
+    #: ``scheme://host`` a rule would name, null when the card carries
+    #: no offer. Additive optional; listed in optional-response-fields.
+    always_allow_site: str | None = None
+    scope_offered: bool = False
 
 
 class DecisionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     allow: StrictBool
+    #: How far an allow reaches (task 392); unoffered ``run`` is 422.
+    scope: ApprovalScope = "once"
     #: The device proof an allow carries when the deciding device has
     #: an enrolled proof key (task 215). A deny never needs one, and a
     #: device with no key sends none either way: once any device has a
     #: key, a paired device without one cannot allow (task 279).
     proof: ProofBody | None = None
+    #: "Always allow this site" (task 246): with an allow, store the
+    #: card's per-site Web rule; a card never offered one stores nothing.
+    always_allow_site: StrictBool = False
 
 
 class ApprovalFilter(BaseModel):
@@ -129,7 +141,15 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
                 device_id,
                 proof,
                 request_id_of(request.headers.get("x-max-request-id")),
+                always_allow_site=body.always_allow_site,
+                scope=body.scope,
             )
+        except ScopeNotOfferedError:
+            detail = {
+                "code": "scope_not_offered",
+                "error": "This approval did not offer allowing for the whole run.",
+            }
+            raise HTTPException(status_code=422, detail=detail) from None
         except DeviceKeyRequiredError:
             # Some device has a proof key, so a bearer alone no longer
             # allows: this device has none and must enroll one first.

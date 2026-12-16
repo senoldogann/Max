@@ -120,7 +120,7 @@ final class ActivityTitleTests: XCTestCase {
     /// machine's locale, so this test pins the key's English value.
     func testTitleKindErrorDescriptionIsEnglishInEnglishLocale() {
         XCTAssertEqual(
-            englishString("the activity feed returned an unknown title kind: \("named")"),
+            englishString("the activity feed returned an unknown title kind: \("named")", table: "Localizable"),
             "the activity feed returned an unknown title kind: named"
         )
     }
@@ -147,6 +147,6 @@ final class ActivityTitleTests: XCTestCase {
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }
