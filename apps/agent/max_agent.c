@@ -57,7 +57,11 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+
+#define START_WINDOW_SECONDS 600
+#define START_LIMIT 3
 
 static const int HANDED_ON[] = {SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2};
 /* Darwin's pid_t fits in sig_atomic_t; the handler sees an atomic value. */
@@ -151,6 +155,126 @@ static bool open_log(const char *home) {
     close(log);
   }
   return true;
+}
+
+static int open_private(const char *path, int flags) {
+  int fd = open(path, flags | O_NOFOLLOW | O_CLOEXEC, 0600);
+  if (fd >= 0 && fchmod(fd, 0600) != 0) {
+    int reason = errno;
+    close(fd);
+    errno = reason;
+    return -1;
+  }
+  return fd;
+}
+
+static bool write_all(int fd, const char *data, size_t size) {
+  size_t written = 0;
+  while (written < size) {
+    ssize_t count = write(fd, data + written, size - written);
+    if (count > 0) {
+      written += (size_t)count;
+      continue;
+    }
+    if (count < 0 && errno == EINTR) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+/* Task 838: logs and persists the ten-minute MaxAgent start rate; more than
+ * START_LIMIT starts leaves a private marker in the data dir for maxd to push. */
+static void record_start_rate(const char *home) {
+  char directory[PATH_MAX], ledger[PATH_MAX], data[PATH_MAX], marker[PATH_MAX];
+  if (snprintf(directory, sizeof directory, "%s/Library/Logs/Max", home) >=
+          (int)sizeof directory ||
+      snprintf(ledger, sizeof ledger, "%s/agent-starts", directory) >=
+          (int)sizeof ledger ||
+      snprintf(data, sizeof data, "%s/Library/Application Support/Max", home) >=
+          (int)sizeof data ||
+      snprintf(marker, sizeof marker, "%s/engine-crash-loop", data) >=
+          (int)sizeof marker) {
+    fprintf(stderr, "MaxAgent: cannot record start rate: path too long\n");
+    return;
+  }
+  time_t now = time(NULL);
+  time_t cutoff = now - START_WINDOW_SECONDS;
+  struct tm utc, cutoff_utc;
+  char now_iso[32], cutoff_iso[32];
+  if (now == (time_t)-1 || gmtime_r(&now, &utc) == NULL || gmtime_r(&cutoff, &cutoff_utc) == NULL ||
+      strftime(now_iso, sizeof now_iso, "%Y-%m-%dT%H:%M:%SZ", &utc) == 0 ||
+      strftime(cutoff_iso, sizeof cutoff_iso, "%Y-%m-%dT%H:%M:%SZ", &cutoff_utc) == 0) {
+    fprintf(stderr, "MaxAgent: cannot record start rate: time\n");
+    return;
+  }
+  int fd = open_private(ledger, O_RDWR | O_CREAT);
+  if (fd < 0) {
+    fprintf(stderr, "MaxAgent: cannot record start rate: %s\n", strerror(errno));
+    return;
+  }
+  char buffer[8192];
+  ssize_t got = read(fd, buffer, sizeof buffer - 1);
+  if (got < 0) {
+    fprintf(stderr, "MaxAgent: cannot record start rate: %s\n", strerror(errno));
+    close(fd);
+    return;
+  }
+  buffer[got] = '\0';
+  char kept[8192];
+  size_t used = 0;
+  int starts = 0;
+  const char *cursor = buffer;
+  while (*cursor != '\0') {
+    const char *end = strchr(cursor, '\n');
+    if (end == NULL) {
+      break;
+    }
+    size_t length = (size_t)(end - cursor);
+    if (length == strlen(now_iso) && cursor[10] == 'T' && cursor[19] == 'Z' &&
+        strncmp(cursor, cutoff_iso, length) >= 0 && strncmp(cursor, now_iso, length) <= 0 &&
+        used + length + 1 < sizeof kept) {
+      memcpy(kept + used, cursor, length);
+      kept[used + length] = '\n';
+      used += length + 1;
+      starts++;
+    }
+    cursor = end + 1;
+  }
+  size_t now_length = strlen(now_iso);
+  if (used + now_length + 1 >= sizeof kept) {
+    fprintf(stderr, "MaxAgent: cannot record start rate: ledger full\n");
+    close(fd);
+    return;
+  }
+  memcpy(kept + used, now_iso, now_length);
+  kept[used + now_length] = '\n';
+  used += now_length + 1;
+  starts++;
+  if (lseek(fd, 0, SEEK_SET) < 0 || ftruncate(fd, 0) != 0 ||
+      !write_all(fd, kept, used)) {
+    fprintf(stderr, "MaxAgent: cannot record start rate: %s\n", strerror(errno));
+    close(fd);
+    return;
+  }
+  close(fd);
+  fprintf(stderr, "MaxAgent: start_rate starts_last_10m=%d threshold=%d\n", starts,
+          START_LIMIT);
+  if (starts > START_LIMIT) {
+    int mark = open_private(marker, O_WRONLY | O_CREAT | O_TRUNC);
+    if (mark < 0) {
+      fprintf(stderr, "MaxAgent: cannot mark crash loop: %s\n", strerror(errno));
+      return;
+    }
+    char count[32];
+    int count_length = snprintf(count, sizeof count, "%d\n", starts);
+    if (count_length < 0 || (size_t)count_length >= sizeof count ||
+        !write_all(mark, count, (size_t)count_length)) {
+      fprintf(stderr, "MaxAgent: cannot mark crash loop: %s\n", strerror(errno));
+    }
+    close(mark);
+  }
 }
 
 /* Writes "<name>=<value>" into buffer; false when it does not fit. */
@@ -248,6 +372,7 @@ int main(void) {
   if (engine_lock < 0) {
     return 75;
   }
+  record_start_rate(account->pw_dir);
   if (access(program, X_OK) != 0) {
     fprintf(stderr, "MaxAgent: cannot execute %s: %s\n", program, strerror(errno));
     return 78;
