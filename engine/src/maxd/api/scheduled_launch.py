@@ -27,7 +27,8 @@ from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.store import ConversationStore, Run
 from maxd.store.conversations import Message
 from maxd.store.goals import ScheduleStore
-from maxd.store.run_resume import resume_note_for
+from maxd.store.run_resume import resume_note_for, resume_origins, resume_root
+from maxd.store.scheduled_retry_claims import scheduled_retry_origin
 
 #: Builds the run plan for a history: ``RunPlans.chat_plan``.
 type ChatPlan = Callable[
@@ -95,7 +96,15 @@ def scheduled_claim(
             f"Scheduled run requires {run.provider}; Max is configured for {configured_provider}.",
             False,
         )
-    messages = ConversationStore(database_path).list_messages(run.require_conversation_id())
+    chat = run.require_conversation_id()
+    messages = ConversationStore(database_path).list_messages(chat)
+    note = resume_note_for(database_path, run.id)
+    answered = run.id
+    if note is not None and (original := scheduled_retry_origin(database_path, run.id)):
+        answered = resume_root(resume_origins(database_path, chat), original)
+        # A missing legacy prompt may use the resume note, never later owner turns.
+        if not any(m.run_id == answered and m.role == "user" for m in messages):
+            messages = []
     turns = bounded_scheduled_history(
         [
             HistoryTurn(
@@ -107,7 +116,7 @@ def scheduled_claim(
                 ).text,
                 message.kind == "scheduled_event",
             )
-            for message in history_up_to(messages, run.id)
+            for message in history_up_to(messages, answered)
         ]
     )
     history = [ChatMessage(turn.role, turn.text) for turn in turns]
@@ -115,7 +124,6 @@ def scheduled_claim(
     # its own: the original slot's prompt is the last user turn, and the
     # note stored with the claim briefs the run. The provider still
     # needs the history to end with a user turn.
-    note = resume_note_for(database_path, run.id)
     if note is not None and (not history or history[-1].role != "user"):
         history.append(ChatMessage("user", "Continue the interrupted task."))
     zone = partial(str, schedule.timezone) if schedule is not None else system_zone

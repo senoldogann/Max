@@ -15,6 +15,7 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 
+from maxd.agent.resume_note import CUT_OFF_CODES
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.chat_history import current_chat_attachments
 from maxd.api.go_run import PublicGoPrompt
@@ -147,7 +148,7 @@ class ScheduledRuns:
             logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
 
     async def watchdog_ended_schedule(self, run: Run, event: Error) -> None:
-        """Account for a watchdog ending and retry an eligible timeout.
+        """Account for a watchdog ending and check the shared retry eligibility.
 
         A timeout (``timed_out``) and a progress stop (``no_progress``,
         task 370) both end the run here, outside ``execute_run``; without
@@ -165,10 +166,9 @@ class ScheduledRuns:
         schedule_failures = await asyncio.to_thread(
             record_schedule_outcome, self._path, run, event, False
         )
-        if event.code == "timed_out":
-            # The cancelled task ran its done callback before the timeout
-            # committed. Only the winning finalization reaches this hook.
-            await self._retry.timeout_ended(run.id)
+        if event.code in CUT_OFF_CODES:
+            # The done callback preceded the durable watchdog ending.
+            await self._retry.watchdog_ended(run.id)
         notify = self._broker.notify
         if notify is None:
             return

@@ -95,8 +95,8 @@ class ScheduledRetry:
             self._arm(retry)
         self.poke()
 
-    async def timeout_ended(self, run_id: str) -> None:
-        """Check the durable timeout off the loop, then arm only its own timer."""
+    async def watchdog_ended(self, run_id: str) -> None:
+        """Use normal eligibility off the loop, then arm only this run's timer."""
         retry = await asyncio.to_thread(self._claim_on_end, run_id)
         if retry is not None:
             self._arm(retry)

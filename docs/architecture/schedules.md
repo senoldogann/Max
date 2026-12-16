@@ -60,7 +60,9 @@
   it still happens once only; with an outward call there is no automatic retry and the owner
   resumes by hand. When the retry fires it re-checks that the cut-off run is still the newest in
   its chat; if anything ran there since (the owner, another slot), it is skipped, the claim is
-  marked spent with `skipped = 'chat_moved_on'`, and nothing re-runs the old task. There is no
+  marked spent with `skipped = 'chat_moved_on'`, and nothing re-runs the old task. The chat
+  claim rechecks this before starting a queued automatic retry after Hold; a valid scheduled
+  retry always uses the original turn, never a later owner message. There is no
   retry under OpenCode Go. Stop everything spends pending retries and eligible watchdog endings
   it joins, without turning off their schedules or preventing manual Resume.
   The retry is a second run of the consumed slot, never a second slot, and its

@@ -4,6 +4,7 @@ import asyncio
 import logging
 import sqlite3
 import threading
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -17,7 +18,7 @@ from maxd.api.run_watchdogs import StopOutcome
 from maxd.api.scheduled_retry import ScheduledRetry
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
-from maxd.store import ConversationStore, Run, RunStore
+from maxd.store import ConversationStore, Run, RunStore, connect
 from maxd.store.chat_queue import accept_chat_message
 from maxd.store.goals import ScheduleStore
 from maxd.store.run_resume import PendingRetry, pending_retries, scheduled_cut_off_candidates
@@ -272,8 +273,9 @@ def test_stop_everything_spends_the_claim_from_a_watchdog_it_joins(
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("spend_fails", [False, True])
 def test_failed_snapshot_arms_a_claim_committed_after_cancellation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spend_fails: bool
 ) -> None:
     """Task 800 follow-up: a genuinely unselected watchdog claim lost its timer."""
 
@@ -288,12 +290,17 @@ def test_failed_snapshot_arms_a_claim_committed_after_cancellation(
             return claim(path, run_id, note, due_at)
 
         async def finish_claim_after_spend(retry: ScheduledRetry, ids: tuple[str, ...]) -> None:
-            await spend(retry, ids)
-            assert ids == () and pending_retries(case.settings.database_path) == []
+            assert ids == ()
+            if not spend_fails:
+                await spend(retry, ids)
+            assert pending_retries(case.settings.database_path) == []
             assert case.launcher.stopping()
             allow_claim.set()
             assert await case.launcher.stop(case.run_id, reason="owner") == "stopped"
             assert case.launcher.armed == frozenset()
+            if spend_fails:
+                _lock_spend_writer(monkeypatch)
+                await spend(retry, ids)
 
         monkeypatch.setattr(scheduled_retry, "claim_scheduled_retry", late_claim)
         monkeypatch.setattr(ScheduledRetry, "spend_for_stop", finish_claim_after_spend)
@@ -304,7 +311,8 @@ def test_failed_snapshot_arms_a_claim_committed_after_cancellation(
             case.terminal.release.set()
             assert await asyncio.to_thread(ready.wait, HANG_GUARD_SECONDS)
             _fail_snapshot(monkeypatch)
-            with pytest.raises(sqlite3.OperationalError, match="snapshot read failed"):
+            expected = "locked" if spend_fails else "snapshot read failed"
+            with pytest.raises(sqlite3.OperationalError, match=expected):
                 await case.launcher.stop_all()
             [pending] = pending_retries(case.settings.database_path)
             assert pending.original_run_id == case.run_id
@@ -322,3 +330,22 @@ def test_failed_snapshot_arms_a_claim_committed_after_cancellation(
             await case.close()
 
     asyncio.run(scenario())
+
+
+def _lock_spend_writer(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = scheduled_retry.stop_scheduled_retries
+
+    def no_wait(path: Path) -> sqlite3.Connection:
+        connection = connect(path)
+        connection.execute("PRAGMA busy_timeout = 0")
+        return connection
+
+    def locked(
+        path: Path, ids: tuple[str, ...], provider: str, stopped_at: datetime
+    ) -> tuple[str, ...]:
+        with closing(connect(path)) as writer, writer, monkeypatch.context() as scope:
+            writer.execute("BEGIN IMMEDIATE")
+            scope.setattr("maxd.store.stop_scheduled_retries.connect", no_wait)
+            return original(path, ids, provider, stopped_at)
+
+    monkeypatch.setattr(scheduled_retry, "stop_scheduled_retries", locked)
