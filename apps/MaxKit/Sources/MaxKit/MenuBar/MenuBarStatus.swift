@@ -57,14 +57,15 @@ public enum MenuBarStatus: Equatable, Sendable {
         }
     }
 
-    /// The tint of the glyph. The status words stay `textPrimary`, so an
-    /// idle Max does not read as disabled.
-    public var tint: MaxTheme.ColorToken {
+    /// The status dot badged on the monochrome glyph in the panel, or
+    /// nil before the first poll, when nothing is known yet. The glyph
+    /// and the status words stay `textPrimary`.
+    public var statusDot: MaxTheme.ColorToken? {
         switch self {
-        case .unknown: return .textTertiary
-        case .idle: return .textSecondary
+        case .unknown: return nil
+        case .idle: return .statusGreen
         case .working: return .statusBlue
-        case .needsYou: return .badgeYellow
+        case .needsYou: return .statusAmber
         case .notRunning: return .destructive
         }
     }

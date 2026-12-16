@@ -87,6 +87,13 @@ public enum NotificationReplySendOutcome: Equatable, Sendable {
 /// open) and a 5xx (maxd restarting, 503 while it stops) keep it, unlike
 /// an approval answer, which must not be retried against a decided
 /// approval. A 426 arrives as `.updateNeeded`, never as `.http(426)`.
+///
+/// An answer that does not decode (`.decodingFailed`) or does not prove
+/// itself (`.invalidResponse`) also keeps it (task 754): the PUT is
+/// checked before its body is decoded, so either can arrive after maxd
+/// accepted the message, and dropping the entry would drop the id with
+/// it — the owner writing the words again would make a second message.
+/// Replaying the same id is safe whether or not the first PUT landed.
 public func notificationReplySendOutcome(for error: Error) -> NotificationReplySendOutcome {
     guard let clientError = error as? MaxClientError else { return .retryLater }
     if isConnectionError(clientError) { return .retryLater }
@@ -95,9 +102,9 @@ public func notificationReplySendOutcome(for error: Error) -> NotificationReplyS
         return .retryLater
     case .http(let statusCode, _):
         return statusCode >= 500 ? .retryLater : .refused
-    case .tailnetUnreachable:
+    case .tailnetUnreachable, .invalidResponse, .decodingFailed:
         return .retryLater
-    case .policy, .invalidResponse, .invalidURL, .decodingFailed, .streamEndedEarly, .deviceTokenRejected:
+    case .policy, .invalidURL, .streamEndedEarly, .deviceTokenRejected:
         return .refused
     }
 }

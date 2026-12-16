@@ -772,6 +772,119 @@
         }
       }
     },
+    "/v1/turn-location": {
+      "get": {
+        "summary": "Get Turn Location",
+        "operationId": "get_turn_location_v1_turn_location_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnLocationSetting"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Turn Location",
+        "operationId": "set_turn_location_v1_turn_location_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TurnLocationSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnLocationSetting"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/located-messages/{message_id}": {
+      "put": {
+        "summary": "Put Located Message",
+        "operationId": "put_located_message_v1_conversations__conversation_id__located_messages__message_id__put",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid4",
+              "title": "Message Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocatedMessageBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRun"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/runs/{run_id}/events": {
       "get": {
         "summary": "Run Events",
@@ -1297,28 +1410,6 @@
           "content": {
             "application/json": {
               "schema": {
-                "$defs": {
-                  "ProofBody": {
-                    "additionalProperties": false,
-                    "description": "The proof a loosening PATCH carries; extra fields are refused.\n\nOne shape for every loosening route (``docs/device-proof.md``\nsection 3): the client sends only the new value and this object.",
-                    "properties": {
-                      "challenge_id": {
-                        "title": "Challenge Id",
-                        "type": "string"
-                      },
-                      "signature": {
-                        "title": "Signature",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "challenge_id",
-                      "signature"
-                    ],
-                    "title": "ProofBody",
-                    "type": "object"
-                  }
-                },
                 "additionalProperties": false,
                 "properties": {
                   "value": {
@@ -1332,7 +1423,7 @@
                   "proof": {
                     "anyOf": [
                       {
-                        "$ref": "#/$defs/ProofBody"
+                        "$ref": "#/components/schemas/ProofBody"
                       },
                       {
                         "type": "null"
@@ -1806,6 +1897,100 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/schedules/{schedule_id}/run": {
+      "post": {
+        "summary": "Run Schedule Now",
+        "operationId": "run_schedule_now_v1_schedules__schedule_id__run_post",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Schedule Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleRunNowOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/schedules/{schedule_id}/runs": {
+      "get": {
+        "summary": "List Schedule Runs",
+        "operationId": "list_schedule_runs_v1_schedules__schedule_id__runs_get",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Schedule Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScheduleRunOut"
+                  },
+                  "title": "Response List Schedule Runs V1 Schedules  Schedule Id  Runs Get"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -2315,6 +2500,7 @@
             "required": true,
             "schema": {
               "enum": [
+                "identity",
                 "soul",
                 "memory"
               ],
@@ -2356,6 +2542,7 @@
             "required": true,
             "schema": {
               "enum": [
+                "identity",
                 "soul",
                 "memory"
               ],
@@ -2569,6 +2756,89 @@
             }
           },
           "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/devices/me/live-activity-start-token": {
+      "put": {
+        "summary": "Put Start Token",
+        "operationId": "put_start_token_v1_devices_me_live_activity_start_token_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Start Token",
+        "description": "The app says it has no start token now (activities switched off).",
+        "operationId": "delete_start_token_v1_devices_me_live_activity_start_token_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/v1/runs/{run_id}/live-activity-token": {
+      "put": {
+        "summary": "Put Activity Token",
+        "operationId": "put_activity_token_v1_runs__run_id__live_activity_token_put",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenBody"
+              }
+            }
+          }
         },
         "responses": {
           "204": {
@@ -2974,6 +3244,14 @@
               }
             }
           },
+          "200": {
+            "description": "The same bytes are already stored under this id.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -2981,6 +3259,17 @@
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "*/*": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
               }
             }
           }
@@ -3002,10 +3291,13 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "The stored bytes with their stored media type.",
             "content": {
-              "application/json": {
-                "schema": {}
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -6441,6 +6733,37 @@
         "title": "LibraryItemOut",
         "description": "One library item: what it is, where it came from, when it landed."
       },
+      "LocatedMessageBody": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "location": {
+            "$ref": "#/components/schemas/TurnLocation"
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyToBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "location"
+        ],
+        "title": "LocatedMessageBody",
+        "description": "Body of PUT .../located-messages/{id} (task 460).\n\nIts own route, like the literal one: a field added to the message\nbodies would be a breaking change for a new app on an old engine,\nwhich refuses unknown fields. The route is guarded by the\n`turn_location` feature, so the phone sends here only when the\nengine lists it."
+      },
       "MailDraftItem": {
         "properties": {
           "id": {
@@ -6608,6 +6931,7 @@
       "MemoryFile": {
         "type": "string",
         "enum": [
+          "identity",
           "soul",
           "memory"
         ]
@@ -6892,6 +7216,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ReplyToOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnLocationOut"
               },
               {
                 "type": "null"
@@ -7183,6 +7517,9 @@
                 "type": "null"
               }
             ]
+          },
+          "esc_stop": {
+            "$ref": "#/components/schemas/Readiness"
           }
         },
         "type": "object",
@@ -7193,7 +7530,8 @@
           "calendar",
           "reminders",
           "full_disk_access",
-          "contacts"
+          "contacts",
+          "esc_stop"
         ],
         "title": "Permissions"
       },
@@ -7597,6 +7935,14 @@
         ],
         "title": "QuestionOption",
         "description": "One answer of a question. ``id`` is the number the owner taps."
+      },
+      "Readiness": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "needs_input_monitoring",
+          "unavailable"
+        ]
       },
       "RefusalReason": {
         "type": "string",
@@ -8103,6 +8449,18 @@
                 "type": "null"
               }
             ]
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           }
         },
         "additionalProperties": false,
@@ -8112,7 +8470,7 @@
           "kind"
         ],
         "title": "ScheduleCreate",
-        "description": "The create body: a Full Auto schedule carries a device proof.\n\nCreating in ``full_auto`` is a loosening (``docs/device-proof.md``\nsection 4): the proof rides beside the spec, never inside the\nstored row, so ``ScheduleOut`` does not carry it back."
+        "description": "The create body: a Full Auto schedule carries a device proof beside the spec.\n\nCreating in ``full_auto`` is a loosening (``docs/device-proof.md`` section 4). ``id`` is\nthe client's intent: a retry with it answers the schedule it made (task 761)."
       },
       "ScheduleCreator": {
         "type": "string",
@@ -8452,6 +8810,95 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SchedulePatch"
+      },
+      "ScheduleRunNowOut": {
+        "properties": {
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "schedule_id": {
+            "type": "string",
+            "title": "Schedule Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "started",
+              "queued"
+            ],
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "conversation_id",
+          "schedule_id",
+          "state"
+        ],
+        "title": "ScheduleRunNowOut",
+        "description": "The answer to Run now: the started run, or one waiting its turn."
+      },
+      "ScheduleRunOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "ScheduleRunOut",
+        "description": "One run of a schedule, newest first in its history."
       },
       "SchedulerHoldIn": {
         "properties": {
@@ -9588,6 +10035,89 @@
           "tool_error"
         ]
       },
+      "TurnLocation": {
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitude"
+          },
+          "accuracy_m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy M"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "title": "TurnLocation",
+        "description": "One turn's approximate location, as sent and as stored."
+      },
+      "TurnLocationOut": {
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "title": "Longitude"
+          },
+          "accuracy_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy M"
+          }
+        },
+        "type": "object",
+        "required": [
+          "latitude",
+          "longitude",
+          "accuracy_m"
+        ],
+        "title": "TurnLocationOut",
+        "description": "The approximate location a turn carried, as the apps read it (task 460).\n\nA separate model from :class:`maxd.turn_location.TurnLocation`, which a\nrequest body reads: a response model is never read from a request."
+      },
+      "TurnLocationSetting": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "TurnLocationSetting",
+        "description": "Whether the iPhone attaches its location to each message it sends."
+      },
       "UsageEvent": {
         "properties": {
           "type": {
@@ -9759,6 +10289,11 @@
             "title": "Push Available",
             "default": false
           },
+          "identity_file": {
+            "type": "boolean",
+            "title": "Identity File",
+            "default": false
+          },
           "features": {
             "anyOf": [
               {
@@ -9797,6 +10332,11 @@
             "type": "boolean",
             "title": "Always Allow Site",
             "default": true
+          },
+          "schedule_create_id": {
+            "type": "boolean",
+            "title": "Schedule Create Id",
+            "default": true
           }
         },
         "type": "object",
@@ -9806,13 +10346,15 @@
           "engine_build",
           "chat_queue",
           "push_available",
+          "identity_file",
           "attachment_limits",
           "goal_hierarchy",
           "reply_to",
-          "always_allow_site"
+          "always_allow_site",
+          "schedule_create_id"
         ],
         "title": "VersionOut",
-        "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``push_available`` is whether\nthis Mac is configured for APNs (key id, team id and topic set); the key\nitself is checked once at startup, and a bad key still logs\n``push_disabled``. The apps ask for notification permission only when it\nis true, so a Mac that sends no pushes says so instead of asking. The\nengine always sends it; the field carries a schema default only so that\nadding it is compatible with an app built against an engine without it.\n``features`` names the optional route families this engine has, so an app\nreaches one of those routes only when its name is listed and hides the\naction on a Mac that has not updated; an engine that predates it omits it.\n``attachment_limits`` is set when ``features`` lists ``attachments``.\n``conversation_change`` there says the engine serves\n``GET /v1/conversations/{id}/change``, so a device polls it only when the\nname is listed and never reads an older engine's unknown route as a\ndeleted chat."
+        "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``push_available`` is whether\nthis Mac is configured for APNs (key id, team id and topic set); the key\nitself is checked once at startup, and a bad key still logs\n``push_disabled``. The apps ask for notification permission only when it\nis true, so a Mac that sends no pushes says so instead of asking. The\nengine always sends it; the field carries a schema default only so that\nadding it is compatible with an app built against an engine without it.\n``identity_file`` is the same shape: true when this engine serves\nIDENTITY.md beside SOUL.md and MEMORY.md, so a newer app never asks an\nolder engine for a document it does not have (task 540).\n``features`` names the optional route families this engine has, so an app\nreaches one of those routes only when its name is listed and hides the\naction on a Mac that has not updated; an engine that predates it omits it.\n``attachment_limits`` is set when ``features`` lists ``attachments``.\n``conversation_change`` there says the engine serves\n``GET /v1/conversations/{id}/change``, so a device polls it only when the\nname is listed and never reads an older engine's unknown route as a\ndeleted chat."
       }
     }
   }

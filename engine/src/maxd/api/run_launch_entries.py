@@ -14,12 +14,13 @@ from maxd.api.run_private import PrivateRuns
 from maxd.api.run_reflection import MemoryBackgroundRuns, ReflectionWork
 from maxd.api.run_scheduled import ScheduledRuns
 from maxd.api.run_stop_all import StopAll
-from maxd.api.scheduled_queue import HookCall
+from maxd.api.scheduled_queue import HookCall, RunNowCall
 from maxd.api.text_job import TextJob
 from maxd.erase_gate import EraseGate
 from maxd.reply_to import ReplyTarget
 from maxd.schedules.due import DueSlot
 from maxd.store.chat_queue import SkillInvocation
+from maxd.turn_location import TurnLocation
 
 
 class LauncherEntries:
@@ -65,10 +66,11 @@ class LauncherEntries:
         skill: SkillInvocation | None = None,
         literal: bool = False,
         reply_to: ReplyTarget | None = None,
+        location: TurnLocation | None = None,
     ) -> str | None:
         self.refuse_when_closing()
         return self._chats.interactive(
-            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to
+            conversation_id, text, message_id, attachment_ids, skill, literal, reply_to, location
         )
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
@@ -99,3 +101,8 @@ class LauncherEntries:
         """Queue an admitted hook call (see ``ScheduledRuns.hook``); refused while closing."""
         self.refuse_when_closing()
         return self._schedules.hook(schedule_id, payload)
+
+    def run_now(self, schedule_id: str) -> RunNowCall:
+        """Queue an owner Run now (see ``ScheduledRuns.run_now``); refused while closing."""
+        self.refuse_when_closing()
+        return self._schedules.run_now(schedule_id)
