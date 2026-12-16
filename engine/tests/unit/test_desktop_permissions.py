@@ -109,3 +109,14 @@ def test_the_messages_automation_status_maps_without_guessing(
     assert automation_state(status) == state
     if sys.platform != "darwin":
         assert messages_automation() is None
+
+
+def test_recording_refusal_names_the_app_in_settings() -> None:
+    """Task 917: the owner sees Max, not the responsible launcher, under Screen Recording."""
+    mac = _Mac(True, False, False)
+    with pytest.raises(DesktopError) as caught:
+        require_ready(mac, mac)
+    assert str(caught.value) == (
+        "Allow Screen Recording for Max in "
+        "System Settings → Privacy & Security → Screen & System Audio Recording."
+    )
