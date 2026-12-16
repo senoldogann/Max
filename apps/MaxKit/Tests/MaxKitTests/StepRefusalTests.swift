@@ -239,6 +239,19 @@ final class StepRefusalTests: XCTestCase {
         XCTAssertEqual(stepRefusalTitleText(reminder, locale: turkish), "Anımsatıcı ekleme")
     }
 
+    func testScheduleWritesNameTheAction() {
+        let create = StepRefusal(
+            reason: .blockedByPolicy, titleKey: .scheduleCreate, titleArgs: ApprovalTitleArgs()
+        )
+        XCTAssertEqual(stepRefusalTitleText(create, locale: english), "Creating a schedule")
+        XCTAssertEqual(stepRefusalTitleText(create, locale: turkish), "Zamanlama oluşturma")
+        let delete = StepRefusal(
+            reason: .blockedByPolicy, titleKey: .scheduleDelete, titleArgs: ApprovalTitleArgs()
+        )
+        XCTAssertEqual(stepRefusalTitleText(delete, locale: english), "Deleting a schedule")
+        XCTAssertEqual(stepRefusalTitleText(delete, locale: turkish), "Zamanlama silme")
+    }
+
 
     /// Task 806: a generic title names the action from the tool's
     /// activity label instead of "This step"; a tool with no label

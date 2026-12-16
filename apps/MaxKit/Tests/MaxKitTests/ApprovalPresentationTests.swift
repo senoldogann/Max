@@ -126,6 +126,100 @@ final class ApprovalPresentationTests: ApprovalTestCase {
         XCTAssertEqual(rows[1], ApprovalDetailRow(label: "Konum", value: "Clinic"))
     }
 
+    func testScheduleTitlesNameCreateAndDeleteInBothLanguages() {
+        let english = Locale(identifier: "en_US")
+        let turkish = Locale(identifier: "tr")
+        XCTAssertEqual(ApprovalTitleKey(rawValue: "schedule_create"), .scheduleCreate)
+        XCTAssertEqual(ApprovalTitleKey(rawValue: "schedule_delete"), .scheduleDelete)
+        for (key, category, en, tr) in [
+            (ApprovalTitleKey.scheduleCreate, ApprovalCategory.memory, "Should Max create a schedule?",
+             "Max bir zamanlama oluştursun mu?"),
+            (ApprovalTitleKey.scheduleDelete, ApprovalCategory.delete, "Should Max delete a schedule?",
+             "Max bir zamanlamayı silsin mi?"),
+        ] {
+            XCTAssertEqual(approvalTitleText(
+                key: key, args: ApprovalTitleArgs(), category: category, locale: english
+            ), en)
+            XCTAssertEqual(approvalTitleText(
+                key: key, args: ApprovalTitleArgs(), category: category, locale: turkish
+            ), tr)
+        }
+    }
+
+    func testScheduleWhenRowsReadInWords() {
+        let english = Locale(identifier: "en_US")
+        let turkish = Locale(identifier: "tr")
+        let helsinki = TimeZone(identifier: "Europe/Helsinki")!
+        let istanbul = TimeZone(identifier: "Europe/Istanbul")!
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2
+        calendar.timeZone = helsinki
+        func when(_ value: String, _ zone: TimeZone, _ locale: Locale) -> String {
+            approvalScheduleWhenText(
+                "\(value) · Europe/Helsinki", deviceTimeZone: zone, calendar: calendar, locale: locale
+            )
+        }
+        XCTAssertEqual(
+            when("0 9 * * *", helsinki, turkish),
+            scheduleRecurrenceText(
+                ScheduleRecurrence(repeats: .daily, hour: 9, minute: 0), calendar: calendar,
+                locale: turkish
+            )
+        )
+        XCTAssertTrue(when("0 9 * * *", helsinki, turkish).hasPrefix("Her gün"))
+        XCTAssertTrue(when("0 9 * * *", istanbul, english).hasSuffix(" · Europe/Helsinki"))
+        XCTAssertEqual(
+            when("0 9 * * 1-5", helsinki, turkish),
+            scheduleRecurrenceText(
+                ScheduleRecurrence(repeats: .weekdays, hour: 9, minute: 0), calendar: calendar,
+                locale: turkish
+            )
+        )
+        XCTAssertEqual(
+            when("0 9 * * 1", helsinki, english),
+            scheduleRecurrenceText(
+                ScheduleRecurrence(repeats: .weekly, hour: 9, minute: 0, weekdays: [1]),
+                calendar: calendar, locale: english
+            )
+        )
+        XCTAssertEqual(
+            when("0 9 15 * *", helsinki, english),
+            scheduleRecurrenceText(
+                ScheduleRecurrence(repeats: .monthly, hour: 9, minute: 0, dayOfMonth: 15),
+                calendar: calendar, locale: english
+            )
+        )
+        XCTAssertEqual(when("*/30 * * * *", helsinki, english), "*/30 * * * *")
+    }
+
+    func testScheduleOneOffAndRowsLocalize() {
+        let helsinki = TimeZone(identifier: "Europe/Helsinki")!
+        let istanbul = TimeZone(identifier: "Europe/Istanbul")!
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = helsinki
+        let once = approvalScheduleWhenText(
+            "2026-12-17 15:00 · Europe/Helsinki", deviceTimeZone: istanbul, calendar: calendar,
+            locale: Locale(identifier: "en_US")
+        )
+        XCTAssertTrue(once.contains("17 Dec 2026") && once.hasSuffix(" · Europe/Helsinki"))
+        XCTAssertFalse(
+            approvalScheduleWhenText(
+                "2026-12-17 15:00 · Europe/Helsinki", deviceTimeZone: helsinki,
+                calendar: calendar, locale: Locale(identifier: "en_US")
+            ).contains("Europe/Helsinki")
+        )
+        let rows = approvalDetailRows(
+            [
+                ApprovalDetail(label: "Needs desktop", value: "false"),
+                ApprovalDetail(label: "When", value: "0 9 * * * · Europe/Helsinki"),
+            ],
+            locale: Locale(identifier: "tr")
+        )
+        XCTAssertEqual(rows[0].label, "Masaüstü gerekiyor")
+        XCTAssertEqual(rows[1].label, "Ne zaman")
+        XCTAssertTrue(rows[1].value.hasPrefix("Her gün"))
+    }
+
     func testBundleIDsReadAsAppNames() {
         XCTAssertEqual(displayName(forBundleID: "com.apple.Safari"), "Safari")
         XCTAssertEqual(displayName(forBundleID: "com.apple.mail"), "Mail")

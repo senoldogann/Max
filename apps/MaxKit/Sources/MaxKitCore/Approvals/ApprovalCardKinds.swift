@@ -73,6 +73,8 @@ public enum ApprovalTitleKey: OpenEnum {
     case goalUpdate
     case calendarCreateEvent
     case calendarCreateReminder
+    case scheduleCreate
+    case scheduleDelete
     case generic
     case unknown(String)
 
@@ -91,6 +93,8 @@ public enum ApprovalTitleKey: OpenEnum {
         case "goal_update": self = .goalUpdate
         case "calendar_create_event": self = .calendarCreateEvent
         case "calendar_create_reminder": self = .calendarCreateReminder
+        case "schedule_create": self = .scheduleCreate
+        case "schedule_delete": self = .scheduleDelete
         case "generic": self = .generic
         default: self = .unknown(rawValue)
         }
@@ -112,6 +116,8 @@ public enum ApprovalTitleKey: OpenEnum {
         case .goalUpdate: return "goal_update"
         case .calendarCreateEvent: return "calendar_create_event"
         case .calendarCreateReminder: return "calendar_create_reminder"
+        case .scheduleCreate: return "schedule_create"
+        case .scheduleDelete: return "schedule_delete"
         case .generic: return "generic"
         case .unknown(let raw): return raw
         }

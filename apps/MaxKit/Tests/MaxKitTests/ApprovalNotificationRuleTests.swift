@@ -17,8 +17,8 @@ final class ApprovalNotificationRuleTests: XCTestCase {
             XCTAssertTrue(approvalNotificationOffersAllow(key), key.rawValue)
         }
         for key: ApprovalTitleKey in [
-            .memoryAppend, .memoryEdit, .goalUpdate, .generic,
-            .unknown("schedule_create"), .unknown("a_newer_kind"),
+            .memoryAppend, .memoryEdit, .goalUpdate, .scheduleCreate, .scheduleDelete, .generic,
+            .unknown("a_newer_kind"),
         ] {
             XCTAssertFalse(approvalNotificationOffersAllow(key), key.rawValue)
         }
@@ -34,8 +34,8 @@ final class ApprovalNotificationRuleTests: XCTestCase {
         // every kind the notification may not allow, the row shows the
         // detail rows in full first.
         for key: ApprovalTitleKey in [
-            .memoryAppend, .memoryEdit, .goalUpdate, .generic,
-            .unknown("schedule_create"), .unknown("a_newer_kind"),
+            .memoryAppend, .memoryEdit, .goalUpdate, .scheduleCreate, .scheduleDelete, .generic,
+            .unknown("a_newer_kind"),
         ] {
             XCTAssertTrue(approvalListRowShowsDetails(key), key.rawValue)
         }
