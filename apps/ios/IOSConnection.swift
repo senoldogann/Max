@@ -197,13 +197,14 @@ enum IOSConnection {
 
 extension IOSConnection {
     /// The connection as the key a sheet follows, from MaxKit: a live one
-    /// with its token, one that is only away, or one only the owner can
-    /// bring back. A reconnect to the same engine still reads as a change
-    /// once it was away.
+    /// with its token and endpoint, one that is only away, or one only
+    /// the owner can bring back. A reconnect to the same engine still
+    /// reads as a change once it was away, and one onto another endpoint
+    /// reads as a change even while it stays connected.
     var key: ConnectionKey {
         switch self {
-        case .connected(_, let token):
-            return ConnectionKey(phase: .connected, token: token)
+        case .connected(let client, let token):
+            return ConnectionKey(phase: .connected, token: token, endpoint: client.endpoint)
         case .offline:
             return ConnectionKey(phase: .offline, token: nil)
         case .unpaired, .unavailable:

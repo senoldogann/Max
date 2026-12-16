@@ -34,7 +34,15 @@ struct IOSRootSheets: ViewModifier {
                 ProfileSheet(
                     connection: connection,
                     chatSession: chatSession,
-                    initialSegment: segment,
+                    // The root's one segment value: the sheet reads
+                    // the segment a push asked for and writes manual
+                    // changes back, so the root tracks what is shown
+                    // (task 433, slice 3). The captured item is only
+                    // the fallback while the sheet dismisses.
+                    segment: Binding(
+                        get: { profileSheetSegment ?? segment },
+                        set: { profileSheetSegment = $0 }
+                    ),
                     initialSoulFile: profileSoulFile,
                     onOpenConversation: onOpenConversation,
                     unavailableButton: unavailableButton {
@@ -42,9 +50,14 @@ struct IOSRootSheets: ViewModifier {
                         profileSheetSegment = nil
                     },
                     onVisibleSegment: { visible in
-                        guard profileSheetSegment == segment else { return }
+                        guard profileSheetSegment != nil else { return }
+                        // The opening segment is the first visible
+                        // one; manual changes and push switches move
+                        // only the visible segment after that.
                         profileReportSelection = ReportProfileSelection(
-                            openedOn: segment.reportSegment, visible: visible.reportSegment
+                            openedOn: profileReportSelection?.openedOn
+                                ?? visible.reportSegment,
+                            visible: visible.reportSegment
                         )
                     }
                 )

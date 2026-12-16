@@ -38,20 +38,24 @@ struct ApprovalDecisionRequest: Encodable, Equatable {
 }
 
 /// The create body: the spec's own fields with the device `proof`
-/// beside them (task 215). Nil sends no field, which is every Ask
-/// Risky create.
+/// beside them (task 215) and the create's intent `id` (task 761). Nil
+/// sends no field: every Ask Risky create has no proof, and an engine
+/// without `schedule_create_id` gets no intent.
 private struct ScheduleCreateRequest: Encodable {
     var spec: ScheduleSpec
     var proof: DeviceProof?
+    var intent: UUID?
 
-    private enum ProofKey: String, CodingKey {
+    private enum ExtraKey: String, CodingKey {
         case proof
+        case id
     }
 
     func encode(to encoder: Encoder) throws {
         try spec.encode(to: encoder)
-        var container = encoder.container(keyedBy: ProofKey.self)
+        var container = encoder.container(keyedBy: ExtraKey.self)
         try container.encodeIfPresent(proof, forKey: .proof)
+        try container.encodeIfPresent(intent?.uuidString.lowercased(), forKey: .id)
     }
 }
 
@@ -114,6 +118,13 @@ public actor MaxClient {
     /// shared log; tests pass one of their own, so a test trail never
     /// mixes with the app's.
     public nonisolated let diagnostics: DiagnosticsLog
+    /// Waits between two reconnects of the event stream.
+    let eventBackoffSleep: @Sendable (Duration) async throws -> Void
+
+    /// The endpoint this client talks to, as a name a screen can follow
+    /// to tell a reconnect onto another endpoint from the same one
+    /// (`ConnectionKey`). Reads only a constant, so it is nonisolated.
+    public nonisolated var endpoint: String { baseURL.absoluteString }
 
     /// Maximum number of times in a row the event stream is (re)opened
     /// without a new event arriving; a connection that delivered one
@@ -133,10 +144,24 @@ public actor MaxClient {
     public init(
         baseURL: URL, deviceToken: String, session: URLSession, diagnostics: DiagnosticsLog
     ) {
+        self.init(
+            baseURL: baseURL, deviceToken: deviceToken, session: session, diagnostics: diagnostics,
+            eventBackoffSleep: { try await Task.sleep(for: $0) }
+        )
+    }
+
+    /// `eventBackoffSleep` is how the event stream waits between two
+    /// reconnects; the public initializer sleeps for real, tests pass a
+    /// sleeper that returns at once.
+    init(
+        baseURL: URL, deviceToken: String, session: URLSession, diagnostics: DiagnosticsLog,
+        eventBackoffSleep: @escaping @Sendable (Duration) async throws -> Void
+    ) {
         self.baseURL = baseURL
         self.deviceToken = deviceToken
         self.session = session
         self.diagnostics = diagnostics
+        self.eventBackoffSleep = eventBackoffSleep
     }
 
     /// The pairing's name for the files the chat keeps on this device: the
@@ -355,12 +380,10 @@ public actor MaxClient {
         )
     }
 
-    /// Allows or denies one pending approval, carrying the device
-    /// `proof` when maxd requires one (task 215). maxd answers 403
-    /// `needs_device_proof` when this device has a proof key and the
-    /// proof is missing or invalid, 403 `needs_device_key` for an allow
-    /// from a paired device with no key while another device has one,
-    /// and 409 when the approval is no longer pending or its run has ended.
+    /// Allows or denies one pending approval. Plain approvals are
+    /// bearer-only (task 717): no proof is sent and no biometric prompt
+    /// runs; `proof` stays for a site-rule allow (task 246). maxd answers
+    /// 409 when the approval is no longer pending or its run has ended.
     /// `timeout` bounds the POST (`approvalDecisionTimeout(origin:)`); nil
     /// keeps the URL loading default every other write keeps.
     public func decideApproval(
@@ -402,11 +425,15 @@ public actor MaxClient {
     /// Creates a schedule. One born in Full Auto carries the device
     /// `proof` beside the spec (task 215); maxd answers 403
     /// `needs_device_proof` for a Full Auto create without a valid one.
+    /// Sending the same `intent` again answers the schedule the first
+    /// send made (task 761); maxd answers 409 for it with another spec.
+    /// Send one only to an engine that lists `schedule_create_id`.
     public func createSchedule(
-        _ spec: ScheduleSpec, proof: DeviceProof?
+        _ spec: ScheduleSpec, proof: DeviceProof?, intent: UUID?
     ) async throws -> Schedule {
         try await perform(
-            .post, path: "v1/schedules", body: ScheduleCreateRequest(spec: spec, proof: proof)
+            .post, path: "v1/schedules",
+            body: ScheduleCreateRequest(spec: spec, proof: proof, intent: intent)
         )
     }
 

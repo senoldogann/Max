@@ -4,8 +4,11 @@ import SwiftUI
 /// The feed page's content inside the Mac page frame
 /// (`docs/mac-design.md` step 6): finished scheduled work, newest
 /// first, grouped by day under the activity timeline's headers, each
-/// post row in the activity-row pattern — the 40 pt status tile, the
+/// post row in the activity-row pattern — the bare 40 pt status icon, the
 /// title, a one-line result and the finish time — in the page column.
+/// Task 662 makes it a post row for the data the engine sends today:
+/// time and ellipsis at the title's right, the result, a Discuss
+/// capsule; no image or heart, because a feed item carries neither.
 /// The frame supplies the title and the ellipsis Refresh.
 ///
 /// There is no feed prompt to lead with yet: the engine stores no
@@ -94,7 +97,9 @@ struct MacFeedScreen: View {
                 ) {
                     onOpenConversation(row.conversationID, row.runID)
                 }
-                Divider().overlay(MaxTheme.ColorToken.separator.color)
+                if item.id != day.items.last?.id {
+                    Divider().overlay(MaxTheme.ColorToken.separator.color)
+                }
             }
         }
     }
@@ -106,62 +111,84 @@ struct MacFeedScreen: View {
     }
 }
 
-/// The rounded tile behind a feed or idea row's glyph: 40 pt with an 18 pt
-/// glyph, the Mac size of the iPhone's 56 pt tile.
-struct MacRowTile: View {
+/// The bare monochrome icon of a Mac feed or idea row: an 18 pt glyph in
+/// the 40 pt column, with its status dot badged at the glyph's corner.
+struct MacRowIcon: View {
     let icon: MaxIcon
-    let tint: MaxTheme.ColorToken
+    var ink: MaxTheme.ColorToken = .textPrimary
+    var statusDot: MaxTheme.ColorToken? = nil
 
     var body: some View {
-        icon.image
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: MaxTheme.Spacing.tileIconSize, height: MaxTheme.Spacing.tileIconSize)
-            .foregroundStyle(tint.color)
-            .frame(width: 40, height: 40)
-            .background(
-                MaxTheme.ColorToken.surfaceMuted.color,
-                in: RoundedRectangle(cornerRadius: MaxTheme.Radius.rowHover, style: .continuous)
-            )
-            .accessibilityHidden(true)
+        MaxRowIcon(icon: icon, ink: ink, statusDot: statusDot, glyphSize: MaxTheme.Spacing.tileIconSize)
     }
 }
 
-/// One post row in the activity-row pattern: the clock tile tinted
-/// by the run's status, the title with the finish time beside it,
-/// and the one-line result under it. The full summary stays in the
-/// row's accessibility label, so VoiceOver loses nothing to the
-/// single line.
+/// One post row: the bare clock icon marked by the run's status dot, the
+/// title (two lines) with the finish time and an ellipsis menu at
+/// its right, the result under it (four lines, as on the iPhone)
+/// and a Discuss capsule opening the run's home chat — the row's
+/// click and right click do the same. The full summary stays in
+/// the accessibility label, so VoiceOver loses nothing.
 private struct MacFeedRow: View {
     let row: FeedRowModel
     let time: String
     let onOpen: () -> Void
 
     var body: some View {
-        Button(action: onOpen) {
-            HStack(alignment: .top, spacing: 12) {
-                MacRowTile(icon: row.icon, tint: row.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        MaxTheme.verbatim(row.title, style: .rowTitle)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        MaxTheme.verbatim(time, style: .caption)
+        HStack(alignment: .top, spacing: 12) {
+            MacRowIcon(icon: row.icon, statusDot: row.statusDot)
+            VStack(alignment: .leading, spacing: 6) {
+                Button(action: onOpen) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            MaxTheme.verbatim(row.title, style: .rowTitle)
+                                .lineLimit(2)
+                            Spacer(minLength: 0)
+                            MaxTheme.verbatim(time, style: .caption)
+                        }
+                        if !row.subtitle.isEmpty {
+                            MaxTheme.verbatim(row.subtitle, style: .rowSubtitle)
+                                .lineLimit(4)
+                        }
                     }
-                    MaxTheme.verbatim(row.subtitle, style: .rowSubtitle)
-                        .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: "\(row.title), \(row.subtitle), \(row.meta)"))
+                .accessibilityHint(Text("Opens the chat"))
+                .accessibilityIdentifier("feed-row")
+                Button("Discuss", action: onOpen)
+                    .buttonStyle(MacSecondaryButtonStyle())
+                    .accessibilityIdentifier("feed-discuss")
             }
-            .padding(.vertical, MaxTheme.Spacing.listRowVertical)
-            .contentShape(Rectangle())
-            .maxRowHover()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            menu
         }
+        .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+        .contentShape(Rectangle())
+        .maxRowHover()
+        .contextMenu {
+            Button("Discuss", action: onOpen)
+                .accessibilityIdentifier("feed-row-discuss")
+        }
+    }
+
+    /// The post's ellipsis menu at the title's right: Discuss, the
+    /// one action the existing data supports.
+    private var menu: some View {
+        Menu {
+            Button("Discuss", action: onOpen)
+                .accessibilityIdentifier("feed-menu-discuss")
+        } label: {
+            MaxIcon.more.view(size: 18)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden)
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(row.title), \(row.subtitle), \(row.meta)"))
-        .accessibilityHint(Text("Opens the chat"))
-        .accessibilityIdentifier("feed-row")
+        .accessibilityLabel(Text("Discuss"))
+        .accessibilityIdentifier("feed-row-menu")
     }
 }

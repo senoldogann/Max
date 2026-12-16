@@ -65,6 +65,38 @@
         }
       }
     },
+    "Adding a reminder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding a reminder"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anımsatıcı ekleme"
+          }
+        }
+      }
+    },
+    "Adding an event to your calendar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding an event to your calendar"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Takvimine etkinlik ekleme"
+          }
+        }
+      }
+    },
     "Allow Max to act in the browser?" : {
       "localizations" : {
         "en" : {
@@ -93,6 +125,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max, %@ üzerinde işlem yapsın mı?"
+          }
+        }
+      }
+    },
+    "Allow Max to add a reminder?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to add a reminder?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bir anımsatıcı eklesin mi?"
+          }
+        }
+      }
+    },
+    "Allow Max to add an event to your calendar?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to add an event to your calendar?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max takvimine bir etkinlik eklesin mi?"
+          }
+        }
+      }
+    },
+    "Allow Max to add “%@” to your calendar?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to add “%@” to your calendar?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, takvimine “%@” etkinliğini eklesin mi?"
+          }
+        }
+      }
+    },
+    "Allow Max to add “%@” to your reminders?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to add “%@” to your reminders?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, anımsatıcılarına “%@” eklesin mi?"
           }
         }
       }
@@ -1021,6 +1117,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tuş"
+          }
+        }
+      }
+    },
+    "List" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "List"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste"
           }
         }
       }

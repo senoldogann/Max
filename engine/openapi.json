@@ -772,6 +772,119 @@
         }
       }
     },
+    "/v1/turn-location": {
+      "get": {
+        "summary": "Get Turn Location",
+        "operationId": "get_turn_location_v1_turn_location_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnLocationSetting"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Turn Location",
+        "operationId": "set_turn_location_v1_turn_location_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TurnLocationSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnLocationSetting"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/located-messages/{message_id}": {
+      "put": {
+        "summary": "Put Located Message",
+        "operationId": "put_located_message_v1_conversations__conversation_id__located_messages__message_id__put",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid4",
+              "title": "Message Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocatedMessageBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRun"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/runs/{run_id}/events": {
       "get": {
         "summary": "Run Events",
@@ -1297,28 +1410,6 @@
           "content": {
             "application/json": {
               "schema": {
-                "$defs": {
-                  "ProofBody": {
-                    "additionalProperties": false,
-                    "description": "The proof a loosening PATCH carries; extra fields are refused.\n\nOne shape for every loosening route (``docs/device-proof.md``\nsection 3): the client sends only the new value and this object.",
-                    "properties": {
-                      "challenge_id": {
-                        "title": "Challenge Id",
-                        "type": "string"
-                      },
-                      "signature": {
-                        "title": "Signature",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "challenge_id",
-                      "signature"
-                    ],
-                    "title": "ProofBody",
-                    "type": "object"
-                  }
-                },
                 "additionalProperties": false,
                 "properties": {
                   "value": {
@@ -1332,7 +1423,7 @@
                   "proof": {
                     "anyOf": [
                       {
-                        "$ref": "#/$defs/ProofBody"
+                        "$ref": "#/components/schemas/ProofBody"
                       },
                       {
                         "type": "null"
@@ -1820,6 +1911,100 @@
         }
       }
     },
+    "/v1/schedules/{schedule_id}/run": {
+      "post": {
+        "summary": "Run Schedule Now",
+        "operationId": "run_schedule_now_v1_schedules__schedule_id__run_post",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Schedule Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleRunNowOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/schedules/{schedule_id}/runs": {
+      "get": {
+        "summary": "List Schedule Runs",
+        "operationId": "list_schedule_runs_v1_schedules__schedule_id__runs_get",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Schedule Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScheduleRunOut"
+                  },
+                  "title": "Response List Schedule Runs V1 Schedules  Schedule Id  Runs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/schedules/{schedule_id}/hook-secret": {
       "post": {
         "summary": "Rotate Hook Secret",
@@ -2185,6 +2370,53 @@
         "x-max-requires-capability": "needs_you"
       }
     },
+    "/v1/settings/daily-ideas": {
+      "get": {
+        "summary": "Daily Idea Notification Settings",
+        "operationId": "daily_idea_notification_settings_v1_settings_daily_ideas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyIdeaNotificationSettingsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Daily Idea Notification Settings",
+        "operationId": "set_daily_idea_notification_settings_v1_settings_daily_ideas_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyIdeaNotificationSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/ideas": {
       "get": {
         "summary": "List Ideas",
@@ -2315,6 +2547,7 @@
             "required": true,
             "schema": {
               "enum": [
+                "identity",
                 "soul",
                 "memory"
               ],
@@ -2356,6 +2589,7 @@
             "required": true,
             "schema": {
               "enum": [
+                "identity",
                 "soul",
                 "memory"
               ],
@@ -2396,6 +2630,66 @@
             }
           }
         }
+      }
+    },
+    "/v1/memory-changes": {
+      "get": {
+        "summary": "Recent Changes",
+        "operationId": "recent_changes_v1_memory_changes_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryChangesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-requires-capability": "memory_changes"
       }
     },
     "/v1/permissions": {
@@ -2569,6 +2863,89 @@
             }
           },
           "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/devices/me/live-activity-start-token": {
+      "put": {
+        "summary": "Put Start Token",
+        "operationId": "put_start_token_v1_devices_me_live_activity_start_token_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Start Token",
+        "description": "The app says it has no start token now (activities switched off).",
+        "operationId": "delete_start_token_v1_devices_me_live_activity_start_token_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/v1/runs/{run_id}/live-activity-token": {
+      "put": {
+        "summary": "Put Activity Token",
+        "operationId": "put_activity_token_v1_runs__run_id__live_activity_token_put",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenBody"
+              }
+            }
+          }
         },
         "responses": {
           "204": {
@@ -2892,6 +3269,22 @@
             }
           }
         }
+      },
+      "delete": {
+        "summary": "Delete Chrome History",
+        "operationId": "delete_chrome_history_v1_privacy_chrome_history_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeHistoryStatusOut"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/privacy/chrome-history/consent": {
@@ -2974,6 +3367,14 @@
               }
             }
           },
+          "200": {
+            "description": "The same bytes are already stored under this id.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -2981,6 +3382,17 @@
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "*/*": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
               }
             }
           }
@@ -3002,10 +3414,13 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "The stored bytes with their stored media type.",
             "content": {
-              "application/json": {
-                "schema": {}
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -3494,6 +3909,186 @@
         }
       }
     },
+    "/v1/browser/profiles": {
+      "get": {
+        "summary": "Get Browser Profiles",
+        "operationId": "get_browser_profiles_v1_browser_profiles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserProfilesOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add Browser Profile",
+        "operationId": "add_browser_profile_v1_browser_profiles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserProfileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserProfilesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser/profiles/in-use": {
+      "put": {
+        "summary": "Put Browser Profile In Use",
+        "operationId": "put_browser_profile_in_use_v1_browser_profiles_in_use_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserProfileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserProfilesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser/profiles/{name}/zoom": {
+      "put": {
+        "summary": "Put Browser Profile Zoom",
+        "operationId": "put_browser_profile_zoom_v1_browser_profiles__name__zoom_put",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserProfileZoomBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserProfilesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser/profiles/{name}": {
+      "delete": {
+        "summary": "Delete Browser Profile",
+        "operationId": "delete_browser_profile_v1_browser_profiles__name__delete",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserProfilesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/pairing/exchange": {
       "post": {
         "summary": "Exchange",
@@ -3845,6 +4440,22 @@
               }
             ],
             "title": "Narrative"
+          },
+          "outcome_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ideas_prompt",
+                  "ideas_ready",
+                  "memory_tidy_prompt"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Kind"
           }
         },
         "type": "object",
@@ -3994,6 +4605,7 @@
           "memory",
           "goal",
           "settings",
+          "calendar",
           "generic"
         ]
       },
@@ -4424,6 +5036,8 @@
           "memory_edit",
           "goal_read",
           "goal_update",
+          "calendar_create_event",
+          "calendar_create_reminder",
           "generic"
         ]
       },
@@ -4535,6 +5149,96 @@
           "status"
         ],
         "title": "AutomationPermission"
+      },
+      "BrowserProfileBody": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 44,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "BrowserProfileBody",
+        "description": "The name of the profile to add, or to switch to."
+      },
+      "BrowserProfileOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "default",
+              "incognito",
+              "added"
+            ],
+            "title": "Kind"
+          },
+          "zoom_percent": {
+            "type": "integer",
+            "title": "Zoom Percent"
+          },
+          "in_use": {
+            "type": "boolean",
+            "title": "In Use"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "zoom_percent",
+          "in_use"
+        ],
+        "title": "BrowserProfileOut",
+        "description": "One profile of Max's own Chrome."
+      },
+      "BrowserProfileZoomBody": {
+        "properties": {
+          "percent": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 25.0,
+            "title": "Percent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "percent"
+        ],
+        "title": "BrowserProfileZoomBody",
+        "description": "The zoom the profile draws pages at, in percent."
+      },
+      "BrowserProfilesOut": {
+        "properties": {
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/BrowserProfileOut"
+            },
+            "type": "array",
+            "title": "Profiles"
+          },
+          "in_use": {
+            "type": "string",
+            "title": "In Use"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profiles",
+          "in_use"
+        ],
+        "title": "BrowserProfilesOut",
+        "description": "Every profile, and which one new browser work goes to."
       },
       "Card": {
         "properties": {
@@ -5127,6 +5831,16 @@
                 "type": "null"
               }
             ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -5178,6 +5892,33 @@
         ],
         "title": "CreatedRun",
         "description": "The run started by posting a message."
+      },
+      "DailyIdeaNotificationSettingsBody": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DailyIdeaNotificationSettingsBody"
+      },
+      "DailyIdeaNotificationSettingsOut": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DailyIdeaNotificationSettingsOut"
       },
       "DecidedCredentialKind": {
         "type": "string",
@@ -6155,6 +6896,37 @@
         "title": "LibraryItemOut",
         "description": "One library item: what it is, where it came from, when it landed."
       },
+      "LocatedMessageBody": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "location": {
+            "$ref": "#/components/schemas/TurnLocation"
+          },
+          "reply_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyToBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "location"
+        ],
+        "title": "LocatedMessageBody",
+        "description": "Body of PUT .../located-messages/{id} (task 460).\n\nIts own route, like the literal one: a field added to the message\nbodies would be a breaking change for a new app on an old engine,\nwhich refuses unknown fields. The route is guarded by the\n`turn_location` feature, so the phone sends here only when the\nengine lists it."
+      },
       "MailDraftItem": {
         "properties": {
           "id": {
@@ -6274,6 +7046,135 @@
         "title": "MailReplyItem",
         "description": "One entry of the stored array: a reply to a draft Max saved (task 612).\n\nPosted into the chat that drafted it; the app opens the reply in Mail.\n``sender`` and ``subject`` are the reply's own header words, bounded."
       },
+      "MemoryChangeOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "op": {
+            "type": "string",
+            "title": "Op"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "section_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Before"
+          },
+          "before_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Text"
+          },
+          "after_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Text"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "actor",
+          "op",
+          "section",
+          "section_before",
+          "before_text",
+          "after_text",
+          "source",
+          "reason",
+          "created_at"
+        ],
+        "title": "MemoryChangeOut"
+      },
+      "MemoryChangesOut": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryChangeOut"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changes",
+          "next_before"
+        ],
+        "title": "MemoryChangesOut"
+      },
       "MemoryDocumentOut": {
         "properties": {
           "file": {
@@ -6322,6 +7223,7 @@
       "MemoryFile": {
         "type": "string",
         "enum": [
+          "identity",
           "soul",
           "memory"
         ]
@@ -6611,6 +7513,16 @@
                 "type": "null"
               }
             ]
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnLocationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6625,6 +7537,16 @@
         ],
         "title": "MessageOut",
         "description": "One message, as returned by the message routes.\n\n``failure`` is set on a user message whose run ended in error before an\nassistant message was stored, so the chat can say why no reply came."
+      },
+      "MessageSource": {
+        "type": "string",
+        "enum": [
+          "composer",
+          "dictation",
+          "voice",
+          "intent",
+          "share"
+        ]
       },
       "MessageText": {
         "properties": {
@@ -6897,6 +7819,9 @@
                 "type": "null"
               }
             ]
+          },
+          "esc_stop": {
+            "$ref": "#/components/schemas/Readiness"
           }
         },
         "type": "object",
@@ -6907,7 +7832,8 @@
           "calendar",
           "reminders",
           "full_disk_access",
-          "contacts"
+          "contacts",
+          "esc_stop"
         ],
         "title": "Permissions"
       },
@@ -7223,6 +8149,16 @@
                 "type": "null"
               }
             ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -7311,6 +8247,14 @@
         ],
         "title": "QuestionOption",
         "description": "One answer of a question. ``id`` is the number the owner taps."
+      },
+      "Readiness": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "needs_input_monitoring",
+          "unavailable"
+        ]
       },
       "RefusalReason": {
         "type": "string",
@@ -7817,6 +8761,18 @@
                 "type": "null"
               }
             ]
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           }
         },
         "additionalProperties": false,
@@ -7826,7 +8782,7 @@
           "kind"
         ],
         "title": "ScheduleCreate",
-        "description": "The create body: a Full Auto schedule carries a device proof.\n\nCreating in ``full_auto`` is a loosening (``docs/device-proof.md``\nsection 4): the proof rides beside the spec, never inside the\nstored row, so ``ScheduleOut`` does not carry it back."
+        "description": "The create body: a Full Auto schedule carries a device proof beside the spec.\n\nCreating in ``full_auto`` is a loosening (``docs/device-proof.md`` section 4). ``id`` is\nthe client's intent: a retry with it answers the schedule it made (task 761)."
       },
       "ScheduleCreator": {
         "type": "string",
@@ -8166,6 +9122,95 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SchedulePatch"
+      },
+      "ScheduleRunNowOut": {
+        "properties": {
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "schedule_id": {
+            "type": "string",
+            "title": "Schedule Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "started",
+              "queued"
+            ],
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "conversation_id",
+          "schedule_id",
+          "state"
+        ],
+        "title": "ScheduleRunNowOut",
+        "description": "The answer to Run now: the started run, or one waiting its turn."
+      },
+      "ScheduleRunOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "ScheduleRunOut",
+        "description": "One run of a schedule, newest first in its history."
       },
       "SchedulerHoldIn": {
         "properties": {
@@ -8898,6 +9943,11 @@
           "text": {
             "type": "string",
             "title": "Text"
+          },
+          "starts_turn": {
+            "type": "boolean",
+            "title": "Starts Turn",
+            "default": false
           }
         },
         "type": "object",
@@ -9302,6 +10352,89 @@
           "tool_error"
         ]
       },
+      "TurnLocation": {
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitude"
+          },
+          "accuracy_m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy M"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "title": "TurnLocation",
+        "description": "One turn's approximate location, as sent and as stored."
+      },
+      "TurnLocationOut": {
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "title": "Longitude"
+          },
+          "accuracy_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy M"
+          }
+        },
+        "type": "object",
+        "required": [
+          "latitude",
+          "longitude",
+          "accuracy_m"
+        ],
+        "title": "TurnLocationOut",
+        "description": "The approximate location a turn carried, as the apps read it (task 460).\n\nA separate model from :class:`maxd.turn_location.TurnLocation`, which a\nrequest body reads: a response model is never read from a request."
+      },
+      "TurnLocationSetting": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "TurnLocationSetting",
+        "description": "Whether the iPhone attaches its location to each message it sends."
+      },
       "UsageEvent": {
         "properties": {
           "type": {
@@ -9473,6 +10606,11 @@
             "title": "Push Available",
             "default": false
           },
+          "identity_file": {
+            "type": "boolean",
+            "title": "Identity File",
+            "default": false
+          },
           "features": {
             "anyOf": [
               {
@@ -9507,9 +10645,19 @@
             "title": "Reply To",
             "default": true
           },
+          "message_source": {
+            "type": "boolean",
+            "title": "Message Source",
+            "default": true
+          },
           "always_allow_site": {
             "type": "boolean",
             "title": "Always Allow Site",
+            "default": true
+          },
+          "schedule_create_id": {
+            "type": "boolean",
+            "title": "Schedule Create Id",
             "default": true
           }
         },
@@ -9520,13 +10668,16 @@
           "engine_build",
           "chat_queue",
           "push_available",
+          "identity_file",
           "attachment_limits",
           "goal_hierarchy",
           "reply_to",
-          "always_allow_site"
+          "message_source",
+          "always_allow_site",
+          "schedule_create_id"
         ],
         "title": "VersionOut",
-        "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``push_available`` is whether\nthis Mac is configured for APNs (key id, team id and topic set); the key\nitself is checked once at startup, and a bad key still logs\n``push_disabled``. The apps ask for notification permission only when it\nis true, so a Mac that sends no pushes says so instead of asking. The\nengine always sends it; the field carries a schema default only so that\nadding it is compatible with an app built against an engine without it.\n``features`` names the optional route families this engine has, so an app\nreaches one of those routes only when its name is listed and hides the\naction on a Mac that has not updated; an engine that predates it omits it.\n``attachment_limits`` is set when ``features`` lists ``attachments``.\n``conversation_change`` there says the engine serves\n``GET /v1/conversations/{id}/change``, so a device polls it only when the\nname is listed and never reads an older engine's unknown route as a\ndeleted chat."
+        "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``push_available`` is whether\nthis Mac is configured for APNs (key id, team id and topic set); the key\nitself is checked once at startup, and a bad key still logs\n``push_disabled``. The apps ask for notification permission only when it\nis true, so a Mac that sends no pushes says so instead of asking. The\nengine always sends it; the field carries a schema default only so that\nadding it is compatible with an app built against an engine without it.\n``identity_file`` is the same shape: true when this engine serves\nIDENTITY.md beside SOUL.md and MEMORY.md, so a newer app never asks an\nolder engine for a document it does not have (task 540).\n``features`` names the optional route families this engine has, so an app\nreaches one of those routes only when its name is listed and hides the\naction on a Mac that has not updated; an engine that predates it omits it.\n``attachment_limits`` is set when ``features`` lists ``attachments``.\n``conversation_change`` there says the engine serves\n``GET /v1/conversations/{id}/change``, so a device polls it only when the\nname is listed and never reads an older engine's unknown route as a\ndeleted chat."
       }
     }
   }

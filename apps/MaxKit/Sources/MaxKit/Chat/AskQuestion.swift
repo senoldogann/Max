@@ -74,13 +74,15 @@ func askQuestions(from message: MessageOut) -> [AskQuestion] {
 ///
 /// v1 has no `reply_to` column: the answer is the text of the first owner
 /// message that follows the assistant message holding the question, and no
-/// question is answered twice. Both devices and a relaunch derive the same
-/// state, because both read the same transcript.
+/// question is answered twice. A scheduled run's event turn is the engine's,
+/// not the owner's, so it never answers a question (task 774). Both devices
+/// and a relaunch derive the same state, because both read the same transcript.
 public func foldAnswers(in messages: [ChatMessage]) -> [ChatMessage] {
     var next = messages
     var waiting: Int?
     for index in next.indices {
         if next[index].role == .owner {
+            guard !next[index].isScheduledEvent else { continue }
             let text = next[index].text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let questionAt = waiting, !text.isEmpty else { continue }
             if let option = next[questionAt].questions.firstIndex(where: { !$0.isAnswered }) {

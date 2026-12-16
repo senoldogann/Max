@@ -142,7 +142,7 @@ private struct AskFirstCard: View {
 }
 
 /// One decided approval, straight on the background like the other lists:
-/// the category tile, then the row text with its status.
+/// the bare category icon, then the row text with its status.
 private struct ApprovalHistoryRow: View {
     let approval: Approval
 
@@ -153,7 +153,7 @@ private struct ApprovalHistoryRow: View {
                 approval: approval,
                 target: approvalTargetText(for: approval),
                 meta: approvalStatusLine(for: approval, now: .now, calendar: .current, locale: .current),
-                dot: approvalRowPresentation(for: approval).statusColor
+                dot: approvalRowPresentation(for: approval).statusDot
             )
         }
         .padding(.vertical, 12)

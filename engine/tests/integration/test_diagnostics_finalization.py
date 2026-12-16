@@ -9,7 +9,6 @@ import asyncio
 import json
 import logging
 import sqlite3
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -34,6 +33,7 @@ from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore, connect
 from maxd.store.goals import ScheduleStore
+from support.run_lifecycle import DUE, NOW
 from support.run_stop import (
     HeldProvider,
     HeldPush,
@@ -67,7 +67,7 @@ def test_a_stopped_run_writes_one_cancelled_line(tmp_path: Path) -> None:
             run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
-            assert await launcher.stop(run_id) == "stopped"
+            assert await launcher.stop(run_id, reason="owner") == "stopped"
             return run_id
 
         try:
@@ -298,7 +298,7 @@ def test_a_stop_that_meets_a_crashing_cleanup_ends_stopped(
             run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
-            assert await launcher.stop(run_id) == "stopped"
+            assert await launcher.stop(run_id, reason="owner") == "stopped"
             return run_id
 
         try:
@@ -332,17 +332,16 @@ def test_a_timeout_that_meets_a_crashing_cleanup_ends_timed_out(
     try:
 
         async def scenario() -> tuple[str, str]:
-            due = datetime(2026, 12, 12, 9, 5, tzinfo=UTC)
-            spec = ScheduleSpec(prompt="check inbox", kind="once", run_at=due)
-            schedule = ScheduleStore(settings.database_path).create(spec, due.replace(minute=0))
-            launcher.scheduled(DueSlot(schedule, due))
+            spec = ScheduleSpec(prompt="check inbox", kind="once", run_at=DUE)
+            schedule = ScheduleStore(settings.database_path).create(spec, NOW)
+            launcher.scheduled(DueSlot(schedule, DUE))
             with connect(settings.database_path) as db:
                 run_id = str(db.execute("SELECT id FROM runs").fetchone()[0])
             await asyncio.wait_for(provider.started("check inbox").wait(), HANG_GUARD_SECONDS)
             watchdog.release.set()
             await _until_terminal(settings, run_id)
             # Joining the finalization waits for streak and push.
-            _ = await launcher.stop(run_id)
+            _ = await launcher.stop(run_id, reason="owner")
             return schedule.id, run_id
 
         try:
