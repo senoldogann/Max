@@ -1,8 +1,5 @@
 """Create and edit Word, Excel and PowerPoint files as bytes (task 865).
 
-This slice builds Word documents; Excel and PowerPoint follow in the same
-module.
-
 Pure content in, bytes out: the file tools own paths, the gate, the refused
 roots and the undo journal, and hand this module only validated content and,
 for an edit, the file's current bytes. Nothing here touches the disk, so a
@@ -10,17 +7,24 @@ refused or failed call leaves the file as it was. Error texts name the
 format and the problem, never the file's own text.
 """
 
+import re
 from io import BytesIO
 from typing import Literal
 
 from docx import Document
 from docx.document import Document as WordDocument
+from openpyxl import Workbook, load_workbook
+from openpyxl.workbook.workbook import Workbook as ExcelWorkbook
+from pptx import Presentation
+from pptx.presentation import Presentation as PowerPointDeck
+from pptx.shapes.autoshape import Shape
 from pydantic import BaseModel, ConfigDict, Field
 
 #: The extensions this module builds, lowercase with the dot.
 OFFICE_SUFFIXES = (".docx", ".xlsx", ".pptx")
 
 _MAX_TEXT = 100_000
+_CELL_REF = re.compile(r"^[A-Za-z]{1,3}[1-9][0-9]*$")
 
 
 class OfficeError(ValueError):
@@ -43,6 +47,37 @@ class WordBlock(_Content):
 class WordContent(_Content):
     title: str | None = Field(default=None, max_length=1_000)
     blocks: list[WordBlock] = Field(default_factory=list, max_length=2_000)
+
+
+type CellValue = str | int | float | bool | None
+
+
+class SheetContent(_Content):
+    name: str = Field(min_length=1, max_length=31)
+    rows: list[list[CellValue]] = Field(default_factory=list, max_length=10_000)
+
+
+class ExcelContent(_Content):
+    sheets: list[SheetContent] = Field(min_length=1, max_length=64)
+
+
+class CellEdit(_Content):
+    """One cell of an existing workbook, set to a new value."""
+
+    sheet: str = Field(min_length=1, max_length=31)
+    #: A cell reference such as ``B3``.
+    cell: str = Field(min_length=2, max_length=10)
+    value: CellValue = None
+
+
+class SlideContent(_Content):
+    title: str = Field(max_length=1_000)
+    bullets: list[str] = Field(default_factory=list, max_length=100)
+
+
+class PowerPointContent(_Content):
+    title: str | None = Field(default=None, max_length=1_000)
+    slides: list[SlideContent] = Field(default_factory=list, max_length=500)
 
 
 def _save_word(document: WordDocument) -> bytes:
@@ -119,10 +154,158 @@ def replace_word_text(data: bytes, old: str, new: str, replace_all: bool) -> tup
     return _save_word(document), changed
 
 
+def _save_excel(workbook: ExcelWorkbook) -> bytes:
+    buffer = BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _open_excel(data: bytes) -> ExcelWorkbook:
+    try:
+        return load_workbook(BytesIO(data))
+    except Exception as error:  # openpyxl raises several unrelated types
+        raise OfficeError("that file is not a readable Excel workbook (.xlsx)") from error
+
+
+def _check_rows(sheet: SheetContent) -> None:
+    for row in sheet.rows:
+        if len(row) > 256:
+            raise OfficeError(f"sheet {sheet.name!r} has a row over 256 cells")
+
+
+def create_excel(content: ExcelContent) -> bytes:
+    names = [sheet.name for sheet in content.sheets]
+    if len(set(names)) != len(names):
+        raise OfficeError("two sheets have the same name")
+    workbook = Workbook()
+    if workbook.active is not None:
+        workbook.remove(workbook.active)
+    for sheet in content.sheets:
+        _check_rows(sheet)
+        worksheet = workbook.create_sheet(sheet.name)
+        for row in sheet.rows:
+            worksheet.append(row)
+    return _save_excel(workbook)
+
+
+def edit_excel_cells(data: bytes, edits: list[CellEdit]) -> bytes:
+    """``data`` with each named cell set; a sheet that is missing is added."""
+    if not edits:
+        raise OfficeError("give at least one cell to set")
+    workbook = _open_excel(data)
+    for edit in edits:
+        if not _CELL_REF.match(edit.cell):
+            raise OfficeError(f"{edit.cell!r} is not a cell reference such as B3")
+        worksheet = (
+            workbook[edit.sheet]
+            if edit.sheet in workbook.sheetnames
+            else workbook.create_sheet(edit.sheet)
+        )
+        worksheet[edit.cell.upper()] = edit.value
+    return _save_excel(workbook)
+
+
+def append_excel_rows(data: bytes, sheet: SheetContent) -> bytes:
+    """``data`` with ``sheet``'s rows added under its existing rows."""
+    _check_rows(sheet)
+    workbook = _open_excel(data)
+    worksheet = (
+        workbook[sheet.name]
+        if sheet.name in workbook.sheetnames
+        else workbook.create_sheet(sheet.name)
+    )
+    for row in sheet.rows:
+        worksheet.append(row)
+    return _save_excel(workbook)
+
+
+def _save_powerpoint(deck: PowerPointDeck) -> bytes:
+    buffer = BytesIO()
+    deck.save(buffer)
+    return buffer.getvalue()
+
+
+def _open_powerpoint(data: bytes) -> PowerPointDeck:
+    try:
+        return Presentation(BytesIO(data))
+    except Exception as error:  # python-pptx raises several unrelated types
+        raise OfficeError("that file is not a readable PowerPoint deck (.pptx)") from error
+
+
+def _add_slides(deck: PowerPointDeck, content: PowerPointContent) -> None:
+    if content.title:
+        slide = deck.slides.add_slide(deck.slide_layouts[0])
+        if slide.shapes.title is None:
+            raise OfficeError("that deck's title layout has no title")
+        slide.shapes.title.text = content.title
+    for item in content.slides:
+        slide = deck.slides.add_slide(deck.slide_layouts[1])
+        if slide.shapes.title is None:
+            raise OfficeError("that deck's slide layout has no title")
+        slide.shapes.title.text = item.title
+        body_shape = slide.placeholders[1]
+        if not isinstance(body_shape, Shape):
+            raise OfficeError("that deck's slide layout has no body")
+        body = body_shape.text_frame
+        for index, bullet in enumerate(item.bullets):
+            paragraph = body.paragraphs[0] if index == 0 else body.add_paragraph()
+            paragraph.text = bullet
+
+
+def create_powerpoint(content: PowerPointContent) -> bytes:
+    deck = Presentation()
+    _add_slides(deck, content)
+    return _save_powerpoint(deck)
+
+
+def append_powerpoint(data: bytes, content: PowerPointContent) -> bytes:
+    """``data`` with ``content``'s slides added at the end."""
+    deck = _open_powerpoint(data)
+    _add_slides(deck, content)
+    return _save_powerpoint(deck)
+
+
+def replace_powerpoint_text(
+    data: bytes, old: str, new: str, replace_all: bool
+) -> tuple[bytes, int]:
+    """Replace ``old`` in slide text; the count of paragraphs changed."""
+    if not old:
+        raise OfficeError("the text to replace must not be empty")
+    deck = _open_powerpoint(data)
+    changed = 0
+    for slide in deck.slides:
+        for shape in slide.shapes:
+            if not isinstance(shape, Shape) or not shape.has_text_frame:
+                continue
+            for paragraph in shape.text_frame.paragraphs:
+                if old not in paragraph.text:
+                    continue
+                paragraph.text = (
+                    paragraph.text.replace(old, new)
+                    if replace_all
+                    else paragraph.text.replace(old, new, 1)
+                )
+                changed += 1
+                if not replace_all:
+                    return _save_powerpoint(deck), changed
+    if not changed:
+        raise OfficeError("that text is not in the deck's slides")
+    return _save_powerpoint(deck), changed
+
+
 def describe_office(suffix: str, data: bytes) -> str:
     """One line naming what ``data`` holds, for a result or a card."""
     if suffix == ".docx":
         document = _open_word(data)
         words = sum(len(paragraph.text.split()) for paragraph in document.paragraphs)
         return f"Word document, {len(document.paragraphs)} paragraphs, {words} words"
-    raise OfficeError(f"{suffix or 'that extension'} is not .docx")
+    if suffix == ".xlsx":
+        workbook = _open_excel(data)
+        sheets = ", ".join(
+            f"{name} ({workbook[name].max_row} rows)" for name in workbook.sheetnames
+        )
+        return f"Excel workbook, sheets: {sheets}"
+    if suffix == ".pptx":
+        deck = _open_powerpoint(data)
+        return f"PowerPoint deck, {len(deck.slides)} slides"
+    raise OfficeError(f"{suffix or 'that extension'} is not .docx, .xlsx or .pptx")

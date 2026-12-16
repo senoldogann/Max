@@ -11,6 +11,7 @@ dependencies = [
     "httpx2>=2.18,<3",
     "idna>=3.10",
     "mcp>=2.3,<3",
+    "openpyxl>=3.1.5",
     "playwright>=1.49",
     "pillow>=12",
     "publicsuffixlist>=1.0",
@@ -24,6 +25,7 @@ dependencies = [
     "pyobjc-framework-VideoToolbox>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-Vision>=11.1; sys_platform == 'darwin'",
     "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
     "uvicorn>=0.32",
     "websockets>=13",
 ]
