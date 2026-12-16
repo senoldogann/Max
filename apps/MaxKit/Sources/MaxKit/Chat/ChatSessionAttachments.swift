@@ -39,7 +39,19 @@ extension ChatSession {
     /// preparing and uploading at once. Over the count limit a pick
     /// becomes a failed chip naming the limit instead of vanishing;
     /// removing a chip and tapping Try again on it then takes it.
-    public func addAttachments(_ picked: [PickedAttachment]) {
+    /// `selectionGeneration` is the chat selection the pick started
+    /// in, captured before the picker loaded its files (task 720): a
+    /// load that finishes after a chat switch belongs to the chat it
+    /// started in and is dropped, never bound to the new chat.
+    public func addAttachments(
+        _ picked: [PickedAttachment], selectionGeneration pickedIn: UInt64
+    ) {
+        guard pickedIn == selectionGeneration else {
+            for file in picked {
+                discardAttachmentWorkFiles(AttachmentWork(picked: file))
+            }
+            return
+        }
         guard canAttach, !isDiscarded else {
             // A pick the composer cannot take says so, not silence;
             // an owned temp copy of one goes with the refusal.
@@ -220,15 +232,22 @@ extension ChatSession {
     /// The task is kept so removal can cancel it.
     private func startAttachmentWork(id: UUID) {
         attachmentTasks[id]?.cancel()
+        let generation = selectionGeneration
         attachmentTasks[id] = Task { [weak self] in
-            await self?.runAttachment(id: id)
+            await self?.runAttachment(id: id, selectionGeneration: generation)
         }
     }
 
     /// Prepares one chip, binds it to the open conversation and
     /// uploads it, re-checking the chip still exists.
-    private func runAttachment(id: UUID) async {
+    private func runAttachment(id: UUID, selectionGeneration generation: UInt64) async {
         guard let prepared = await preparedAttachment(id: id) else { return }
+        // The chat switched while preparing: an unbound chip must not
+        // bind its upload to the chat now open (task 720).
+        guard generation == selectionGeneration else {
+            removePendingAttachment(id: id)
+            return
+        }
         let limits = currentAttachmentLimits
         let conversationID: String
         do {
@@ -242,6 +261,10 @@ extension ChatSession {
             return
         }
         guard !Task.isCancelled, chipExists(id: id) else { return }
+        guard generation == selectionGeneration else {
+            removePendingAttachment(id: id)
+            return
+        }
         if let bound = attachmentConversationID, bound != conversationID {
             clearPendingAttachments()
             return

@@ -147,7 +147,7 @@ final class PictureEngine: URLProtocol {
     /// A 1×1 transparent PNG.
     static let png = Data(
         base64Encoded:
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII="
     )!
 
     private static let records = Mutex<[String: [String]]>([:])

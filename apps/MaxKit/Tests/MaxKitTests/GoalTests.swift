@@ -238,6 +238,49 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(editedGoalStatus(current: .done, tracking: false), .done)
     }
 
+    /// Found by dot's audit of main d7a237a5 (task 741): the edit sheet sent
+    /// title, category and status from the goal it opened with, so an iPhone
+    /// rename undid a newer completion made on the Mac.
+    func testEditSendsOnlyChangedFieldsAndKeepsANewerCompletion() {
+        let opened = goal("Ship", .active)
+        var completed = opened
+        completed.status = .done
+        let renamed = goalEditOutcome(
+            opened: opened, current: completed, title: "Ship it", category: "Work", tracking: false
+        )
+        XCTAssertEqual(renamed, .patch(GoalPatch(title: "Ship it", category: nil, status: nil, progressNote: nil)))
+        XCTAssertEqual(
+            goalEditOutcome(opened: opened, current: completed, title: "Ship", category: "Work", tracking: false),
+            .unchanged
+        )
+        XCTAssertEqual(
+            goalEditOutcome(opened: opened, current: opened, title: "Ship", category: "Learning", tracking: true),
+            .patch(GoalPatch(title: nil, category: "Learning", status: .tracking, progressNote: nil))
+        )
+    }
+
+    /// Found by dot's audit of main d7a237a5 (task 741): a field changed on
+    /// both devices to different values is a conflict, not a silent overwrite.
+    func testEditOfAFieldChangedElsewhereIsAConflict() {
+        let opened = goal("Ship", .active)
+        var renamedElsewhere = opened
+        renamedElsewhere.title = "Ship v2"
+        XCTAssertEqual(
+            goalEditOutcome(opened: opened, current: renamedElsewhere, title: "Ship it", category: "Work", tracking: false),
+            .conflict
+        )
+        XCTAssertEqual(
+            goalEditOutcome(opened: opened, current: renamedElsewhere, title: "Ship v2", category: "Work", tracking: false),
+            .unchanged
+        )
+        var completed = opened
+        completed.status = .done
+        XCTAssertEqual(
+            goalEditOutcome(opened: opened, current: completed, title: "Ship", category: "Work", tracking: true),
+            .conflict
+        )
+    }
+
     func testSectionsKeepEmptyTrackingAndOmitEmptyGoalsAndDone() {
         // Tracking stays, empty, so the screen says no goal is tracked yet.
         let empty = goalSections([])
