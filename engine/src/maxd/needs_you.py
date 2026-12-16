@@ -95,6 +95,7 @@ def _questions(database_path: Path) -> list[NeedsYouItem]:
                 " AND NOT EXISTS ("
                 "   SELECT 1 FROM messages n"
                 "   WHERE n.conversation_id = m.conversation_id AND n.role = 'user'"
+                "   AND n.kind IS NULL"
                 "   AND (n.created_at > m.created_at"
                 "        OR (n.created_at = m.created_at AND n.id > m.id)))"
                 " ORDER BY m.created_at DESC, m.id DESC LIMIT ?",
