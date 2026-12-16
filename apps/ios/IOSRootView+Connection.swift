@@ -58,6 +58,13 @@ extension IOSRootView {
         // loses the connection before the task runs still takes it back.
         reportCenter.connectionUsable(client: client)
         Task { await reportCenter.flushQueued() }
+        // Shares drain on every usable connection (task 444): the
+        // current-chat target reads the open chat at drain time.
+        let session = chatSession
+        shareDrain.bind(client: client, currentChat: { [weak session] in
+            session?.openConversationID
+        })
+        Task { await shareDrain.drain() }
         await startOwnerNotes(client: client)
         guard !isLeavingPairing, connection.client === client else { return }
         // The needs-you list and the icon badge follow the same connection.
@@ -319,6 +326,7 @@ extension IOSRootView {
             goals: nil, feed: nil, ideas: nil
         )
         reportCenter.connectionLost()
+        shareDrain.unbind()
         connection = .offline(session, reason)
     }
 
@@ -334,6 +342,7 @@ extension IOSRootView {
         chatSceneForeground.detach()
         sessions = .none
         reportCenter.connectionLost()
+        shareDrain.unbind()
         connection = .unavailable(reason, transition)
     }
 }

@@ -114,7 +114,7 @@ struct CardDetailPicture: View {
     }
 }
 
-/// A 44 pt chrome circle with one icon and a spoken label.
+/// A 44 pt plain chrome icon with a spoken label, no plate (task 794).
 struct CardDetailRoundButton: View {
     let icon: MaxIcon
     let label: LocalizedStringResource
@@ -123,12 +123,9 @@ struct CardDetailRoundButton: View {
     var body: some View {
         Button(action: action) {
             icon.view(size: 20)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
-                .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
-                .contentShape(Circle())
         }
-        .buttonStyle(MaxPressedOpacityStyle())
+        .buttonStyle(MaxIconButtonStyle.chrome)
         .accessibilityLabel(Text(label))
         .help(Text(label))
     }
@@ -152,13 +149,10 @@ private struct CardDetailMoreMenu: View {
             .accessibilityIdentifier("card-detail-share")
         } label: {
             MaxIcon.more.view(size: 20)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
-                .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
-                .contentShape(Circle())
         }
         .menuStyle(.button)
-        .buttonStyle(MaxPressedOpacityStyle())
+        .buttonStyle(MaxIconButtonStyle.chrome)
         .menuIndicator(.hidden)
         .accessibilityLabel(Text(localized("More", table: "Shared")))
         .accessibilityIdentifier("card-detail-more")
