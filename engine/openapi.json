@@ -8173,10 +8173,27 @@
           "kind": {
             "type": "string",
             "enum": [
+              "accessibility",
+              "screen_recording",
+              "input_monitoring",
+              "contacts",
               "calendar",
-              "reminders"
+              "reminders",
+              "automation"
             ],
             "title": "Kind"
+          },
+          "bundle_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundle Id"
           }
         },
         "additionalProperties": false,
