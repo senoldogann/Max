@@ -152,6 +152,32 @@ final class PolicyPresentationTests: XCTestCase {
         )
     }
 
+    /// Task 695: both surfaces show the Esc-stop row; the phone's detail
+    /// says granting happens on the Mac.
+    func testEscStopRowShowsOnThePhoneAndTheMac() throws {
+        let permissions = Permissions(
+            accessibility: .granted, screenRecording: .granted, automation: [],
+            escStop: .needsInputMonitoring
+        )
+        let phone = try XCTUnwrap(
+            policyGrantRows(permissions, surface: .phone, appNames: [:])
+                .first { $0.id == "esc-stop" }
+        )
+        XCTAssertEqual(
+            phone.detail,
+            String(
+                localized: "Press Esc twice to stop Max. Granting happens on your Mac.",
+                table: "Permissions", bundle: .module
+            )
+        )
+        let mac = try XCTUnwrap(
+            policyGrantRows(permissions, surface: .mac, appNames: [:])
+                .first { $0.id == "esc-stop" }
+        )
+        XCTAssertTrue(mac.showsSettingsButton)
+        XCTAssertNotEqual(mac.detail, phone.detail)
+    }
+
     /// Task 611: both surfaces show whether Max can read Messages.
     func testFullDiskAccessShowsOnThePhoneAndTheMac() {
         let permissions = Permissions(

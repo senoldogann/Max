@@ -39,6 +39,7 @@ class Context:
     open_fields: frozenset[str]
     #: Response fields the new app reads as optional, from HEAD (task 530).
     new_app_optional: frozenset[str] = frozenset()
+    added_features: frozenset[str] = frozenset()
 
 
 def both(old: Verdict, new: Verdict, detail: str) -> list[Difference]:
@@ -112,18 +113,6 @@ def scalar(where: str, base: JsonObject, head: JsonObject) -> list[Difference]:
     return []
 
 
-#: Request fields the new app sends only behind a ``GET /v1/version``
-#: feature, so an old engine that forbids unknown fields never receives
-#: one. Today only the decision's ``always_allow_site``, guarded by the
-#: feature of the same name and encoded only when true (task 246, t3
-#: decision 5679). The widened-bound twin is ``GUARDED_REQUEST_BOUNDS``
-#: below; added routes have their own list, ``guarded-routes.json`` in
-#: MaxKit (support.api_compat_guarded).
-GUARDED_REQUEST_FIELDS = frozenset(
-    {"POST /v1/approvals/{approval_id}/decision request.always_allow_site"}
-)
-
-
 def field_added(
     where: str, direction: Direction, base: JsonObject, required: bool
 ) -> list[Difference]:
@@ -138,16 +127,12 @@ def field_added(
         )
     # Old app never sends it (breaking only if now required); the new
     # app sends it to an old engine that may forbid unknown fields
-    # (the schedule proof case). A guarded field is the exception: the
-    # new app sends it only after the version answer listed the
-    # feature, so the old engine never sees it. A required field
-    # cannot be left out, so the guard cannot excuse one.
+    # (the schedule proof case).
     forbids = base.get("additionalProperties") is False
-    guarded = where in GUARDED_REQUEST_FIELDS and not required
     return both(
         "breaking" if required else "compatible",
-        "breaking" if forbids and not guarded else "compatible",
-        f"{where}: field added{suffix}" + (" (capability-guarded)" if guarded else ""),
+        "breaking" if forbids else "compatible",
+        f"{where}: field added{suffix}",
     )
 
 

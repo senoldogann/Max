@@ -12,7 +12,7 @@ public func secretSaveReason() -> String {
 /// same words the card's third option carries.
 public func alwaysAllowSiteReason(site: String) -> String {
     String(
-        localized: LocalizedStringResource("Always allow \(site)", table: "Pairing", bundle: .module)
+        localized: LocalizedStringResource("Always allow \(site)", table: "Chat", bundle: .module)
     )
 }
 

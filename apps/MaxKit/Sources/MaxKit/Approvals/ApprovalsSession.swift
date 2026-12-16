@@ -117,6 +117,7 @@ public final class ApprovalsSession {
                 ),
                 offered: offered
             )
+            playHaptic(allow ? .approvalAllowed : .approvalDenied)
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)
         } catch {

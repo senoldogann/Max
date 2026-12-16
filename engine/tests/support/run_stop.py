@@ -34,6 +34,7 @@ from support.turns import owner_text
 from support.waits import HANG_GUARD_SECONDS
 
 if TYPE_CHECKING:
+    from maxd.notify.live_activity_plan import RunOrigin
     from maxd.notify.notifier import PushNotifier
 
 
@@ -227,6 +228,9 @@ class HeldPush:
         schedule_failures: int | None,
     ) -> None:
         self.calls.append(record.id)
+
+    def live_activity_spawned(self, run: Run, kind: "RunOrigin", owner_visible: bool) -> None:
+        """The launcher registers every spawn; this fake has no live activity."""
 
 
 def stop_settings(tmp_path: Path) -> Settings:

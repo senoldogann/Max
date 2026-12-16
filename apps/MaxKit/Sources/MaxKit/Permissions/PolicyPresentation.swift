@@ -166,13 +166,24 @@ public func policyShowsAccessibilityWarning(
 
 /// The macOS grant rows one surface shows. The phone never shows the
 /// Automation row, which is always empty there; the Mac shows them all.
+/// The phone's Esc-stop row is read-only and says granting happens on
+/// the Mac, in place of the Mac row's own detail.
 public func policyGrantRows(
     _ permissions: Permissions, surface: PermissionPolicySurface, appNames: [String: String]
 ) -> [PermissionRow] {
     let rows = permissionRows(permissions, appNames: appNames)
     switch surface {
     case .mac: return rows
-    case .phone: return rows.filter { $0.pane != .automation }
+    case .phone:
+        return rows.filter { $0.pane != .automation }.map { row in
+            guard row.pane == .inputMonitoring else { return row }
+            return row.withDetail(
+                String(
+                    localized: "Press Esc twice to stop Max. Granting happens on your Mac.",
+                    table: "Permissions", bundle: .module
+                )
+            )
+        }
     }
 }
 

@@ -18,6 +18,24 @@ final class PrivacyTests: XCTestCase {
         }
     }
 
+    // MARK: - A partial erase
+
+    /// Dot's audit of main d7a237a5 (task 753): the erase set the
+    /// failed-paths notice and immediately called `onErased`, which on the
+    /// phone unpaired and dismissed the sheet, so the only warning that
+    /// some paths survived was never seen. A partial erase must warn
+    /// first and finish only after the owner acknowledges it.
+    func testAPartialEraseWarnsBeforeFinishing() {
+        XCTAssertEqual(
+            privacyEraseFollowUp(failedPaths: ["chrome-profile", "backups"]),
+            .warnThenFinish(failedPaths: ["chrome-profile", "backups"])
+        )
+    }
+
+    func testACompleteEraseFinishesAtOnce() {
+        XCTAssertEqual(privacyEraseFollowUp(failedPaths: []), .finish)
+    }
+
     // MARK: - The archive's name
 
     func testTheArchiveNameUsesTheEnginesUtcNaming() {

@@ -91,14 +91,14 @@ extension PermissionPolicyScreen {
     func grantText(_ row: PermissionRow) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             MaxTheme.verbatim(row.title, style: .body)
-            MaxTheme.verbatim(permissionDetail(for: row.pane), style: .caption)
+            MaxTheme.verbatim(row.detail, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     /// A grant's status: the dot that carries its color, then its words.
     func grantStatus(_ row: PermissionRow) -> some View {
-        PermissionStatusLabel(presentation: permissionStatusPresentation(for: row.status))
+        PermissionStatusLabel(presentation: row.statusPresentation)
     }
 
     func grantIcon(_ pane: PermissionPane) -> MaxIcon {
@@ -108,6 +108,7 @@ extension PermissionPolicyScreen {
         case .automation: return .zap
         case .contacts: return .list
         case .fullDiskAccess: return .chat
+        case .inputMonitoring: return .zap
         case .calendar: return .calendar
         case .reminders: return .listChecks
         }
