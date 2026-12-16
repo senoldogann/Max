@@ -846,6 +846,14 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     _capture_json_get(client, capture, "settings", "/v1/settings")
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
+    # The phone's Claude choice is the same two fields; saving it stops the
+    # engine for its restart, so both fixtures are synthesised (task 629).
+    capture.synthesise_body(
+        "settings-claude-choice", {"claude_model": "", "claude_effort": "default"}
+    )
+    capture.synthesise_body(
+        "settings-claude-choice-save", {"claude_model": "", "claude_effort": "default"}
+    )
     # The switch read is the running value; saving it stops the engine
     # for its restart, so both fixtures are synthesised (task 698).
     capture.synthesise_body("settings-instant-commands", {"instant_commands": 1})

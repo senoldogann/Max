@@ -126,6 +126,16 @@ final class DecodeFixturesTests: XCTestCase {
         let values: Values
     }
 
+    private struct ClaudeChoiceMirror: Decodable {
+        let claudeModel: String
+        let claudeEffort: String
+
+        enum CodingKeys: String, CodingKey {
+            case claudeModel = "claude_model"
+            case claudeEffort = "claude_effort"
+        }
+    }
+
     private struct ConversationChangeMirror: Decodable {
         let changeToken: String
 
@@ -548,6 +558,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "SkillDetails": _ = try decoder.decode(SkillMirror.self, from: data)
         case "SkillProposal": _ = try decoder.decode(SkillProposalMirror.self, from: data)
         case "EngineSettingsOut": _ = try decoder.decode(EngineSettingsMirror.self, from: data)
+        case "ClaudeChoiceOut": _ = try decoder.decode(ClaudeChoiceMirror.self, from: data)
         case "ConversationChangeOut":
             _ = try decoder.decode(ConversationChangeMirror.self, from: data)
         case "EngineSettingsSaved":
