@@ -39,7 +39,10 @@ import SwiftUI
                     )
             }
             .buttonStyle(MaxIconButtonStyle.chrome)
-            .focusEffectDisabled()
+            .overlay(alignment: .bottom) {
+                Capsule().fill(MaxTheme.ColorToken.textPrimary.color)
+                    .frame(width: 20, height: 2).opacity(focused ? 1 : 0).allowsHitTesting(false)
+            }
             .disabled(!enabled)
             .focused($focused)
             .opacity(hovering || focused ? 1 : 0)
