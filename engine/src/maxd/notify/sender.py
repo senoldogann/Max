@@ -24,6 +24,19 @@ BACKOFF_SECONDS = (0.5, 1.5)
 _REQUEST_TIMEOUT_SECONDS = 10.0
 #: Apple's reasons that mean "sign a fresh provider token and try once more".
 TOKEN_REASONS = ("ExpiredProviderToken", "InvalidProviderToken")
+#: Apple's reasons that mean the token is of no use any more (the app was
+#: removed, or the token is of another environment): forget it, like a
+#: 410, but only on the 400/410 Apple pairs them with. A token of another
+#: topic is gone only for a Live Activity, whose topic is derived: on an
+#: alert it names a topic mix-up, so the token is kept and the rejection
+#: logged as a warning instead of forgetting a working alert token.
+GONE_REASONS = ("BadDeviceToken", "Unregistered")
+LIVE_ACTIVITY_GONE_REASONS = (*GONE_REASONS, "DeviceTokenNotForTopic")
+#: What Apple reads in ``apns-push-type``; a Live Activity goes to its own
+#: topic, the bundle id with this suffix, never a second setting. A
+#: ``background`` push is the silent wake-up of task 407.
+PushType = Literal["alert", "liveactivity", "background"]
+LIVE_ACTIVITY_TOPIC_SUFFIX = ".push-type.liveactivity"
 
 
 def http2_available() -> bool:
@@ -42,10 +55,17 @@ def base_url(environment: PushEnvironment) -> str:
 
 @dataclass(frozen=True, slots=True)
 class PushOptions:
-    """The per-notification headers Apple reads: when it expires and how it collapses."""
+    """The per-notification headers Apple reads: when it expires, how it
+    collapses, and for a Live Activity its push type and priority (10 for
+    a start, an ask or an end; 5 for routine progress, which Apple
+    budgets), and for a silent background wake-up (task 407) priority 5,
+    which Apple throttles. The defaults are the alert every existing
+    caller sends."""
 
     expiration: int | None
     collapse_id: str | None
+    push_type: PushType = "alert"
+    priority: Literal[5, 10] = 10
 
 
 class PushSender(Protocol):
@@ -143,7 +163,10 @@ class ApnsSender:
             if response.status_code == 200:
                 return "sent"
             reason = _reason(response)
-            if response.status_code == 410:
+            gone = (
+                LIVE_ACTIVITY_GONE_REASONS if options.push_type == "liveactivity" else GONE_REASONS
+            )
+            if response.status_code == 410 or (response.status_code == 400 and reason in gone):
                 logger.info("push_unregistered", extra={"reason": reason})
                 return "unregistered"
             logger.warning(
@@ -186,11 +209,14 @@ class ApnsSender:
         return ("accepted" if response.status_code == 200 else "failed"), response.status_code
 
     def _headers(self, options: PushOptions) -> dict[str, str]:
+        topic = self._config.topic
+        if options.push_type == "liveactivity":
+            topic += LIVE_ACTIVITY_TOPIC_SUFFIX
         headers = {
             "authorization": f"bearer {self._token.token()}",
-            "apns-topic": self._config.topic,
-            "apns-push-type": "alert",
-            "apns-priority": "10",
+            "apns-topic": topic,
+            "apns-push-type": options.push_type,
+            "apns-priority": str(options.priority),
         }
         if options.expiration is not None:
             headers["apns-expiration"] = str(options.expiration)

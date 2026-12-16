@@ -26,6 +26,7 @@ from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.browser.service import BrowserService
+from maxd.live.handoff import OwnerControl
 from maxd.store.chat_steering import SteeredMessage, claim_steered_messages
 from maxd.store.reply_quotes import steered_prompt_texts
 
@@ -57,6 +58,7 @@ CORE_TOOLS = frozenset(
         "browser_screenshot",
         "desktop_look",
         "desktop_search",
+        "desktop_point",
         "desktop_act",
         "memory_write",
         "memory_append",
@@ -125,6 +127,7 @@ def _result_content(result: ToolResult) -> list[types.ContentBlock]:
 def _tool_server(
     registry: ToolRegistry,
     steering_note: Callable[[RunContext], Awaitable[str | None]],
+    control: OwnerControl,
 ) -> Server:
     """The MCP server listing and calling the registry's tools."""
 
@@ -160,7 +163,7 @@ def _tool_server(
             )
         call_id = _provider_call_id(ctx)
         arguments = cast(JsonObject, params.arguments or {})
-        result = await dispatch_tool(run, registry, params.name, arguments, call_id)
+        result = await dispatch_tool(run, registry, params.name, arguments, control, call_id)
         content = _result_content(result)
         # Dispatch has waited for the stream to name the call's agent, so the
         # ledger is settled: only the main agent's calls take owner steering
@@ -193,7 +196,7 @@ class LocalMcp:
         self.tokens = tokens
         self.steering_database = steering_database
         self.sessions = StreamableHTTPSessionManager(
-            app=_tool_server(registry, self._steering_note),
+            app=_tool_server(registry, self._steering_note, browser.owner_control),
             json_response=True,
             stateless=True,
             max_request_body_size=256 * 1024,

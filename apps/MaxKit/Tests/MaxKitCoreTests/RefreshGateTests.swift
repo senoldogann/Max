@@ -25,4 +25,30 @@ final class RefreshGateTests: XCTestCase {
         XCTAssertFalse(gate.finish())
         XCTAssertFalse(gate.isLoading)
     }
+
+    /// The first caller's view went away while a second request waited: the
+    /// request is not run in the cancelled task, and the next caller runs it.
+    /// Running it there failed with the same cancellation (task 492).
+    func testACancelledLoadLeavesTheWaitingRequestForTheNextCaller() {
+        var gate = RefreshGate()
+        XCTAssertTrue(gate.ask())
+        XCTAssertFalse(gate.ask())
+
+        gate.finishCancelled()
+
+        XCTAssertTrue(gate.isLoading, "the waiting request is still owed")
+        XCTAssertTrue(gate.ask(), "the next caller runs the waiting request")
+        XCTAssertFalse(gate.finish())
+        XCTAssertFalse(gate.isLoading)
+    }
+
+    /// A cancelled load with nothing waiting leaves the gate idle, so the
+    /// spinner stops.
+    func testACancelledLoadWithNothingWaitingGoesIdle() {
+        var gate = RefreshGate()
+        XCTAssertTrue(gate.ask())
+        gate.finishCancelled()
+        XCTAssertFalse(gate.isLoading)
+        XCTAssertTrue(gate.ask())
+    }
 }

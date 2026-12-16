@@ -18,17 +18,22 @@ from pathlib import Path
 from typing import cast
 
 from maxd.activity import ActivityItem, activity_items
+from maxd.engine_message_copy import activity_outcome_kind
 from maxd.json_types import JsonObject
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversations import EngineTitleKind
 from maxd.store.db import connect, initialize_database
 from maxd.store.run_resume import resumable_context_ids
-from maxd.store.runs import Run, RunEvent
+from maxd.store.runs import Run, RunEvent, RunKind
 
 _RUN_COLUMNS = (
     "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id, "
-    "steered_into, activity_title, activity_outcome, activity_narrative"
+    "steered_into, activity_title, activity_outcome, activity_narrative, kind"
 )
+
+#: Background memory passes have no Activity row; keyed on kind,
+#: never on a NULL conversation.
+_NOT_BACKGROUND = "kind NOT IN ('memory_reflection', 'memory_review')"
 
 type _RunRow = tuple[
     str,
@@ -43,6 +48,7 @@ type _RunRow = tuple[
     str | None,
     str | None,
     str | None,
+    RunKind,
 ]
 
 
@@ -60,6 +66,7 @@ def _row_to_run(row: _RunRow) -> Run:
         activity_title=row[9],
         activity_outcome=row[10],
         activity_narrative=row[11],
+        kind=row[12],
     )
 
 
@@ -97,7 +104,9 @@ class ActivityStore:
             if not runs:
                 return []
             run_ids = [run.id for run in runs]
-            conversation_ids = sorted({run.conversation_id for run in runs})
+            conversation_ids = sorted(
+                {run.conversation_id for run in runs if run.conversation_id is not None}
+            )
             events = _events(connection, run_ids)
             title_kinds = _engine_title_kinds(connection, conversation_ids)
             run_prompts = _run_prompts(connection, run_ids)
@@ -116,7 +125,12 @@ class ActivityStore:
             else frozenset(),
         )
         return [
-            replace(row, engine_title_kind=title_kinds.get(row.conversation_id)) for row in rows
+            replace(
+                row,
+                engine_title_kind=(title_kind := title_kinds.get(row.conversation_id)),
+                outcome_kind=activity_outcome_kind(title_kind, row.outcome),
+            )
+            for row in rows
         ]
 
 
@@ -125,7 +139,8 @@ _ORDER = " ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC, id 
 #: Finished runs, plus scheduled runs waiting on an approval.
 _FINISHED_OR_WAITING = (
     f"SELECT {_RUN_COLUMNS} FROM runs"
-    " WHERE steered_into IS NULL AND (status IN ('done', 'error')"
+    f" WHERE {_NOT_BACKGROUND} AND steered_into IS NULL"
+    " AND (status IN ('done', 'error')"
     " OR (status = 'running' AND schedule_id IS NOT NULL"
     " AND EXISTS (SELECT 1 FROM approvals a"
     " WHERE a.run_id = runs.id AND a.status = 'pending')))" + _ORDER
@@ -133,7 +148,8 @@ _FINISHED_OR_WAITING = (
 
 #: Every run, in flight or finished.
 _ALL_RUNS = (
-    f"SELECT {_RUN_COLUMNS} FROM runs WHERE steered_into IS NULL"
+    f"SELECT {_RUN_COLUMNS} FROM runs WHERE {_NOT_BACKGROUND}"
+    " AND steered_into IS NULL"
     " AND status IN ('queued', 'running', 'done', 'error')" + _ORDER
 )
 

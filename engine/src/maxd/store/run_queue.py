@@ -13,7 +13,7 @@ from maxd.schedules.due import TOO_LATE_CODE, TOO_LATE_MESSAGE, DueSlot
 from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
-from maxd.store.runs import Run
+from maxd.store.runs import Run, RunKind
 from maxd.store.schedule_home import resolve_home
 from maxd.store.schedule_insert import schedule_from_row
 
@@ -28,6 +28,9 @@ class MessageRun:
     #: Set instead of ``due`` for a signed hook call: the schedule it
     #: starts now, without claiming any slot of it.
     hook_schedule: ScheduleOut | None = None
+    #: Persisted as ``runs.kind``; private passes name themselves,
+    #: scheduled entry points pass ``scheduled``.
+    kind: RunKind = "chat"
     #: Feed Generate (task 659): fresh engine conversation, run marked
     #: ``feed``, no schedule behind it.
     feed: bool = False
@@ -184,10 +187,11 @@ def _insert_message_and_run(
         mode,
         message.provider,
         schedule_id,
+        kind=message.kind,
     )
     db.execute(
         "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
-        " schedule_id, feed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        " schedule_id, kind, feed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             run.id,
             run.conversation_id,
@@ -196,6 +200,7 @@ def _insert_message_and_run(
             run.approval_mode,
             run.provider,
             run.schedule_id,
+            run.kind,
             int(message.feed),
         ),
     )
@@ -266,7 +271,14 @@ def record_skipped_schedule(
             return False
         run = _insert_message_and_run(
             db,
-            MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due),
+            MessageRun(
+                None,
+                schedule.prompt,
+                schedule.provider,
+                schedule.approval_mode,
+                due,
+                kind="scheduled",
+            ),
             conversation_id,
             schedule.approval_mode,
             schedule.id,

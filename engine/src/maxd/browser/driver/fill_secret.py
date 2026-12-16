@@ -88,7 +88,7 @@ _MARK_SCRIPT = """(el, marker) => {
 # steering it. The field must be an ``input type=password``; a
 # ``current-password`` autocomplete on a text input or a textarea is
 # refused as the wrong field.
-_ISOLATED_FILL_SCRIPT = """function (secret, topHref, marker, facts) {
+_ISOLATED_FILL_SCRIPT = """function (secret, topHref, marker, facts, tokens) {
     const fail = code => ({ok: false, code});
     const marked = [];
     for (const candidate of document.querySelectorAll('[data-max-fill]')) {
@@ -114,7 +114,16 @@ _ISOLATED_FILL_SCRIPT = """function (secret, topHref, marker, facts) {
     if (actualTopHref !== topHref) return fail('host_mismatch');
     const tag = (element.tagName || '').toLowerCase();
     const type = (element.getAttribute('type') || '').toLowerCase();
-    if (tag !== 'input' || type !== 'password') return fail('wrong_field');
+    if (tokens) {
+        // Address/personal_info (task 376): autocomplete must still
+        // name the chosen role; plain-text fields only.
+        const own = (element.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/);
+        if (!tokens.some(token => own.includes(token))) return fail('wrong_field');
+        const textTypes = ['', 'text', 'email', 'tel', 'date', 'search', 'url', 'number'];
+        if (tag === 'input' ? !textTypes.includes(type) : tag !== 'textarea') {
+            return fail('wrong_field');
+        }
+    } else if (tag !== 'input' || type !== 'password') return fail('wrong_field');
     const visible = (() => {
         if (element.disabled) return false;
         let node = element;
@@ -134,8 +143,9 @@ _ISOLATED_FILL_SCRIPT = """function (secret, topHref, marker, facts) {
             && rect.top < window.innerHeight && rect.left < window.innerWidth;
     })();
     if (!visible) return fail('not_visible');
-    const setter = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype, 'value').set;
+    const proto = tag === 'textarea'
+        ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
     setter.call(element, secret);
     element.dispatchEvent(new Event('input', {bubbles: true}));
     element.dispatchEvent(new Event('change', {bubbles: true}));
@@ -199,6 +209,7 @@ async def _fill_isolated(
     top_href: str,
     timeout_ms: int,
     check: FillCheck,
+    field_tokens: frozenset[str] | None = None,
 ) -> FillSecretResult:
     """Fill in an isolated world of the element's own frame.
 
@@ -218,6 +229,7 @@ async def _fill_isolated(
                 {"value": top_href},
                 {"value": marker},
                 {"value": cast(JsonValue, dict(facts))},
+                {"value": cast(JsonValue, sorted(field_tokens) if field_tokens else None)},
             ]
             # The last check before the secret leaves Python: no
             # await between it and the send, so nothing — a Stop, a
@@ -282,6 +294,7 @@ async def fill_secret_field(
     secret: str,
     expected_url: str,
     check: FillCheck,
+    field_tokens: frozenset[str] | None = None,
 ) -> FillSecretResult:
     """Resolve ``ref`` against its issuing snapshot, then fill it in one evaluate.
 
@@ -304,7 +317,9 @@ async def fill_secret_field(
     if frame_refusal is not None:
         return FillSecretResult(False, frame_refusal, None)
     try:
-        return await _fill_isolated(page, locator, secret, top_href, timeout_ms, check)
+        return await _fill_isolated(
+            page, locator, secret, top_href, timeout_ms, check, field_tokens
+        )
     except (IsolatedWorldError, PlaywrightError) as error:
         _LOG.warning(
             "fill_secret_isolated_failed",
@@ -313,10 +328,26 @@ async def fill_secret_field(
         return FillSecretResult(False, "fill_failed", None)
 
 
+async def field_autocomplete(
+    page: Page, ref: str, issued_refs: Mapping[str, ElementRef], timeout_ms: int
+) -> str | None:
+    """The field's autocomplete, read before any secret (376)."""
+    try:
+        locator = await resolve_ref(page, ref, issued_refs, timeout_ms)
+        raw = await locator.evaluate(
+            "(el) => (el.getAttribute('autocomplete') || '').toLowerCase()",
+            timeout=timeout_ms,
+        )
+    except PlaywrightError:
+        return None
+    return raw if isinstance(raw, str) else None
+
+
 __all__ = [
     "FILL_SECRET_CODES",
     "FillCheck",
     "FillSecretResult",
+    "field_autocomplete",
     "fill_secret_field",
     "origin_refusal",
 ]

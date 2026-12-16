@@ -22,6 +22,7 @@ from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.goals import ScheduleStore
+from maxd.store.push_preferences import PushPreferenceStore
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,8 @@ async def build_notifier(
         schedules,
         broker.timeout_seconds,
         watchers,
+        # The owner's switches (task 334): a push whose switch is off stays off.
+        PushPreferenceStore(settings.database_path),
     )
     broker.notify = notifier
     if secret_broker is not None:

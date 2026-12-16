@@ -101,6 +101,12 @@ final class LiveRemoteInputTests: XCTestCase {
         )
     }
 
+    func testOldViewerCaptureCannotSendToANewRun() {
+        XCTAssertTrue(liveCaptureMatchesRun(capturedRunID: "previous", currentRunID: "previous"))
+        XCTAssertFalse(liveCaptureMatchesRun(capturedRunID: "previous", currentRunID: "next"))
+        XCTAssertFalse(liveCaptureMatchesRun(capturedRunID: "previous", currentRunID: nil))
+    }
+
     func testMacKeyPressesMapToTextAndChords() {
         // Plain typing is text, so letters outside the key spelling
         // (Turkish ones) reach the page as typed.

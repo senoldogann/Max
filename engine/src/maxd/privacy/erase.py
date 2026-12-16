@@ -37,16 +37,23 @@ from maxd.store.policy import CATEGORIES
 logger = logging.getLogger(__name__)
 
 #: Deleted in this order, so every foreign key is already gone: a row that
-#: points at a run, a message or a conversation goes before it (secret_requests,
+#: points at a run, a message or a conversation goes before it (the reflection
+#: failure rows at their conversation, secret_requests,
 #: run_resumes, skill proposals and invocations, run_events and run_artifacts at their run,
 #: attachments at its message and its chat, a Mail draft's replies at the draft
 #: and the draft at its run and chat), a skill's revisions go before the
 #: skill, and a sub-goal goes before its parent, because goals.parent_id is ON
 #: DELETE RESTRICT. The keyed memory history goes with MEMORY.md, because its
-#: rows hold the entries' text. A fetched card picture's row (``media``, task
-#: 626) points at nothing and holds the address's hash, so it goes too.
+#: rows hold the entries' text. The memory review state row goes too, seeded
+#: singleton and all: the state accessor must re-create it with
+#: INSERT OR IGNORE (1, NULL, NULL) on read/reserve rather than assume the
+#: row the migration seeded survives an erase. A fetched card picture's row
+#: (``media``, task 626) points at nothing and holds the address's hash, so it
+#: goes too.
 ERASE_TABLES: tuple[str, ...] = (
     "idea_pushes",
+    "chrome_history",
+    "chrome_history_consent",
     "secret_requests",
     "run_resumes",
     "skill_proposals",
@@ -55,7 +62,12 @@ ERASE_TABLES: tuple[str, ...] = (
     "saved_skills",
     "memory_changes",
     "memory_tombstones",
+    "memory_review_state",
+    "memory_review_days",
+    "memory_reflection_failures",
+    "memory_reflection_days",
     "approvals",
+    "permission_site_rules",
     "policy_challenges",
     "problem_report_admissions",
     "problem_reports",
@@ -83,10 +95,15 @@ KEPT_TABLES: dict[str, str] = {
     "permission_policy": "reset to Inherit in place, so its revision only grows",
     "scheduler_state": "the scheduler-wide hold, configuration and no owner text",
     "attachment_admissions": "upload rate-limit counters, no owner text",
+    "push_preferences": "the owner's four push switches (task 334), the app's own settings, "
+    "no owner text; a missing row means on",
     "keyed_migrations": "the applied keyed migration ids, no owner text; erasing them "
     "would run every keyed migration again",
     "vault_entries": "rows and Keychain items join the erase together, since deleting rows "
     "alone would orphan the passwords; reads begun before an erase are refused by generation",
+    "vault_pending_ops": "the vault's cross-store intent journal (task 427): Keychain account ids "
+    "and the put or delete intent, no values or owner text; the next start replays it so a "
+    "crash never orphans a Keychain item",
 }
 #: The word either app asks the owner to type before an erase can run.
 ERASE_CONFIRMATION = "erase"

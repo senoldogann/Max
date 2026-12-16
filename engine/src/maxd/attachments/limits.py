@@ -51,6 +51,13 @@ MAX_STORED_BYTES = 2 * 1024 * 1024 * 1024
 #: New uploads one device may make per hour; over it an upload answers 429.
 MAX_UPLOADS_PER_HOUR = 60
 
+#: Uploads one device may have in flight at once; over it an upload
+#: answers 429 (task 646). The apps upload one file at a time, so two
+#: leaves room for a retry overlapping the attempt it replaces, and
+#: bounds one device's staged bytes at two uploads' worth however
+#: many it starts in parallel.
+MAX_CONCURRENT_UPLOADS_PER_DEVICE = 2
+
 #: An upload no message claims is swept after this many seconds.
 UNCLAIMED_MAX_AGE_SECONDS = 24 * 60 * 60
 
