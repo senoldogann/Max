@@ -4,7 +4,9 @@ import json
 import logging
 import stat
 from pathlib import Path
-from typing import cast
+from typing import TextIO, cast
+
+import pytest
 
 from maxd.json_logging import configure_logging
 
@@ -58,3 +60,35 @@ def test_routine_mcp_sdk_lines_stay_out_but_its_warnings_do_not(tmp_path: Path) 
         root.handlers = previous_handlers
         root.setLevel(previous_level)
         mcp.setLevel(previous_mcp_level)
+
+
+def test_a_logging_leak_does_not_reach_the_next_test_first(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """First half of the task-825 regression pair: leak on purpose.
+
+    ``configure_logging`` points a root ``StreamHandler`` at the current
+    ``sys.stdout``. Under ``capsys`` that is a capture stream pytest
+    closes when the test ends; without the conftest restore, the handler
+    stays on root and the next test's first record fails on the closed
+    stream. This test deliberately does not clean up after itself, the
+    way the ``main()`` tests cannot.
+    """
+    configure_logging(logging.INFO, tmp_path)
+    logging.getLogger("maxd.test").info("probe")
+
+
+def test_a_logging_leak_does_not_reach_the_next_test_second(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Second half: logging after a leaked handler stays silent.
+
+    Runs after the test above in definition order. Before the conftest
+    restore, the leaked handler made this record print a
+    ``--- Logging error ---`` traceback to stderr.
+    """
+    logging.getLogger("maxd.test").info("probe")
+    assert capsys.readouterr().err == ""
+    for handler in logging.getLogger().handlers:
+        if isinstance(handler, logging.StreamHandler):
+            assert not cast("TextIO", handler.stream).closed
