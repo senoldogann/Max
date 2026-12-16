@@ -14,6 +14,7 @@ from maxd.agent.progress import (
     history_entry,
     observe,
 )
+from maxd.net.addresses import browser_host
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
 from maxd.step_refused import RefusalKey, StepRefused
@@ -61,6 +62,9 @@ class RunActivity:
     refusal_sink: Callable[[StepRefused], None] | None = field(
         default=None, compare=False, repr=False
     )
+    #: Where the first stop verdict is reported, so the run ends at once
+    #: (task 370); set by the executor, and the sink never raises.
+    stop_sink: Callable[[str], None] | None = field(default=None, compare=False, repr=False)
     _refusal_keys: set[RefusalKey] = field(default_factory=set[RefusalKey], repr=False)
     #: Whether the run may start the provider's sub-agents (task 547), set when its tool
     #: lease is minted. Such a run refuses a call without a provider id, since only that
@@ -72,6 +76,9 @@ class RunActivity:
     #: and a sub-agent's type decides what Max lets it call (review 529 r2).
     _call_agents: dict[str, tuple[int, int, str | None]] = field(
         default_factory=dict[str, tuple[int, int, str | None]]
+    )
+    _call_timings: dict[str, tuple[int | None, int | None]] = field(
+        default_factory=dict[str, tuple[int | None, int | None]]
     )
     #: Calls waiting for the stream to name their agent, each woken on its
     #: own loop when a call is named or the stream ends (review 529 r3).
@@ -163,6 +170,20 @@ class RunActivity:
             self._call_agents[call_id] = (agent, depth, agent_type)
         self._wake_call_waiters()
 
+    def note_call_timing(self, call_id: str, model_gap_ms: int | None, ttft_ms: int | None) -> None:
+        """Remember the stream's clocks for one provider call (task 690)."""
+        if model_gap_ms is None and ttft_ms is None:
+            return
+        with self._lock:
+            self._call_timings[call_id] = (model_gap_ms, ttft_ms)
+
+    def call_timing(self, call_id: str | None) -> tuple[int | None, int | None]:
+        """The (model gap, first token) clocks noted for ``call_id``, if any."""
+        if call_id is None:
+            return None, None
+        with self._lock:
+            return self._call_timings.get(call_id, (None, None))
+
     def close_stream(self) -> None:
         """Mark the run's stream ended: a call it has not named by now never will be."""
         with self._lock:
@@ -229,21 +250,27 @@ class RunActivity:
         with self._lock:
             return tuple(self.presented)
 
-    def observe(self, call: ObservedCall, result: ObservedResult) -> Verdict:
+    def observe(self, call: ObservedCall, result: ObservedResult) -> tuple[Verdict, bool]:
         """Judge one finished call and record it, atomically.
 
         Parallel calls finish in completion order; judging and recording
         under one lock keeps the history the order the verdicts saw. A stop
-        verdict sticks: ``stop_reason`` then ends the run and refuses every
-        later tool call.
+        verdict sticks: ``stop_reason`` then refuses every later tool call,
+        and the first one reports to ``stop_sink`` so the run ends at once
+        (task 370). Returns whether it was that first stop, decided under
+        the lock so parallel calls cannot both claim it; the sink runs after.
         """
         with self._lock:
             verdict = observe(tuple(self._history), call, result)
             self._history.append(history_entry(call, result))
             del self._history[:-_HISTORY_LIMIT]
-            if verdict.kind == "stop" and self._stop_reason is None:
+            first_stop = verdict.kind == "stop" and self._stop_reason is None
+            if first_stop:
                 self._stop_reason = verdict.text
-            return verdict
+            sink = self.stop_sink if first_stop else None
+        if sink is not None:
+            sink(verdict.text)
+        return verdict, first_stop
 
     def stop_reason(self) -> str | None:
         """Why the progress watchdog stopped this run, once it has."""
@@ -319,6 +346,41 @@ class RunActivity:
             return self._turn_ended
 
 
+class ConversationTaint:
+    """Whether untrusted text has entered the run's conversation.
+
+    A latch: it starts from the stored flag when the run starts and only
+    ever sets (``maxd.agent.taint``). The gate and the tools read it on
+    every call; the store keeps the flag for later runs and restarts.
+    """
+
+    def __init__(self, tainted: bool) -> None:
+        self._tainted = tainted
+        # A run that starts tainted read the flag from the store, so the
+        # stored flag is already known set and marking writes nothing.
+        self._stored = tainted
+        self._lock = Lock()
+
+    def mark(self) -> None:
+        with self._lock:
+            self._tainted = True
+
+    def is_set(self) -> bool:
+        with self._lock:
+            return self._tainted
+
+    def is_stored(self) -> bool:
+        """Whether the latch knows the store already carries the flag."""
+        with self._lock:
+            return self._stored
+
+    def mark_stored(self) -> None:
+        """Record that the store now carries the flag (which also sets it)."""
+        with self._lock:
+            self._tainted = True
+            self._stored = True
+
+
 @dataclass(frozen=True, slots=True)
 class RunContext:
     run_id: str
@@ -327,6 +389,9 @@ class RunContext:
     #: The chat the run runs in, so schedule_create knows its calling
     #: chat and can home a one-off there (task 566).
     conversation_id: str
+    #: The conversation's taint, shared by every tool call of the run. It is
+    #: state, not identity, so two contexts for the same run compare equal.
+    taint: ConversationTaint = field(compare=False)
     #: The run's ledger (cards presented, calls in flight, watchdog history).
     #: It is state, not identity, so two contexts for the same run compare
     #: equal.
@@ -337,8 +402,11 @@ class RunContext:
 
 
 def _normalized_host(host: str) -> str:
-    """A host as fills and screenshots compare it: lowercase, no trailing dot."""
-    return host.strip().lower().rstrip(".")
+    """A host as fills and screenshots compare it: the browser's fold."""
+    try:
+        return browser_host(host)
+    except (UnicodeError, ValueError):
+        return host.strip().lower().rstrip(".")
 
 
 def _url_host(url: str) -> str | None:

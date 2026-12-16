@@ -20,7 +20,7 @@ struct AppearancePreview: View {
         phone
             .environment(\.colorScheme, previewScheme)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(localized("Preview")))
+            .accessibilityLabel(Text(localized("Preview", table: "Appearance")))
     }
 
     /// The scheme the preview resolves on: the pinned mode, else the device's.
@@ -62,10 +62,7 @@ struct AppearancePreview: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-            }
+            .maxGlassSurface(Capsule(), interactive: false)
         }
     }
 
@@ -82,7 +79,7 @@ struct AppearancePreview: View {
         ChatMessage(
             id: UUID(),
             role: role,
-            text: String(localized: localized(key)),
+            text: String(localized: localized(key, table: "Appearance")),
             date: .now,
             failure: nil
         )
@@ -97,7 +94,7 @@ struct AppearancePreview: View {
                 .scaledToFit()
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-            MaxTheme.text(localized("Message"), style: .body, color: .textTertiary)
+            MaxTheme.text(localized("Message", table: "Shared"), style: .body, color: .textTertiary)
             Spacer(minLength: 8)
             MaxIcon.send.image
                 .renderingMode(.template)
@@ -106,14 +103,13 @@ struct AppearancePreview: View {
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                 .foregroundStyle(Color(pair: store.tokens.onAccent))
                 .frame(width: 36, height: 36)
-                .background(Color(pair: store.tokens.accent), in: Circle())
+                .maxProminentGlassSurface(
+                    Circle(), tint: Color(pair: store.tokens.accent), interactive: false
+                )
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
         .padding(.trailing, 6)
         .padding(.vertical, 6)
-        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-        }
+        .maxGlassSurface(Capsule(), interactive: false)
     }
 }

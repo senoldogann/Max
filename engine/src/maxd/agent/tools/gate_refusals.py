@@ -10,15 +10,17 @@ from collections.abc import Callable
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import asks_when_tainted
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.gate_categories import blocking_category
 from maxd.approvals.fill_card import redacted_presentation
 from maxd.approvals.presentation import approval_presentation
 from maxd.json_types import JsonObject
-from maxd.schedules.models import ApprovalMode
 from maxd.step_refused import RefusalReason, StepRefusal
 from maxd.store.gate_state import GateState
 from maxd.store.policy import CategoryId
+
+type LivePair = tuple[Callable[[], bool], Callable[[], StepRefusal | None]]
 
 
 class RunLiveness(Protocol):
@@ -71,8 +73,10 @@ def live_check(
     categories: tuple[CategoryId, ...],
     primary: CategoryId | None,
     target: ToolTarget,
-    mode: ApprovalMode,
-) -> tuple[Callable[[], bool], Callable[[], StepRefusal | None]]:
+    grant_revision: int | None = None,
+    *,
+    tainted_at_check: bool,
+) -> LivePair:
     """The ``live`` re-check and why it last refused (task 387).
 
     Every allowed decision carries ``live`` so each step of a
@@ -88,11 +92,16 @@ def live_check(
         if not tokens.is_live(run):
             refused[0] = None
             return False
+        # A plan formed before outside content entered the chat cannot use
+        # its clean decision for input that now requires an approval card.
+        if not tainted_at_check and asks_when_tainted(tool, run.taint.is_set()):
+            refused[0] = None
+            return False
         state = snapshot(run)
         if not state.running:
             refused[0] = None
             return False
-        if blocking_category(state, categories, mode) is not None:
+        if blocking_category(state, categories, run.approval_mode) is not None:
             refused[0] = step_refusal(
                 "policy_unreadable" if state.policy is None else "blocked_by_policy",
                 run,
@@ -101,6 +110,12 @@ def live_check(
                 primary,
                 target,
             )
+            return False
+        if grant_revision is not None and (
+            state.policy is None or state.policy.revision != grant_revision
+        ):
+            # A policy change ends a run grant mid-batch (task 392).
+            refused[0] = None
             return False
         refused[0] = None
         return True

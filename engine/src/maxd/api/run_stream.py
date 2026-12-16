@@ -22,10 +22,13 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.taint import taints_conversation
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
+from maxd.agent.tools.taint import mark_tainted
 from maxd.api.go_run import GoTools
 from maxd.api.run_silence import SilenceTimeout, watched_events
 from maxd.api.text_job import TextJobInvalid
+from maxd.desktop.clipboard_text import CLIPBOARD_FENCE_PREFIX
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -50,6 +53,7 @@ from maxd.rich_items import MessageItem
 from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import RunStore
+from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.tool_steps import stream_step, utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -149,8 +153,13 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """Keep tool identity without skill proposal text or supplied replay values."""
-    if isinstance(event, ToolCall) and event.name in {"browser_action_run", "skill_propose"}:
+    """Keep tool identity without skill proposal text, replay or clipboard data, or Contacts."""
+    if isinstance(event, ToolCall) and event.name in {
+        "browser_action_run",
+        "skill_propose",
+        "contacts_lookup",
+        "desktop_clipboard_write",
+    }:
         return ToolCall(event.id, event.name, agent=event.agent, depth=event.depth)
     return event
 
@@ -216,29 +225,32 @@ class ToolLedger:
         if not self.keep:
             return
         call = self.calls.pop(event.id, None)
-        if call is not None and call.name == "skill_propose":
+        # Without a matching call we cannot tell whether the result is private.
+        if call is None:
             return
-        self.uses.append(
-            ToolUse(
-                call.name if call is not None else "tool",
-                call.arguments_json if call is not None else None,
-                event.text,
-                event.is_error,
+        # The fence is a second check on a clipboard read's result (task 631).
+        if call.name == "desktop_clipboard_read" or event.text.startswith(CLIPBOARD_FENCE_PREFIX):
+            return
+        if call.name == "skill_propose":
+            return
+        if call.name == "contacts_lookup":
+            self.uses.append(
+                ToolUse(call.name, None, "private details not retained", event.is_error)
             )
-        )
+            return
+        self.uses.append(ToolUse(call.name, call.arguments_json, event.text, event.is_error))
 
     def digest(self) -> str | None:
         return digest_tool_uses(self.uses) if self.keep else None
 
 
 def _stopped_outcome(run: RunContext) -> RunOutcome | None:
-    """The watchdog's stop as the run's outcome, else None: whatever the
-    model says next, the run ends with that reason."""
+    """The watchdog's stop as the run's outcome, else None. The launcher's
+    stop path normally ends it first (task 370); this fallback covers a run
+    with no sink, and the store keeps the terminal event to one."""
     stopped = run.activity.stop_reason()
     if stopped is None:
         return None
-    # The reason names tools and counts only, never arguments or results.
-    logger.warning("run_stopped_no_progress", extra={"run_id": run.run_id, "reason": stopped})
     return RunOutcome(Error("no_progress", stopped), "")
 
 
@@ -250,6 +262,7 @@ async def _keep_event(
         # Before anything awaits: the MCP call this names may
         # already be running, and its step reads the agent here.
         run.activity.note_call_agent(event.id, event.agent, event.depth, event.agent_type)
+        run.activity.note_call_timing(event.id, event.model_gap_ms, event.ttft_ms)
     kept = plan.keep(event)
     if isinstance(kept, ToolCall):
         # The digest records the kept call, so a redacted
@@ -268,6 +281,14 @@ async def _keep_event(
     return kept
 
 
+def _reply_text(text: list[TextDelta], start: int) -> str:
+    """Join reply deltas without the separator for a discarded earlier turn."""
+    parts = [delta.text for delta in text[start:]]
+    if start and parts and text[start].starts_turn:
+        parts[0] = parts[0].removeprefix("\n\n")
+    return "".join(parts)
+
+
 async def stream_run(
     settings: Settings,
     provider: Provider,
@@ -280,7 +301,10 @@ async def stream_run(
     silence_limit: float = SILENCE_LIMIT_SECONDS,
 ) -> RunOutcome:
     store = RunStore(settings.database_path)
-    text: list[str] = []
+    text: list[TextDelta] = []
+    ttft_ms: int | None = None
+    tail_start = 0
+    question_start: int | None = None
     ledger = ToolLedger(plan.keep_tool_digest)
     prompt = prompt if prompt is not None else plan.prompt()
     if plan.prompt_version is not None:
@@ -315,29 +339,43 @@ async def stream_run(
         async with cleanup as stream:
             async for event in stream:
                 if run.activity.turn_ended():
-                    # A question ended the reply. Stop reading here, so the text
-                    # before the question stays the body and every event after it
-                    # is dropped; the model is never trusted to stop by itself.
-                    return RunOutcome(Done(), "".join(text), run.activity.items())
+                    # The card is part of the answer, not another work step.
+                    # Keep its introduction and never read past the question.
+                    start = question_start if question_start is not None else tail_start
+                    return RunOutcome(Done(), _reply_text(text, start), run.activity.items())
                 stopped = _stopped_outcome(run)
                 if stopped is not None:
                     code = "no_progress"
                     return stopped
                 if isinstance(event, Done):
+                    ttft_ms = event.ttft_ms
                     # A private reply is committed later, in the shielded
                     # commit step (_commit_outcome), with the run's outcome.
-                    return RunOutcome(event, "".join(text), run.activity.items(), ledger.digest())
+                    if plan.finish_private_reply is not None:
+                        reply = _reply_text(text, 0)
+                    else:
+                        tail = _reply_text(text, tail_start)
+                        reply = tail if tail.strip() else _reply_text(text, 0)
+                    return RunOutcome(event, reply, run.activity.items(), ledger.digest())
                 if isinstance(event, Error):
                     if plan.finish_private_reply is not None:
                         event = Error(event.code, "The provider could not complete this job.")
                     code = event.code
                     return RunOutcome(event, "")
+                if isinstance(event, ToolCall) and taints_conversation(event.name):
+                    # Max's tools mark before they run; this second mark covers
+                    # a tainting call the stream reports (web_search included)
+                    # before its result reaches the model's next step.
+                    await mark_tainted(ConversationTaintStore(settings.database_path), run)
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)
                     continue
                 kept = await _keep_event(store, run, plan, ledger, event)
                 if isinstance(kept, TextDelta):
-                    text.append(kept.text)
+                    text.append(kept)
+                elif isinstance(kept, ToolCall):
+                    question_start = tail_start if kept.name == "ask_owner" else None
+                    tail_start = len(text)
         stopped = _stopped_outcome(run)
         if stopped is not None:
             code = "no_progress"
@@ -360,4 +398,4 @@ async def stream_run(
     finally:
         # A call the stream has not named by now never will be: refuse it at once.
         run.activity.close_stream()
-        write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code))
+        write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code, ttft_ms))

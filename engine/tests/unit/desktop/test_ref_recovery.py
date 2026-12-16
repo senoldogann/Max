@@ -6,14 +6,14 @@ from typing import Literal
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.desktop.service import DesktopService, Snapshot
 from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 from unit.test_desktop_look import DenseDriver
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 class _ListDriver(DenseDriver):

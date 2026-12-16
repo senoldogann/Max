@@ -52,7 +52,7 @@ public func chatOfflineNotice(
     var sentences = [
         String(
             localized: LocalizedStringResource(
-                "Can’t reach Max on your Mac.", locale: locale, bundle: .module
+                "Can’t reach Max on your Mac.", table: "Chat", locale: locale, bundle: .module
             )
         )
     ]
@@ -63,7 +63,7 @@ public func chatOfflineNotice(
     sentences.append(
         String(
             localized: LocalizedStringResource(
-                "Showing the chat saved \(savedText).", locale: locale, bundle: .module
+                "Showing the chat saved \(savedText).", table: "Chat", locale: locale, bundle: .module
             )
         )
     )
@@ -126,7 +126,7 @@ struct ChatOfflineRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("chat-offline-notice")
             MaxStateButton(
-                action: MaxStateAction(title: localized("Try again"), isRunning: isRetrying, perform: onRetry)
+                action: MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: isRetrying, perform: onRetry)
             )
         }
         .padding(.leading, 14)
@@ -154,13 +154,13 @@ struct ChatEmptyState: View {
         Group {
             if isLoading {
                 ProgressView()
-                    .accessibilityLabel(Text(localized("Loading the chat")))
+                    .accessibilityLabel(Text(localized("Loading the chat", table: "Chat")))
             } else {
                 VStack(spacing: MaxTheme.Spacing.screenMargin) {
                     if let mascotSession {
                         ChatEmptyMascot(session: mascotSession)
                     }
-                    MaxTheme.text(localized("What shall we do today?"), style: .rowSubtitle)
+                    MaxTheme.text(localized("What shall we do today?", table: "Chat"), style: .rowSubtitle)
                         .multilineTextAlignment(.center)
                 }
             }
@@ -219,12 +219,12 @@ struct ChatEditingRow: View {
                 .frame(width: 16, height: 16)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
-            MaxTheme.text(localized("Editing your message"), style: .caption)
+            MaxTheme.text(localized("Editing your message", table: "Chat"), style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("chat-editing-message")
             MaxStateButton(
-                action: MaxStateAction(title: localized("Cancel"), isRunning: false, perform: onCancel)
+                action: MaxStateAction(title: localized("Cancel", table: "Shared"), isRunning: false, perform: onCancel)
             )
         }
         .padding(.leading, 14)
@@ -237,9 +237,9 @@ struct ChatEditingRow: View {
     }
 }
 
-/// Three dots pulsing big to small in turn while Max works or a reply is
-/// being collected, in a bubble as tall as a one-line reply. Reduce Motion
-/// keeps the static dots.
+/// Three dots pulsing big to small in turn while Max works or a reply
+/// is being collected, on the background with no bubble (task 682), as
+/// tall as a one-line reply. Reduce Motion keeps the static dots.
 ///
 /// The pulse is one repeating animation started when the dots appear: the
 /// render loop interpolates it, so no body runs per frame while Max works.
@@ -248,7 +248,7 @@ struct TypingDots: View {
     /// for the next part of a reply arriving part by part.
     var showsLane = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// One body line, so the dots' bubble matches a one-line reply.
+    /// One body line, so the dots match a one-line reply's height.
     @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
     /// Turns on once the dots appear; the repeating animation carries the rest.
     @State private var pulsing = false
@@ -256,32 +256,26 @@ struct TypingDots: View {
     var body: some View {
         Group {
             if showsLane {
-                ChatBubbleLane(trailing: false) { dotsBubble }
+                ChatBubbleLane(trailing: false) { dots }
             } else {
-                dotsBubble
+                dots
             }
         }
         .onAppear { pulsing = true }
     }
 
-    private var dotsBubble: some View {
+    private var dots: some View {
         HStack(spacing: 6) {
             ForEach(0..<3, id: \.self) { index in
                 dot(index)
             }
         }
         .frame(height: lineHeight)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(
-            MaxTheme.ColorToken.assistantBubble.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.bubble, style: .continuous)
-        )
     }
 
     /// Small and faint to full and back on a 0.9 s cycle, each dot 0.15 s
-    /// after the one before it. The animation is scoped to the dot's scale
-    /// and opacity, so it never moves the bubble.
+    /// after the one before it. The animation is scoped to the dot's
+    /// scale and opacity, so it never moves the row.
     @ViewBuilder
     private func dot(_ index: Int) -> some View {
         let circle = Circle()

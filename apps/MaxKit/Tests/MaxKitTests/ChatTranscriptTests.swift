@@ -6,7 +6,7 @@ final class ChatTranscriptTests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_000)
 
-    func testStreamedTextBuildsOneReplyAndToolCallsSplitIt() {
+    func testAToolDiscardsTheProvisionalReply() {
         var transcript = startingRun(with: "Find a flight", at: now, in: .idle(messages: []))
         let events: [RunEvent] = [
             .textDelta("Looking "),
@@ -17,12 +17,12 @@ final class ChatTranscriptTests: XCTestCase {
             transcript = applying(event, at: now, to: transcript)
         }
 
-        XCTAssertEqual(transcript.messages.map(\.text), ["Find a flight", "Looking now."])
+        XCTAssertEqual(transcript.messages.map(\.text), ["Find a flight"])
         XCTAssertEqual(transcript.activeToolName, "browser_navigate")
         XCTAssertEqual(resolveAvatarState(avatarSnapshot(of: transcript, isConnected: true)), .browserUse)
 
         transcript = applying(.textDelta("Found one."), at: now, to: transcript)
-        XCTAssertEqual(transcript.messages.map(\.text), ["Find a flight", "Looking now.", "Found one."])
+        XCTAssertEqual(transcript.messages.map(\.text), ["Find a flight", "Found one."])
         XCTAssertNil(transcript.activeToolName)
     }
 
@@ -156,7 +156,7 @@ final class ChatTranscriptTests: XCTestCase {
     /// machine's locale, so this test pins the key's English value.
     func testInterruptedCaptionIsEnglishInEnglishLocale() {
         XCTAssertEqual(
-            englishString("Max stopped before this reply finished."),
+            englishString("Max stopped before this reply finished.", table: "API"),
             "Max stopped before this reply finished."
         )
     }
@@ -164,6 +164,6 @@ final class ChatTranscriptTests: XCTestCase {
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

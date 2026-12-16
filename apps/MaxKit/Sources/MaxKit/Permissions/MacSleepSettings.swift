@@ -71,7 +71,7 @@ public func macSleepRowCopy(setting: MacSleepSetting, locale: Locale) -> MacSlee
     MacSleepRowCopy(
         title: String(
             localized: LocalizedStringResource(
-                "Sleep when idle", locale: locale, bundle: .module
+                "Sleep when idle", table: "Permissions", locale: locale, bundle: .module
             )
         ),
         detail: macSleepRowDetail(setting: setting, locale: locale),
@@ -85,21 +85,21 @@ private func macSleepRowDetail(setting: MacSleepSetting, locale: Locale) -> Stri
     case .staysAwake:
         return String(
             localized: LocalizedStringResource(
-                "Your Mac never sleeps while it’s plugged in, so this iPhone can reach it whenever it’s on.",
+                "Your Mac never sleeps while it’s plugged in, so this iPhone can reach it whenever it’s on.", table: "Permissions",
                 locale: locale, bundle: .module
             )
         )
     case .sleepsAfter:
         return String(
             localized: LocalizedStringResource(
-                "Your Mac goes to sleep when it sits idle on power, so this iPhone can’t reach it while it sleeps. Turn that off in System Settings.",
+                "Your Mac goes to sleep when it sits idle on power, so this iPhone can’t reach it while it sleeps. Turn that off in System Settings.", table: "Permissions",
                 locale: locale, bundle: .module
             )
         )
     case .unreadable:
         return String(
             localized: LocalizedStringResource(
-                "Max couldn’t read this Mac’s power settings. Check that it stays awake while it’s plugged in.",
+                "Max couldn’t read this Mac’s power settings. Check that it stays awake while it’s plugged in.", table: "Permissions",
                 locale: locale, bundle: .module
             )
         )

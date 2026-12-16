@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Collection, Iterable
-from typing import Literal
+from typing import Literal, cast
 
 from maxd.approvals.types import CATEGORIES_KNOWN_TO_SUPPORTED_APPS, ApprovalDetail
 from maxd.json_types import JsonObject
@@ -19,9 +19,28 @@ APPROVAL_CATEGORY = "APPROVAL"
 #: 528). An app older than that registration shows no action at all,
 #: which is safe: the owner opens the app.
 APPROVAL_DENY_ONLY_CATEGORY = "APPROVAL_DENY_ONLY"
-#: The category with no actions, for an approval whose card the owner
-#: must open to see what they would allow (review-424-r2).
+#: The category with no Allow, for an approval whose card the owner must
+#: open to see what they would allow: the whole stored text a write
+#: will keep (task 319 round 2) or a shell command (review-424-r2). An
+#: older app that does not know this category shows the push with no
+#: action buttons, which is the safe side.
 APPROVAL_OPEN_CATEGORY = "APPROVAL_OPEN"
+#: The title keys whose notification may offer Allow: the summary
+#: names the whole action. Every other key -- memory, goal and
+#: schedule writes, the generic card, and any key this engine does not
+#: know -- opens the card instead.
+_ALLOW_TITLE_KEYS = frozenset(
+    {
+        "browser_open_site",
+        "browser_read_site",
+        "browser_use_control",
+        "browser_submit_form",
+        "desktop_read_app",
+        "desktop_control_app",
+        "settings_change",
+        "goal_read",
+    }
+)
 #: The categories the apps register so the lock screen hides a finished
 #: run's reply and a blocked run's message behind a placeholder.
 FINISHED_CATEGORY = "RUN_FINISHED"
@@ -59,11 +78,17 @@ NO_PROGRESS_BODY_KEY = "Stopped: Max kept repeating the same step without gettin
 #: The custom key every payload carries, so a client decodes without guessing.
 KIND_APPROVAL = "approval"
 KIND_SECRET_REQUEST = "secret_request"
+KIND_OWNER_HELP = "owner_help"
 KIND_RUN_FINISHED = "run_finished"
 KIND_RUN_BLOCKED = "run_blocked"
 KIND_SOUL_CHANGED = "soul_changed"
 KIND_RUN_FAILED = "run_failed"
 KIND_SCHEDULE_DISABLED = "schedule_disabled"
+KIND_BACKGROUND = "background"
+
+#: What a background wake-up says changed (task 407). The app refreshes
+#: what the event names; the payload carries ids only, never content.
+BackgroundEvent = Literal["reply", "approval", "secret_request", "run_ended"]
 
 
 def cut_on_word(text: str, limit: int) -> str:
@@ -112,17 +137,22 @@ def has_command_row(details: Iterable[ApprovalDetail]) -> bool:
     return any(detail.kind == "command" for detail in details)
 
 
-def approval_push_category(categories: Collection[str], *, actionable: bool = True) -> str:
+def approval_push_category(
+    categories: Collection[str], title_key: str, *, actionable: bool = True
+) -> str:
     """The push category for an approval covering ``categories``.
 
-    A card with a Command row (not ``actionable``) gets no action at
-    all, whatever its categories (review-424-r2). Otherwise Allow is
-    offered only when every covered category is one every supported
-    app knows; anything else -- a newer category, or one this engine
-    does not know at all -- gets Deny only, so the lock screen never
-    offers Allow for an approval the app cannot describe (task 528).
+    A card with a Command row (not ``actionable``) opens the card,
+    whatever its categories (review-424-r2), and so does a title key
+    whose summary does not name the whole action: a memory, goal or
+    schedule write, the generic card, or a key this engine does not
+    know (task 319 round 2). Otherwise Allow is offered only when every
+    covered category is one every supported app knows; anything else
+    -- a newer category, or one this engine does not know at all --
+    gets Deny only, so the lock screen never offers Allow for an
+    approval the app cannot describe (task 528).
     """
-    if not actionable:
+    if not actionable or title_key not in _ALLOW_TITLE_KEYS:
         return APPROVAL_OPEN_CATEGORY
     if categories and all(
         category in CATEGORIES_KNOWN_TO_SUPPORTED_APPS for category in categories
@@ -134,6 +164,7 @@ def approval_push_category(categories: Collection[str], *, actionable: bool = Tr
 def approval_payload(
     approval_id: str,
     summary: str,
+    title_key: str,
     run_id: str,
     conversation_id: str | None,
     categories: Collection[str],
@@ -143,14 +174,11 @@ def approval_payload(
 ) -> JsonObject:
     """A push for this approval, its actions per ``approval_push_category``.
 
-    ``actionable`` is false when the card has a Command row: the
-    category then carries no actions, so the owner opens the full
-    card before deciding (review-424-r2). An approval covering a
-    category the oldest supported app does not know offers Deny only
-    (task 528). The payload carries the run
-    and its conversation, so the app can open the chat the approval
-    belongs to (a scheduled run's home chat, task 566); the
-    conversation is omitted only when it is not known.
+    It carries the run and its conversation, so the app can open the
+    chat the approval belongs to (a scheduled run's home chat, task
+    566); the conversation is omitted only when it is not known. The
+    title key rides along so the app words the same question the card
+    asks.
     """
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
@@ -163,13 +191,14 @@ def approval_payload(
     payload: JsonObject = {
         "aps": _aps(
             alert,
-            approval_push_category(categories, actionable=actionable),
+            approval_push_category(categories, title_key, actionable=actionable),
             conversation_id,
             level="time-sensitive",
         ),
         "kind": KIND_APPROVAL,
         "approval_id": approval_id,
         "summary": body,
+        "title_key": title_key,
         "run_id": run_id,
     }
     if conversation_id is not None:
@@ -192,6 +221,29 @@ def secret_payload(request_id: str, site: str, conversation_id: str | None = Non
     if conversation_id is not None:
         payload["conversation_id"] = conversation_id
     return payload
+
+
+#: The help push's body key, already in both apps' catalogs; the
+#: per-kind wording is the client slice's copy (task 249).
+HELP_BODY_KEY = "Waiting for you"
+
+
+def help_payload(request_id: str, kind: str, run_id: str, conversation_id: str) -> JsonObject:
+    """A time-sensitive push that the run waits in the live view.
+
+    Reuses the ``APPROVAL_OPEN`` category (no lock-screen action; a tap
+    opens Max, and the client opens the live view for this kind). The
+    typed kind and ids ride along; no page text ever does.
+    """
+    alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body-loc-key": HELP_BODY_KEY}
+    return {
+        "aps": _aps(alert, APPROVAL_OPEN_CATEGORY, conversation_id, level="time-sensitive"),
+        "kind": KIND_OWNER_HELP,
+        "request_id": request_id,
+        "help_kind": kind,
+        "run_id": run_id,
+        "conversation_id": conversation_id,
+    }
 
 
 def finished_payload(
@@ -332,6 +384,51 @@ def disabled_payload(
     return _failed_payload(
         run_id, conversation_id, schedule_id, title, DISABLED_BODY_KEY, KIND_SCHEDULE_DISABLED
     )
+
+
+def background_payload(
+    event: BackgroundEvent,
+    *,
+    badge: int | None = None,
+    conversation_id: str | None = None,
+    approval_id: str | None = None,
+    request_id: str | None = None,
+    run_id: str | None = None,
+) -> JsonObject:
+    """A silent wake-up (task 407): refresh what ``event`` names.
+
+    No alert, no sound and no text of any kind: the builders take ids
+    and the event, so no reply, summary or secret can ride along. The
+    badge is the needs-you count at send time when the caller knows
+    it; without one the key is absent and the phone keeps its badge,
+    which is safer than clearing it with a count nobody computed.
+    """
+    aps: JsonObject = {"content-available": 1}
+    if badge is not None:
+        if badge < 0:
+            raise ValueError("badge count cannot be negative")
+        aps["badge"] = badge
+    payload: JsonObject = {"aps": aps, "kind": KIND_BACKGROUND, "event": event}
+    for key, value in (
+        ("conversation_id", conversation_id),
+        ("approval_id", approval_id),
+        ("request_id", request_id),
+        ("run_id", run_id),
+    ):
+        if value is not None:
+            payload[key] = value
+    return payload
+
+
+def with_badge(payload: JsonObject, badge: int) -> JsonObject:
+    """A copy of ``payload`` whose ``aps`` carries ``badge`` as the app icon badge.
+
+    Every push sets it to the needs-you list length read when the push is
+    built (task 334), so the icon and the list agree. The builders stay pure:
+    only the notifier knows the store. The original payload is not changed.
+    """
+    aps = cast(JsonObject, payload["aps"])
+    return {**payload, "aps": {**aps, "badge": badge}}
 
 
 def payload_size(payload: JsonObject) -> int:

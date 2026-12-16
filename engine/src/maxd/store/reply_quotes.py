@@ -38,7 +38,7 @@ def new_nonce() -> str:
 
 def current_prompt_text(database_path: Path, run: Run, text: str) -> str:
     """The answered message's ``text`` with its quote, for a run sent no history."""
-    messages = ConversationStore(database_path).list_messages(run.conversation_id)
+    messages = ConversationStore(database_path).list_messages(run.require_conversation_id())
     current = next(
         (message for message in messages if message.run_id == run.id and message.role == "user"),
         None,
