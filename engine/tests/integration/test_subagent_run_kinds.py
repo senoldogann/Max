@@ -50,7 +50,7 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> Recorded:
     """Each started run's first message text and whether its plan may start sub-agents."""
     runs: Recorded = []
 
-    async def record(*args: object) -> None:
+    async def record(*args: object, **_kwargs: object) -> None:
         settings, run, plan = cast(Settings, args[0]), cast(Run, args[3]), cast(RunPlan, args[4])
         runs.append((run.id, _sub_agents(plan)))
         # Ended as a cut-off run, so the chat run can be resumed and every place frees.
@@ -95,10 +95,16 @@ def _tidy(settings: Settings, launcher: RunLauncher) -> None:
     def start_with(start: Callable[[str], object], *_: object) -> None:
         started.append(start)
 
-    state = SimpleNamespace(start_with=start_with)
+    def changed(*_: object) -> None:
+        """The size recheck the PR's startup path calls; this test only needs the tidy start."""
+
+    state = SimpleNamespace(start_with=start_with, changed=changed)
     memory = SimpleNamespace(mcp=SimpleNamespace(tokens=RunTokens()), state=state)
     app_module._start_memory_maintenance(  # pyright: ignore[reportPrivateUsage]
-        settings, launcher, cast(MemoryMaintenance, memory)
+        settings,
+        launcher,
+        cast(MemoryMaintenance, memory),
+        MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR),
     )
     [start] = started
     start("a memory snapshot")

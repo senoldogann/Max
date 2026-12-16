@@ -17,7 +17,9 @@ struct RunSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
                 header
-                if let narrative = item.narrative, !narrative.isEmpty {
+                if let narrative = activityNarrativeText(for: item, locale: .current),
+                    !narrative.isEmpty
+                {
                     MaxTheme.verbatim(narrative, style: .body)
                 }
                 stepGroups
@@ -25,7 +27,7 @@ struct RunSheet: View {
                     dismiss()
                     onOpenConversation(item.conversationID)
                 } label: {
-                    Text(localized("Open conversation"))
+                    Text(localized("Open conversation", table: "ActivityActions"))
                 }
                 .accessibilityIdentifier("run-sheet-open-conversation")
             }
@@ -56,7 +58,9 @@ struct RunSheet: View {
                 activityTitleText(for: item, locale: .current), style: .sheetTitle
             )
             .accessibilityAddTraits(.isHeader)
-            if let outcome = item.outcome, !outcome.isEmpty {
+            if let outcome = activityOutcomeText(for: item, locale: .current),
+                !outcome.isEmpty
+            {
                 MaxTheme.verbatim(outcome, style: .rowSubtitle)
             }
             if let refusal = activityRefusalText(for: item, locale: .current) {
@@ -85,7 +89,7 @@ struct RunSheet: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("run-step-row")
-                        .accessibilityHint(Text(localized("Opens step details")))
+                        .accessibilityHint(Text(localized("Opens step details", table: "ActivityActions")))
                     }
                 }
             }
@@ -130,14 +134,14 @@ private struct RunStepDetail: View {
                     MaxTheme.verbatim(result, style: .body)
                 }
                 if let target = step.target, !target.isEmpty {
-                    detailLine(label: localized("Target"), value: target)
+                    detailLine(label: localized("Target", table: "ActivityActions"), value: target)
                 }
                 if let durationMs = step.durationMs {
                     detailLine(
-                        label: localized("Duration"),
+                        label: localized("Duration", table: "ActivityActions"),
                         value: String(
                             localized: LocalizedStringResource(
-                                "\(durationMs) ms", bundle: .module
+                                "\(durationMs) ms", table: "ActivityActions", bundle: .module
                             )
                         )
                     )

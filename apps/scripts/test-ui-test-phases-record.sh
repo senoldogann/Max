@@ -262,6 +262,41 @@ setting_case 0 ARTIFACT_MAX_MB 0
 empty_status=$( (validate_whole_number SOME_SETTING '') 2>/dev/null && echo 0 || echo $?)
 check_status "an empty value given straight to the check is refused" "$empty_status" 2
 
+# The test-count check: xcodebuild exits 0 when every test XCTSkip, and a run
+# that executed nothing is not a pass either. The last summary line of the log
+# is the run's own; a missing summary, zero executed, an all-skipped run and
+# an expected count that does not match all fail with their reason.
+check_summary() {
+  summary_description=$1
+  summary_log=$2
+  summary_expected=$3
+  summary_wanted_status=$4
+  summary_wanted_text=$5
+  summary_output=$(check_ui_test_summary "$summary_log" "$summary_expected" 2>&1) &&
+    summary_status=0 || summary_status=$?
+  check_status "$summary_description" "$summary_status" "$summary_wanted_status"
+  if [ -n "$summary_wanted_text" ]; then
+    check_text "$summary_description names the reason" "$summary_output" "$summary_wanted_text" "unexpected"
+  fi
+}
+
+printf '\t Executed 1 test, with 0 failures (0 unexpected) in 0.1 (0.1) seconds\n' >"$work/sum-one.log"
+check_summary "a run that executed its one test passes" "$work/sum-one.log" "" 0 ""
+printf 'Executed 3 tests, with 1 test skipped and 0 failures (0 unexpected) in 1.0 seconds\n' >"$work/sum-some.log"
+check_summary "a run with some skipped tests passes" "$work/sum-some.log" "" 0 ""
+printf 'Executed 3 tests, with 3 tests skipped and 0 failures (0 unexpected) in 1.0 seconds\n' >"$work/sum-all-skipped.log"
+check_summary "a run whose every test was skipped fails" "$work/sum-all-skipped.log" "" 1 "every executed test was skipped (3 of 3)"
+printf 'Executed 0 tests, with 0 failures (0 unexpected) in 0.0 seconds\n' >"$work/sum-zero.log"
+check_summary "a run that executed no test fails" "$work/sum-zero.log" "" 1 "executed no tests"
+printf '** TEST SUCCEEDED **\n' >"$work/sum-none.log"
+check_summary "a log without a summary fails" "$work/sum-none.log" "" 1 "no 'Executed N tests' summary"
+printf 'Executed 5 tests, with 0 failures (0 unexpected) in 5.0 seconds\n' >"$work/sum-five.log"
+check_summary "a matching expected count passes" "$work/sum-five.log" 5 0 ""
+check_summary "a different executed count fails" "$work/sum-five.log" 4 1 "executed 5 test(s), expected 4"
+check_summary "a non-numeric expected count fails" "$work/sum-five.log" four 1 "whole number"
+printf 'Executed 2 tests, with 0 failures (0 unexpected) in 2.0 seconds\nExecuted 2 tests, with 2 tests skipped and 0 failures (0 unexpected) in 2.0 seconds\n' >"$work/sum-last-skipped.log"
+check_summary "the last summary line decides the run" "$work/sum-last-skipped.log" "" 1 "every executed test was skipped"
+
 ran=$(wc -l <"$cleanups" | tr -d ' ')
 if [ "$ran" -eq 7 ]; then
   echo "ok   every phase that ran ran its cleanup"

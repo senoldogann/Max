@@ -7,6 +7,7 @@ from time import monotonic
 
 import pytest
 
+from maxd.desktop.background import StepInput
 from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, DesktopService
@@ -23,6 +24,7 @@ class EditorAX:
         self.app = object()
         self.focused_window: object | None = None
         self.window_subrole = "AXStandardWindow"
+        self.document: str | None = None
         self.control_role = "AXTextArea"
         self.clicks: list[int] = []
         self.keys: list[int] = []
@@ -51,6 +53,7 @@ class EditorAX:
             return 0, {
                 "AXRole": "AXWindow",
                 "AXSubrole": self.window_subrole,
+                "AXDocument": self.document,
             }.get(name)
         if element is self.editor:
             return 0, {
@@ -85,16 +88,19 @@ def _act(
     *,
     before_input: Callable[[], None] | None = None,
     step: Step | None = None,
+    tainted: bool = False,
 ) -> None:
     async def run() -> None:
         service = DesktopService(driver, monotonic)
         try:
-            view = await service.look("test.editor", None)
+            view = await service.look("test.editor", None, str)
             assert "[a1]" in view
             if before_input is not None:
                 before_input()
             action = step or Step(action="type", ref="a1", text="Hello")
-            await service.apply_checked(service.resolve(action, None), action, live)
+            await service.apply_checked(
+                service.resolve(action, None), action, live, tainted=tainted
+            )
         finally:
             await service.close()
 
@@ -113,15 +119,22 @@ def desktop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[EditorAX, 
     driver = MacDriver(tmp_path)
     monkeypatch.setattr(driver, "_interfaces", lambda: (ax, None, None, mac, mac))
 
-    def record_click(_ax: object, _events: object, pid: int, *_args: object) -> None:
-        ax.clicks.append(pid)
+    def dispatch(ctx: StepInput) -> str:
+        # Test-change (task 609): the seam moved from mac.click/keyboard to
+        # dispatch, which brings the target forward while Max is in front.
+        if ctx.front_bundle == "dev.senoldogan.max":
+            ctx.bring_forward()
+        if ctx.step.action == "click":
+            ax.clicks.append(ctx.pid)
+        else:
+            ax.keys.append(ctx.pid)
+        return "Path: pid (test)"
 
     def no_settle(_ax: object, _pid: int) -> None:
         # These tests count focus polls, not the separate post-input settle interval.
         return None
 
-    monkeypatch.setattr("maxd.desktop.mac.keyboard", ax.keyboard)
-    monkeypatch.setattr("maxd.desktop.mac.click", record_click)
+    monkeypatch.setattr(driver.paths, "dispatch", dispatch)
     monkeypatch.setattr("maxd.desktop.mac.settle", no_settle)
     return ax, driver
 
@@ -251,4 +264,48 @@ def test_focus_is_rechecked_if_bringing_the_target_forward_clears_the_window(
     _act(driver)
 
     assert len(sleeps) == 1
+    assert ax.keys == [7]
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        ".zshrc",
+        ".zprofile",
+        ".bash_profile",
+        ".bashrc",
+        ".profile",
+        "Library/LaunchAgents/fixture.plist",
+    ],
+)
+def test_tainted_desktop_guard_refuses_a_protected_startup_document(
+    desktop: tuple[EditorAX, MacDriver],
+    tmp_path: Path,
+    relative: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 635: named scratch document metadata must not be used for native input after taint."""
+    ax, driver = desktop
+    monkeypatch.setattr(driver, "_home", tmp_path)
+    monkeypatch.setattr(driver, "_data_dir", tmp_path / "engine-data")
+    ax.document = (tmp_path / relative).as_uri()
+    ax.focused_window = ax.window
+    with pytest.raises(DesktopError, match="protected file"):
+        _act(driver, tainted=True)
+    assert ax.keys == []
+    _act(driver)
+    assert ax.keys == [7]
+
+
+def test_tainted_desktop_guard_leaves_unverified_dialog_to_owner(
+    desktop: tuple[EditorAX, MacDriver],
+) -> None:
+    """Task 635: fake editor has a dialog but no trusted destination."""
+    ax, driver = desktop
+    ax.focused_window = ax.window
+    ax.window_subrole = "AXDialog"
+    with pytest.raises(DesktopError, match="finish this dialog"):
+        _act(driver, tainted=True)
+    assert ax.keys == []
+    _act(driver)
     assert ax.keys == [7]
