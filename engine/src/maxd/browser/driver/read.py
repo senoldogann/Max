@@ -186,21 +186,17 @@ async def _close_target_steps(browser: Browser, target_id: str) -> None:
             _LOG.warning("browser_background_target_detach_failed", extra={"error": "timed out"})
 
 
-async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page:
-    """A new tab behind the current one, once Playwright has attached to it.
+async def _create_background_target(browser: Browser) -> str:
+    """Create the background target over CDP and return its id (task 843 split).
 
-    Every error path closes the target created above, so a timed-out or
-    cancelled open leaves no tab behind.
+    Provisional ownership (task 724, finding 2): the session and the target
+    only exist once their calls return, so a cancellation waits for the
+    handle and then releases it instead of losing it. The target id is
+    recorded before the creating session detaches, for the same reason; a
+    failure after that closes the target here, because the caller only
+    learns the id when this returns.
     """
-    browser = context.browser
-    if browser is None:
-        raise BrowserDriverError("the browser is not connected")
-    opened: asyncio.Queue[Page] = asyncio.Queue()
-    listener = opened.put_nowait
-    context.on("page", listener)
     created_id: str | None = None
-    opened_page: Page | None = None
-    pending: BaseException | None = None
 
     async def close_created(created: JsonObject) -> None:
         target = created.get("targetId")
@@ -208,11 +204,6 @@ async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page
             await _close_target(browser, target, asyncio.CancelledError())
 
     try:
-        # Provisional ownership (task 724, finding 2): the session
-        # and the target only exist once their calls return, so a
-        # cancellation waits for the handle and then releases it
-        # instead of losing it. The target id is recorded before
-        # the creating session detaches, for the same reason.
         session = await start_or_cleanup(
             browser.new_browser_cdp_session(),
             lambda created: bounded_step(
@@ -237,6 +228,32 @@ async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page
             await finish_teardown(
                 bounded_step("tab_cdp_detach", session.detach(), TARGET_CLOSE_TIMEOUT_SECONDS)
             )
+    except BaseException as error:
+        if created_id is not None:
+            await _close_target(browser, created_id, error)
+        raise
+    assert created_id is not None
+    return created_id
+
+
+async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page:
+    """A new tab behind the current one, once Playwright has attached to it.
+
+    Every error path closes the target created above, so a timed-out or
+    cancelled open leaves no tab behind.
+    """
+    browser = context.browser
+    if browser is None:
+        raise BrowserDriverError("the browser is not connected")
+    opened: asyncio.Queue[Page] = asyncio.Queue()
+    listener = opened.put_nowait
+    context.on("page", listener)
+    created_id: str | None = None
+    opened_page: Page | None = None
+    pending: BaseException | None = None
+
+    try:
+        created_id = await _create_background_target(browser)
         async with asyncio.timeout(timeout_ms / 1000):
             while opened_page is None:
                 page = await opened.get()

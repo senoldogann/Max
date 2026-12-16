@@ -73,6 +73,8 @@ public func resolvingSecret(
     id: String, status: SecretRequestStatus, in transcript: ChatTranscript
 ) -> ChatTranscript {
     updatingSecret(id: id, in: transcript) { request in
+        // The run can expire first while an admitted Save still reaches the vault.
+        guard request.status != .saved || status != .expired else { return }
         request.status = status
         request.isDeciding = false
         request.decisionError = nil

@@ -100,11 +100,15 @@ class SecretFixture(NamedTuple):
 
 @asynccontextmanager
 async def secret_fixture(
-    tmp_path: Path, timeout: float = 30.0, vault_unavailable: bool = False
+    tmp_path: Path,
+    timeout: float = 30.0,
+    vault_unavailable: bool = False,
+    *,
+    seam: FakeVault | None = None,
 ) -> AsyncGenerator[SecretFixture]:
     """The app, its fake provider and seam, and a fixture-phone client."""
     settings = Settings(data_dir=tmp_path)
-    vault = FakeVault(vault_unavailable)
+    vault = FakeVault(vault_unavailable) if seam is None else seam
     store = SecretRequestStore(settings.database_path)
     broker = SecretBroker(store, timeout, vault)
     approvals = ApprovalBroker(ApprovalStore(settings.database_path), timeout)

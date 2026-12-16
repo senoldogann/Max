@@ -263,6 +263,33 @@ class SecretRequestStore:
         notify_run_changed(self.database_path, row[1])
         return _from_row(row)
 
+    def record_expired_save(
+        self,
+        request_id: str,
+        run_id: str,
+        device_id: int,
+        credential_kind: DecidedCredentialKind,
+        entry_ref: str,
+    ) -> SecretRequest | None:
+        """Receipt an admitted Save after expiry, without changing run history.
+
+        The broker owns the proved Save and calls only after teardown.
+        Never revive a pending or explicitly cancelled card, recreate an
+        erased row, or publish the ref to the run.
+        """
+        with closing(connect(self.database_path)) as db, db:
+            row = cast(
+                _Row | None,
+                db.execute(
+                    "UPDATE secret_requests SET status='saved', entry_ref=?, decided_at=?,"
+                    " decided_by_device=?, decided_credential_kind=?"
+                    f" WHERE id=? AND run_id=? AND status='expired' AND entry_ref IS NULL"
+                    f" RETURNING {_COLUMNS}",
+                    (entry_ref, _now(), device_id, credential_kind, request_id, run_id),
+                ).fetchone(),
+            )
+        return _from_row(row) if row is not None else None
+
     def cancel(self, request_id: str, device_id: int) -> SecretRequest | None:
         """Cancel one pending card. Tightening: bearer alone, any active device."""
         now = _now()
