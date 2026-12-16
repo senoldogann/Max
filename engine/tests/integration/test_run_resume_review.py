@@ -166,26 +166,68 @@ def test_go_never_starts_a_claimed_retry_with_an_empty_prompt(tmp_path: Path) ->
 
 
 def test_a_cut_off_resume_shows_its_own_failure_and_resume(tmp_path: Path) -> None:
-    """review-491-r1 finding 3: a resume's own failure vanished from the chat."""
+    """Task 782, audit of d7a237a5: history offered Resume on the spent original run."""
     settings = Settings(data_dir=tmp_path)
     first = TurnProvider([None])
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     with cast(httpx.Client, TestClient(create_app(settings, first), headers=headers(token))) as c:
         chat = c.post("/v1/conversations", json={}).json()["id"]
-        run_id = c.post(f"/v1/conversations/{chat}/messages", json={"text": "go"}).json()["run_id"]
+        path = f"/v1/conversations/{chat}/messages"
+        original = c.post(path, json={"text": "go"}).json()["run_id"]
         wait_for(lambda: bool(first.calls), "provider start")
     second = TurnProvider([None])
     with cast(httpx.Client, TestClient(create_app(settings, second), headers=headers(token))) as c:
-        assert c.post(f"/v1/runs/{run_id}/resume").status_code == 201
+        [owner] = c.get(path).json()
+        assert owner["run_id"] == original
+        resumed = c.post(f"/v1/runs/{owner['run_id']}/resume")
+        assert resumed.status_code == 201
         wait_for(lambda: bool(second.calls), "resume start")
     third = TurnProvider([[TextDelta("Done at last."), Done()]])
     with cast(httpx.Client, TestClient(create_app(settings, third), headers=headers(token))) as c:
-        messages = c.get(f"/v1/conversations/{chat}/messages").json()
-        assert [message["role"] for message in messages] == ["user"]
-        failure = messages[0]["failure"]
-        assert failure is not None and failure["can_resume"] is True
-        resume_of_resume = runs_of(settings)[1][0]
-        assert c.post(f"/v1/runs/{resume_of_resume}/resume").status_code == 201
+        [failed] = c.get(path).json()
+        assert failed["role"] == "user" and failed["id"] == owner["id"]
+        assert failed["text"] == "go" and failed["created_at"] == owner["created_at"]
+        assert failed["run_state"] == "error" and failed["failure"]["code"] == "interrupted"
+        assert failed["failure"]["can_resume"] is True
+        assert c.post(f"/v1/runs/{original}/resume").status_code == 409
+        # A reconnected client knows only the run id from the reloaded message.
+        retry = f"/v1/runs/{failed['run_id']}/resume"
+        recovered = c.post(retry)
+        assert recovered.status_code == 201, recovered.text
+        assert failed["run_id"] == resumed.json()["run_id"]
+        wait_for(lambda: len(c.get(path).json()) == 2, "resume reply in history")
+        assert c.post(retry).status_code == 409
+        # The admission identity did not change, even after two resumes.
+        by_id = f"{path}/{owner['id']}"
+        assert c.put(by_id, json={"text": "go"}).json()["run_id"] == original
+        assert c.put(by_id, json={"text": "changed"}).status_code == 409
+        done, reply = c.get(path).json()
+        assert done["id"] == owner["id"] and done["text"] == "go"
+        assert done["run_id"] == reply["run_id"] == recovered.json()["run_id"]
+        assert done["run_state"] == "done" and done["failure"] is None
+        assert reply["role"] == "assistant" and reply["text"] == "Done at last."
+        assert len(third.calls) == 1
+
+
+def test_a_running_resume_replaces_the_original_error_on_reload(tmp_path: Path) -> None:
+    """Task 782: on reload the apps followed the spent run instead of its live resume."""
+    settings = Settings(data_dir=tmp_path)
+    first = TurnProvider([None])
+    with client_for(settings, first) as client:
+        chat = client.post("/v1/conversations", json={}).json()["id"]
+        path = f"/v1/conversations/{chat}/messages"
+        client.post(path, json={"text": "go"})
+        wait_for(lambda: bool(first.calls), "provider start")
+    second = TurnProvider([None])
+    with client_for(settings, second) as client:
+        [owner] = client.get(path).json()
+        resumed = client.post(f"/v1/runs/{owner['run_id']}/resume")
+        assert resumed.status_code == 201
+        wait_for(lambda: bool(second.calls), "resume start")
+        [running] = client.get(path).json()
+        assert running["id"] == owner["id"]
+        assert running["run_id"] == resumed.json()["run_id"] != owner["run_id"]
+        assert running["run_state"] == "running" and running["failure"] is None
 
 
 def test_a_resumed_chat_run_sees_the_original_attachments(tmp_path: Path) -> None:

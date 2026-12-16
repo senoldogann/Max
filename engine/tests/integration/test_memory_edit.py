@@ -10,6 +10,7 @@ ambiguous keys refused, unchanged writes nothing.
 import asyncio
 import json
 import sqlite3
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -18,10 +19,21 @@ from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
+from maxd.api.run_execute import RunPlan, keep_event, owner_prompt
+from maxd.api.run_stream import stream_run
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.model_choice import CLI_DEFAULT
-from maxd.providers.base import ChatMessage, TextDelta, ToolCall
+from maxd.model_choice import CLI_DEFAULT, ModelChoice
+from maxd.providers.base import (
+    ChatMessage,
+    Done,
+    McpConnection,
+    StreamEvent,
+    TextDelta,
+    ToolCall,
+)
 from maxd.providers.scripted import ScriptedProvider, load_script
+from maxd.settings import Settings
+from maxd.store import ConversationStore, RunStore
 from maxd.store.db import initialize_database
 from support.gates import FullAutoGate
 from support.policy_fixture import PolicyFixture
@@ -432,3 +444,85 @@ def test_scripted_bunu_unut_forgets(tmp_path: Path) -> None:
     assert not results[0].is_error
     assert "past chats" in results[0].text
     assert "home-city" not in files.read().memory
+
+
+def test_owner_edit_during_a_run_is_not_overwritten(tmp_path: Path) -> None:
+    """Dot audit (task 729): the run read Helsinki, the owner saved
+    Tampere through the editor (the PUT path) while the run was open,
+    and the run's update then overwrote it because the op's base came
+    from the current file, not the run-visible snapshot. The conflicting
+    key must refuse as stale_base before the gate; an unrelated key the
+    owner did not touch still writes, and the run may then update that
+    key again (its own write advances what it has seen)."""
+    memory = MEMORY + "\n## Preferences\n\n- Prices in euros. _said · 2026-12-01 · prices-euros_\n"
+    files, _, _ = _setup(tmp_path, memory)
+    checks: list[str] = []
+
+    class CountingGate:
+        async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+            checks.append(tool)
+            return GateDecision(True)
+
+        def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+            return False
+
+    tools = MemoryTools(files, CountingGate(), tmp_path / "backups", tmp_path / "maxd.sqlite3")
+    registry = tools.registry()
+    settings = Settings(data_dir=tmp_path)
+    conversation = ConversationStore(settings.database_path).create_conversation("fixture-chat")
+    record = RunStore(settings.database_path).create_run(conversation.id)
+    run = RunContext(record.id, "full_auto", None, conversation.id, ConversationTaint(False))
+    results: list[ToolResult] = []
+
+    class OwnerEditsMidRun:
+        async def stream(
+            self,
+            messages: list[ChatMessage],
+            system_prompt: str,
+            mcp: McpConnection | None,
+            choice: ModelChoice,
+        ) -> AsyncIterator[StreamEvent]:
+            assert "Lives in Helsinki." in system_prompt
+            # The synthetic owner edit, through the same writer the
+            # document PUT uses, while this run is still open.
+            _ = tools.writer.owner_save(
+                "memory",
+                memory.replace("Helsinki", "Tampere"),
+                files.snapshot("memory").sha256,
+            )
+            for key, text in (
+                ("home-city", "Lives in Espoo."),
+                ("prices-euros", "Prices in dollars."),
+                ("prices-euros", "Prices in pounds."),
+            ):
+                results.append(
+                    await registry.call(
+                        run,
+                        "memory_edit",
+                        {"ops": [{"kind": "update", "key": key, "text": text, "source": "said"}]},
+                    )
+                )
+            yield TextDelta("done")
+            yield Done()
+
+    plan = RunPlan(
+        prompt=lambda: owner_prompt(
+            tmp_path,
+            base_system_prompt(),
+            lambda: datetime.now(UTC),
+            lambda: "Europe/Helsinki",
+            [ChatMessage("user", "we moved")],
+        ),
+        access=None,
+        keep=keep_event,
+        choice=CLI_DEFAULT,
+    )
+    outcome = asyncio.run(stream_run(settings, OwnerEditsMidRun(), run, plan, None))
+    assert isinstance(outcome.event, Done)
+    assert results[0].is_error and "stale_base" in results[0].text
+    assert not results[1].is_error and not results[2].is_error
+    # The stale op never reached the gate; the two writes did.
+    assert checks == ["memory_edit", "memory_edit"]
+    final = files.read().memory
+    assert "Lives in Tampere." in final and "Espoo" not in final
+    assert "Prices in pounds." in final

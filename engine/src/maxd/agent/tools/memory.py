@@ -54,7 +54,7 @@ from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
 from maxd.memory.backups import back_up
 from maxd.memory.diff import line_change
-from maxd.memory.entries import Applied, Dropped
+from maxd.memory.entries import Applied, Dropped, entry_bases
 from maxd.memory.entry_ops import apply_ops
 from maxd.memory.files import MemoryChangedError
 from maxd.memory.writer import MemoryWriter
@@ -173,12 +173,20 @@ class MemoryTools:
         except (OSError, UnicodeDecodeError, sqlite3.Error):
             return ToolResult(UNREADABLE, True)
         evidence = messages[-1][1] if messages else None
-        ops = parse_ops(arguments, text, evidence)
+        # Bases from what the run's prompt carried, checked against the
+        # current file in the dry run below and again in the writer
+        # after the gate (task 729).
+        ops = parse_ops(arguments, text, evidence, run.memory_view.bases)
         if isinstance(ops, ToolResult):
             return ops
         copy_keys = visible_keys(text)
         handed = (run.run_id, current.revision) in self._handed_full
         if copy_keys is not None and not handed and outside_copy(ops, text, copy_keys):
+            # The run is handed the full current text, so that becomes
+            # what it has seen; the retry checks against it. A run with
+            # no recorded view keeps the current-file bases throughout.
+            if run.memory_view.bases is not None:
+                run.memory_view.record(entry_bases(text))
             self._handed_full[(run.run_id, current.revision)] = None
             while len(self._handed_full) > WRITES_REMEMBERED:
                 _ = self._handed_full.popitem(last=False)
@@ -226,8 +234,9 @@ class MemoryTools:
             async with self._lock:
                 if denied := decision.refused_result("Max did not allow this action."):
                     return denied
-                # The base is checked here, after the gate: an owner save
-                # during the Ask wait drops the op as stale_base.
+                # The base is checked here too, after the gate, inside
+                # the writer's lock: an owner save during the Ask wait
+                # drops the op as stale_base (task 729).
                 outcome = await asyncio.to_thread(
                     lambda: self._writer.apply(
                         ops,
@@ -249,6 +258,7 @@ class MemoryTools:
             if all(drop.reason == "unchanged" for drop in outcome.applied.dropped):
                 return success_result(outcome.applied, outcome.snapshot)
             return refusal_result(outcome.applied)
+        self._advance_view(run, outcome.applied, outcome.snapshot.data.decode("utf-8"))
         self._remember(run.run_id, "memory", outcome.snapshot.sha256)
         self._notify_memory(len(outcome.snapshot.data))
         return success_result(outcome.applied, outcome.snapshot)
@@ -326,6 +336,7 @@ class MemoryTools:
                     False,
                 )
             return refusal_result(outcome.applied, via_append=True)
+        self._advance_view(run, outcome.applied, outcome.snapshot.data.decode("utf-8"))
         self._remember(run.run_id, "memory", outcome.snapshot.sha256)
         self._notify_memory(len(outcome.snapshot.data))
         byte_count = len(outcome.snapshot.data)
@@ -338,6 +349,14 @@ class MemoryTools:
                 False,
             )
         return ToolResult(f"{prefix} MEMORY.md is {byte_count} bytes.", False)
+
+    @staticmethod
+    def _advance_view(run: RunContext, applied: Applied, snapshot_text: str) -> None:
+        """The run's own landed write becomes what it has seen (task 729),
+        so it may write the same key again; a removal forgets the key."""
+        bases = dict(entry_bases(snapshot_text))
+        for row in applied.rows:
+            run.memory_view.advance(row.key, None if row.op == "remove" else bases.get(row.key))
 
     def _notify_standing(self, file: Literal["identity", "soul"], run: RunContext) -> None:
         if self._standing_changed is not None:
