@@ -19,3 +19,11 @@ Part of [Max architecture: agent and approvals](../agent.md).
   order. A finished refusal and its step register together. The run drains registered writes before the
   terminal event, including on Stop. Approval-wait steps and provider sub-agent starts keep their own paths.
   Teardown fences decisions, drains dispatch, and expires approvals off-loop before terminal (task 846).
+
+- **Rollback (task 885):** an update without migrations can leave newer events in SQLite.
+  Writers keep the closed vocabulary. A reader with this adapter maps a future `tool_step`
+  error code to `other`, an outcome to `unknown`, and a reason to no known reason. Future
+  tokens are lower snake case, beginning with a letter, at most 64 ASCII characters.
+  Originals stay in the log and in typed replay metadata; neither the stream nor the steps
+  sheet exposes them. Never guess a step kind, permission, resolution or terminal state.
+  This protects rollbacks **to builds containing the adapter**, not older installed engines.
