@@ -48,7 +48,7 @@ from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
 from maxd.store.media import card_media_ids, delete_orphaned_media
-from maxd.store.message_drafts import delete_cut_drafts
+from maxd.store.message_drafts import cuts_sending_draft, delete_cut_drafts
 from maxd.store.run_resume import resume_origins_in, resume_root
 from maxd.store.transcript_order import Link, interleave
 
@@ -114,6 +114,8 @@ def revise_message(
         if target is None:
             raise MessageNotFound(message_id)
         owner_id, cut_ids, carry_from = _cut(db, conversation_id, target, text)
+        if cuts_sending_draft(db, conversation_id, (*cut_ids, owner_id)):
+            raise ChatBusy("this turn has a message being sent")
         _clear_stale_history_summary(db, conversation_id, cut_ids, message_id if text else None)
         media_ids = _cut_media_ids(db, cut_ids)
         delete_cut_drafts(db, conversation_id, cut_ids, owner_id)

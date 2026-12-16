@@ -7,6 +7,7 @@ is touched. Edit changes a pending draft's text; Discard closes it.
 
 import asyncio
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,7 +20,14 @@ from maxd.messages.logic import text_refusal
 from maxd.messages.sender import AppleScriptSender
 from maxd.messages.store import ChatDatabase
 from maxd.response_model import ResponseModel
-from maxd.store.message_drafts import DraftStatus, MessageDraft, MessageDraftStore
+from maxd.store.message_drafts import (
+    DraftAction,
+    DraftConflict,
+    DraftStatus,
+    MessageDraft,
+    MessageDraftStore,
+    SendOutcome,
+)
 from maxd.store.policy import PolicyCorruptError, PolicyStore
 
 
@@ -61,16 +69,24 @@ class _CardApprovedGate:
         return False
 
 
-def _out(draft: MessageDraft) -> MessageDraftOut:
-    return MessageDraftOut(id=draft.id, to=draft.recipient, text=draft.text, status=draft.status)
+def _out(draft: MessageDraft, status: DraftStatus) -> MessageDraftOut:
+    return MessageDraftOut(id=draft.id, to=draft.recipient, text=draft.text, status=status)
 
 
-def _pending(store: MessageDraftStore, draft_id: str) -> MessageDraft:
-    draft = store.get(draft_id)
+async def _admit(
+    store: MessageDraftStore,
+    draft_id: str,
+    action: DraftAction,
+    *,
+    text: str | None = None,
+    claim: str | None = None,
+) -> MessageDraft:
+    try:
+        draft = await asyncio.to_thread(store.admit, draft_id, action, text, claim)
+    except DraftConflict as error:
+        raise HTTPException(409, detail={"code": str(error)}) from None
     if draft is None:
         raise HTTPException(status_code=404, detail="message draft not found")
-    if draft.status != "pending":
-        raise HTTPException(status_code=409, detail=f"This draft is already {draft.status}.")
     return draft
 
 
@@ -82,39 +98,43 @@ def register_message_drafts(router: APIRouter, database_path: Path) -> None:
         ChatDatabase(),
         AppleScriptSender(),
     )
-    lock = asyncio.Lock()
 
     @router.post("/v1/message-drafts/{draft_id}/send")
     async def send_message_draft(draft_id: str) -> MessageDraftOut:
-        async with lock:
-            draft = _pending(store, draft_id)
+        claim = uuid4().hex
+        admitting = asyncio.create_task(_admit(store, draft_id, "sending", claim=claim))
+        try:
+            draft = await asyncio.shield(admitting)
+        except asyncio.CancelledError:
+            # SQLite may still commit in its worker, but delivery has not started.
+            await admitting
+            await asyncio.to_thread(store.settle, draft_id, claim, "pending")
+            raise
+        outcome: SendOutcome = "delivery_unknown"
+        try:
             run = RunContext(
                 draft.run_id, "full_auto", None, draft.conversation_id, ConversationTaint(False)
             )
             result = await tools.send(run, {"to": draft.recipient, "text": draft.text})
+            if result.error_code in ("timeout", "other"):
+                raise HTTPException(409, detail={"code": "draft_delivery_unknown"})
             if result.is_error:
+                outcome = "pending"
                 raise HTTPException(status_code=409, detail=result.text)
-            sent = store.mark_sent(draft_id)
-            if sent is None:
-                raise HTTPException(status_code=409, detail="This draft is no longer pending.")
-            return _out(sent)
+            outcome = "sent"
+        finally:
+            write = asyncio.to_thread(store.settle, draft_id, claim, outcome)
+            settled = await asyncio.shield(write)
+        if not settled:
+            raise HTTPException(409, detail={"code": "draft_delivery_unknown"})
+        return _out(draft, "sent")
 
     @router.put("/v1/message-drafts/{draft_id}")
     async def edit_message_draft(draft_id: str, body: MessageDraftEditBody) -> MessageDraftOut:
         if refusal := text_refusal(body.text):
             raise HTTPException(status_code=422, detail=refusal)
-        async with lock:
-            _pending(store, draft_id)
-            draft = store.update_text(draft_id, body.text)
-            if draft is None:
-                raise HTTPException(status_code=409, detail="This draft is no longer pending.")
-            return _out(draft)
+        return _out(await _admit(store, draft_id, "pending", text=body.text), "pending")
 
     @router.delete("/v1/message-drafts/{draft_id}")
     async def discard_message_draft(draft_id: str) -> MessageDraftOut:
-        async with lock:
-            _pending(store, draft_id)
-            draft = store.discard(draft_id)
-            if draft is None:
-                raise HTTPException(status_code=409, detail="This draft is no longer pending.")
-            return _out(draft)
+        return _out(await _admit(store, draft_id, "discarded"), "discarded")
