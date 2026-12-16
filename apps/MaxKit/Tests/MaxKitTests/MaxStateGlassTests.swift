@@ -70,6 +70,52 @@ final class MaxStateGlassTests: XCTestCase {
         }
     }
 
+    /// The selected segment's pill is a translucent neutral wash in
+    /// the directive's band with a stronger specular rim, never the
+    /// flat muted fill it replaces (task 873 slice 2).
+    func testSelectionPillIsATranslucentWashWithASpecularRim() {
+        XCTAssertGreaterThanOrEqual(MaxStateGlass.selectionWashOpacity, 0.12)
+        XCTAssertLessThanOrEqual(MaxStateGlass.selectionWashOpacity, 0.34)
+        XCTAssertGreaterThan(
+            MaxStateGlass.selectionRimOpacity, MaxStateGlass.selectionWashOpacity
+        )
+        XCTAssertLessThan(MaxStateGlass.selectionRimOpacity, 1)
+    }
+
+    /// The selected words (`textPrimary`) clear 4.5:1 on the pill's
+    /// blended wash over both grounds, in both appearances; the
+    /// unselected words (`textSecondary`) clear it on the grounds
+    /// themselves, where no pill sits.
+    func testSegmentWordsClearAAOnTheSelectionPill() {
+        for ground in [MaxTheme.ColorToken.background, .surface] {
+            for dark in [false, true] {
+                let groundHex = dark ? ground.pair.dark : ground.pair.light
+                let inkHex = dark
+                    ? MaxTheme.ColorToken.textPrimary.pair.dark
+                    : MaxTheme.ColorToken.textPrimary.pair.light
+                let g = MaxHex.components(groundHex)
+                let ink = MaxHex.components(inkHex)
+                let a = MaxStateGlass.selectionWashOpacity
+                let blended = MaxHex.string(
+                    red: ink.red * a + g.red * (1 - a),
+                    green: ink.green * a + g.green * (1 - a),
+                    blue: ink.blue * a + g.blue * (1 - a)
+                )
+                XCTAssertGreaterThanOrEqual(
+                    MaxContrast.ratio(inkHex, blended), 4.5,
+                    "selected on \(ground), dark=\(dark)"
+                )
+                let quietHex = dark
+                    ? MaxTheme.ColorToken.textSecondary.pair.dark
+                    : MaxTheme.ColorToken.textSecondary.pair.light
+                XCTAssertGreaterThanOrEqual(
+                    MaxContrast.ratio(quietHex, groundHex), 4.5,
+                    "unselected on \(ground), dark=\(dark)"
+                )
+            }
+        }
+    }
+
     /// The switch track is softened below the saturated fill, but stays
     /// strong enough for the white knob to read on it.
     func testSwitchTrackIsSoftenedButPresent() {
