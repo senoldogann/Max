@@ -97,6 +97,7 @@ class ProviderCall:
     code: ErrorCode | None
     tokens_in: int | None
     tokens_out: int | None
+    ttft_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
