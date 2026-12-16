@@ -1,19 +1,21 @@
-"""Owner actions on message draft cards (task 866): Send.
+"""Owner actions on message draft cards (task 866): Send, Edit and Discard.
 
 Send uses the existing gated ``messages_send`` handler: the card tap is the
 approval, while a Block on Send or Mac control still refuses before Messages
-is touched. Edit and Discard follow in the stacked slice.
+is touched. Edit changes a pending draft's text; Discard closes it.
 """
 
 import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_categories import action_categories, blocked_reason
-from maxd.agent.tools.messages import MessagesTools
+from maxd.agent.tools.messages import MAX_SEND_CHARS, MessagesTools
+from maxd.messages.logic import text_refusal
 from maxd.messages.sender import AppleScriptSender
 from maxd.messages.store import ChatDatabase
 from maxd.response_model import ResponseModel
@@ -28,6 +30,12 @@ class MessageDraftOut(ResponseModel):
     to: str
     text: str
     status: DraftStatus
+
+
+class MessageDraftEditBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=MAX_SEND_CHARS)
 
 
 class _CardApprovedGate:
@@ -90,3 +98,23 @@ def register_message_drafts(router: APIRouter, database_path: Path) -> None:
             if sent is None:
                 raise HTTPException(status_code=409, detail="This draft is no longer pending.")
             return _out(sent)
+
+    @router.put("/v1/message-drafts/{draft_id}")
+    async def edit_message_draft(draft_id: str, body: MessageDraftEditBody) -> MessageDraftOut:
+        if refusal := text_refusal(body.text):
+            raise HTTPException(status_code=422, detail=refusal)
+        async with lock:
+            _pending(store, draft_id)
+            draft = store.update_text(draft_id, body.text)
+            if draft is None:
+                raise HTTPException(status_code=409, detail="This draft is no longer pending.")
+            return _out(draft)
+
+    @router.delete("/v1/message-drafts/{draft_id}")
+    async def discard_message_draft(draft_id: str) -> MessageDraftOut:
+        async with lock:
+            _pending(store, draft_id)
+            draft = store.discard(draft_id)
+            if draft is None:
+                raise HTTPException(status_code=409, detail="This draft is no longer pending.")
+            return _out(draft)
