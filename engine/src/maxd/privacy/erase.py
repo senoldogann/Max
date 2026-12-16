@@ -67,6 +67,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "memory_review_days",
     "memory_reflection_failures",
     "memory_reflection_days",
+    "memory_reflection_captures",
     "approvals",
     "permission_site_rules",
     "policy_challenges",

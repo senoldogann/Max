@@ -1,4 +1,4 @@
-"""Blanking forgotten text out of committed memory history.
+"""Blanking forgotten text out of committed and proposed memory history.
 
 A forget blanks every committed row of its key up to the forget, and
 every committed row up to the forget whose before or after text is the
@@ -73,7 +73,12 @@ def rows_to_blank(rows: Iterable[HistoryText], marks: Iterable[ForgetMark]) -> t
 
 
 def blank_forgotten(connection: sqlite3.Connection, marks: Iterable[ForgetMark]) -> bool:
-    """Blank committed history for ``marks``; whether anything blanked."""
+    """Blank committed and proposed history for ``marks``; whether anything blanked.
+
+    A proposed row (task 544 shadow) may sit indefinitely carrying the
+    forgotten text, its key, why and quote, so the forget reaches it
+    in the same pass; pending rows settle through reconcile instead.
+    """
     marks = tuple(marks)
     if not marks:
         return False
@@ -82,7 +87,7 @@ def blank_forgotten(connection: sqlite3.Connection, marks: Iterable[ForgetMark])
         HistoryText(*row)
         for row in connection.execute(
             "SELECT id, key_hash, before_text, after_text, created_at FROM memory_changes"
-            " WHERE state = 'committed' AND created_at <= ?"
+            " WHERE state IN ('committed', 'proposed') AND created_at <= ?"
             " AND (before_text IS NOT NULL OR after_text IS NOT NULL)",
             (newest,),
         ).fetchall()
@@ -90,7 +95,8 @@ def blank_forgotten(connection: sqlite3.Connection, marks: Iterable[ForgetMark])
     ids = rows_to_blank(rows, marks)
     for row_id in ids:
         connection.execute(
-            "UPDATE memory_changes SET before_text = NULL, after_text = NULL WHERE id = ?",
+            "UPDATE memory_changes SET before_text = NULL, after_text = NULL,"
+            " entry_key = NULL, why = NULL, quote = NULL WHERE id = ?",
             (row_id,),
         )
     return bool(ids)
