@@ -180,6 +180,8 @@ def test_a_step_round_trips_through_the_run_event_json() -> None:
         {"counts": []},
         {"call_id": ""},
         {"target": 3},
+        {"error_code": "free text"},
+        {"error_code": 7},
     ],
 )
 def test_a_malformed_stored_step_fails(change: dict[str, object]) -> None:
@@ -194,6 +196,23 @@ def test_the_wire_model_omits_empty_counts() -> None:
     assert isinstance(event, ToolStepEventOut)
     assert event.model_dump()["counts"] == {}
     assert event.model_dump()["duration_ms"] is None
+
+
+def test_a_failed_step_round_trips_its_bounded_error_code_without_content() -> None:
+    step = call_step(
+        "web_search",
+        {"query": "owner private search"},
+        outcome="failed",
+        reason="tool_error",
+        started_at="2026-12-14T00:00:00+00:00",
+        duration_ms=12,
+        error_code="bot_check",
+    )
+    assert step is not None
+    data = event_to_dict(step)
+    assert data["error_code"] == "bot_check"
+    assert "private search" not in str(data)
+    assert event_from_dict(data) == step
 
 
 def test_a_flight_search_approval_step_names_the_kiwi_host() -> None:

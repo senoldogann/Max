@@ -20,6 +20,7 @@ from uuid import uuid4
 from maxd.net.addresses import browser_host
 from maxd.tool_steps import (
     ToolStepCounts,
+    ToolStepError,
     ToolStepEvent,
     ToolStepKind,
     ToolStepOutcome,
@@ -332,6 +333,7 @@ def call_step(
     reason: ToolStepReason | None,
     started_at: str,
     duration_ms: int,
+    error_code: ToolStepError | None = None,
 ) -> ToolStepEvent | None:
     """The step for one MCP call, or ``None`` when the tool records none."""
     kind = step_kind(tool, arguments)
@@ -347,6 +349,7 @@ def call_step(
         started_at=started_at,
         duration_ms=duration_ms,
         counts=step_counts(tool, arguments),
+        error_code=error_code,
     )
 
 
