@@ -279,7 +279,7 @@ struct IOSRootView: View {
         switch destination {
         case .chat:
             if let chatSession {
-                ChatScreen(session: chatSession)
+                ChatScreen(session: chatSession, mascotPlacement: .emptyChat)
                     .onChange(of: chatSession.connectionState) { _, state in
                         switch state {
                         case .lost:
