@@ -54,7 +54,10 @@ final class ShareInboxTests: XCTestCase {
         inbox.clear()
         XCTAssertEqual(inbox.pending(), [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
-        let next = SharePayload(target: .newChat, note: "", texts: ["next"],
+        // A fixed date: `Date()` does not survive the
+        // seconds-since-1970 encoding bit for bit.
+        let next = SharePayload(createdAt: Date(timeIntervalSince1970: 20),
+                                target: .newChat, note: "", texts: ["next"],
                                 urls: [], files: [])
         try inbox.keep(next, fileData: [])
         XCTAssertEqual(inbox.pending(), [next])
