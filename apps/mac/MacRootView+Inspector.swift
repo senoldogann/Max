@@ -30,6 +30,17 @@ extension MacRootView {
         showInspector = true
     }
 
+    /// The rail avatar menu's Approvals item, shown only while
+    /// approvals wait (its badge counts them): the inspector on its
+    /// Approvals segment, over whichever page shows, as Soul and
+    /// Memory opens its segment (task 854). Only while maxd answers.
+    func openApprovalsSegment() {
+        guard inspectorAvailable else { return }
+        highlightedApprovalID = nil
+        inspectorPanel = .approvals
+        showInspector = true
+    }
+
     /// Shows or hides the inspector. Opening it while approvals wait shows
     /// them, since the avatar's badge is what invited the click.
     /// Whether the inspector can show at all: only while maxd answers.
