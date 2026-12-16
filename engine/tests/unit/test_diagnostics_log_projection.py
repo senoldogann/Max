@@ -33,6 +33,24 @@ def test_file_rows_do_not_get_to_supply_arbitrary_strings() -> None:
     }
 
 
+def test_a_tool_step_error_code_survives_projection() -> None:
+    projected = project_sink_line(
+        {
+            "at": AT,
+            "kind": "tool_step",
+            "run_id": RUN,
+            "tool": "web_search",
+            "outcome": "error",
+            "duration_ms": 3.0,
+            "code": "bot_check",
+        },
+        frozenset(),
+        frozenset({"web_search"}),
+    )
+    assert projected is not None
+    assert projected["code"] == "bot_check"
+
+
 def test_invalid_known_values_and_unknown_kinds_do_not_cross_the_export_boundary() -> None:
     assert project_sink_line({"kind": "unknown", "at": AT}, frozenset(), frozenset()) is None
     assert (

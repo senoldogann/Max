@@ -235,8 +235,11 @@ class ChromeSession(RunTabs, SessionLifecycle):
         if page is None:
             return
         try:
-            box = await handle.bounding_box()
-        except PlaywrightError:
+            # Decoration only, bounded like the cursor draw itself: a
+            # hung page must not stall the tool that asked (task 745).
+            async with asyncio.timeout(0.25):
+                box = await handle.bounding_box()
+        except (PlaywrightError, TimeoutError):
             return
         if box is not None:
             await self._cursor.move(
@@ -376,4 +379,10 @@ class ChromeSession(RunTabs, SessionLifecycle):
             context = self._context
             if context is None:
                 raise BrowserDriverError("the browser page is closed or has not started")
-            return await context.new_cdp_session(page)
+            try:
+                # The live hub's watchdog waits on this under its lock; a
+                # page that never answers must not hold either lock.
+                async with asyncio.timeout(self._config.action_timeout_ms / 1000):
+                    return await context.new_cdp_session(page)
+            except TimeoutError as error:
+                raise BrowserDriverError("the browser page did not answer in time") from error

@@ -79,7 +79,9 @@ class WebSearchTools:
         try:
             request = _Request.model_validate(arguments)
         except ValidationError:
-            return ToolResult("Give web_search a query of 1 to 400 characters.", True)
+            return ToolResult(
+                "Give web_search a query of 1 to 400 characters.", True, error_code="invalid_query"
+            )
         address = self._backend.address(request.query)
         decision = await self._gate.check(run, TOOL_NAME, ToolTarget(address, "look"))
         if refused := decision.refused_result("Web access denied."):
@@ -87,12 +89,12 @@ class WebSearchTools:
         try:
             hits = await self._backend.search(request.query)
         except SearchError as error:
-            return ToolResult(str(error), True)
+            return ToolResult(str(error), True, error_code=error.code)
         if not hits:
             return ToolResult("The search found nothing. Try other words.", False)
         try:
             await self._untrusted(run, TOOL_NAME)
         except Exception:
             _LOG.exception("web_search_untrusted_mark_failed", extra={"run_id": run.run_id})
-            return ToolResult(WITHHELD_TEXT, True)
+            return ToolResult(WITHHELD_TEXT, True, error_code="withheld")
         return ToolResult(fence_untrusted(address, format_hits(hits), token_hex(8)), False)
