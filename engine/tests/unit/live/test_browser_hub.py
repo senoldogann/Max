@@ -58,12 +58,12 @@ class FakeCdp:
     async def detach(self) -> None:
         self.detached = True
 
-    def emit(self, session_id: int) -> None:
+    def emit(self, session_id: int, payload: bytes = b"frame") -> None:
         handler = self._handlers.get("Page.screencastFrame")
         assert handler is not None
         handler(
             {
-                "data": base64.b64encode(b"\xff\xd8frame\xff\xd9").decode(),
+                "data": base64.b64encode(b"\xff\xd8" + payload + b"\xff\xd9").decode(),
                 "metadata": {"deviceWidth": 640, "deviceHeight": 400, "timestamp": 1.5},
                 "sessionId": session_id,
             }
@@ -124,7 +124,8 @@ def test_capture_lifecycle_ack_and_newest_frame() -> None:
         cdp.emit(1)
         cdp.emit(2)
         frame = decode_frame(_frame_bytes(await subscription.get()))
-        # The second frame arrives inside the pacing interval: acked, not sent.
+        # The second frame arrives inside the pacing interval: acked, and
+        # held for its interval instead of sent at once (task 780).
         assert frame.sequence == 1
         assert (frame.width, frame.height) == (640, 400)
         assert frame.capture_timestamp_ms == 1500
@@ -135,6 +136,97 @@ def test_capture_lifecycle_ack_and_newest_frame() -> None:
         assert not hub.is_capturing
         assert ("Page.stopScreencast", {}) in cdp.commands
         assert cdp.detached
+
+    asyncio.run(run())
+
+
+def test_paced_final_frame_is_delivered_when_due() -> None:
+    """The silent tail (task 780, dot audit of d7a237a5 finding 5): a
+    frame inside the pacing interval was acked and dropped, so when the
+    page then went still the last frame never reached the watcher and
+    the older picture stayed up as current. The newest paced frame is
+    kept and delivered when its interval elapses."""
+
+    async def run() -> None:
+        cdp = FakeCdp()
+        session = FakeSession(cdp)
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        subscription = await hub.subscribe(640, 400, None)
+        cdp.emit(1, b"first")
+        cdp.emit(2, b"superseded")
+        cdp.emit(3, b"final")
+        first = decode_frame(
+            _frame_bytes(await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS))
+        )
+        assert first.payload == b"\xff\xd8first\xff\xd9"
+        final = decode_frame(
+            _frame_bytes(await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS))
+        )
+        assert final.payload == b"\xff\xd8final\xff\xd9"
+        await hub.unsubscribe(subscription)
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_frame_behind_a_pending_idle_end_is_delivered() -> None:
+    """Idle to active with idle(false) still queued (task 780): the
+    first frame of the new page was dropped for the queued idle state,
+    and a still page sent no other, so the watcher never saw it. The
+    frame waits behind the idle state and follows it."""
+
+    async def run() -> None:
+        cdp = FakeCdp(url="about:blank")
+        session = FakeSession(cdp)
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        subscription = await hub.subscribe(640, 400, None)
+        assert await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS) == BrowserIdle(True)
+        cdp.url = "https://example.test/"
+        cdp.emit_frame_navigated()
+        # The frame lands before the watcher consumes idle(false).
+        cdp.emit(1, b"final")
+        assert await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS) == BrowserIdle(False)
+        frame = decode_frame(
+            _frame_bytes(await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS))
+        )
+        assert frame.payload == b"\xff\xd8final\xff\xd9"
+        await hub.unsubscribe(subscription)
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_going_blank_drops_the_paced_frame() -> None:
+    """A paced frame of the page that just went blank is the stale prior
+    picture (task 780): idle replaces it instead of the frame surfacing
+    after the idle state as if the blank page were live."""
+
+    async def run() -> None:
+        cdp = FakeCdp()
+        session = FakeSession(cdp)
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        subscription = await hub.subscribe(640, 400, None)
+        cdp.emit(1, b"first")
+        cdp.emit(2, b"paced")
+        cdp.url = "about:blank"
+        cdp.emit_frame_navigated()
+        assert await asyncio.wait_for(subscription.get(), HANG_GUARD_SECONDS) == BrowserIdle(True)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(subscription.get(), timeout=0.2)
+        await hub.unsubscribe(subscription)
+        await hub.close()
 
     asyncio.run(run())
 

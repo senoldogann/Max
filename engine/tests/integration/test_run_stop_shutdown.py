@@ -87,7 +87,7 @@ def test_close_waits_for_a_finished_run_its_stop_did_not_touch(
 
             monkeypatch.setattr(RunTabCloser, "drain", recording_drain)
             reads = GetRunGate(monkeypatch, True)
-            stop = asyncio.create_task(launcher.stop(run_id))
+            stop = asyncio.create_task(launcher.stop(run_id, reason="owner"))
             # The finalization has read the finished run and is held, so
             # the run counts as being finalized when close() takes its list.
             assert await asyncio.to_thread(reads.entered.wait, HANG_GUARD_SECONDS)
@@ -153,7 +153,7 @@ def test_a_stop_joining_shutdown_keeps_its_ending_when_cleanup_crashes(
             # Shutdown cancelled the task; its cleanup is held open.
             await asyncio.wait_for(provider.cancelled.wait(), HANG_GUARD_SECONDS)
             await entered()
-            stop = asyncio.create_task(launcher.stop(run_id))
+            stop = asyncio.create_task(launcher.stop(run_id, reason="owner"))
             await entered()
             provider.cancel_release.set()
 

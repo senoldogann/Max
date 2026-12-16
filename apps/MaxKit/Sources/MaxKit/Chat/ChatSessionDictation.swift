@@ -8,6 +8,7 @@ extension ChatSession {
     /// time, and the composer shows the mic disabled meanwhile. The draft is never sent
     /// from here, so the owner reads it first.
     public func toggleDictation() async {
+        guard !isDiscarded else { return }
         switch dictation.state {
         case .idle: await startDictation()
         case .recording: await finishDictation()
@@ -30,6 +31,10 @@ extension ChatSession {
             )
             try await dictation.start(locale: locale)
             if dictation.state == .recording { haptic(.pushToTalkStarted) }
+        } catch is CancellationError {
+            // The session was discarded while the start was held; the
+            // capture never began and there is no failure to show.
+            return
         } catch let error as DictationError {
             dictationError = error
         } catch {
@@ -41,6 +46,10 @@ extension ChatSession {
         let spoken: String
         do {
             spoken = try await dictation.stop()
+        } catch is CancellationError {
+            // Discarded mid-finish: the draft keeps the words the
+            // partials already mirrored.
+            return
         } catch {
             // Finalization failed: keep the finalized text as the draft, and show
             // the failure under the composer instead of swallowing it.
@@ -56,6 +65,7 @@ extension ChatSession {
     private func setDictatedDraft(_ text: String) {
         lastDictatedDraft = text
         draft = text
+        draftGeneration += 1
         draftIsDictated = text != draftBeforeDictation
         if draftIsDictated { markRestoredSkillDraftForReview() }
     }

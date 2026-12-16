@@ -204,4 +204,96 @@ final class QueuedApprovalDecisionTests: XCTestCase {
         let queue = ApprovalDecisionQueue(defaults: defaults)
         XCTAssertEqual(queue.pending(), [])
     }
+
+    /// The task 788 audit found an old send completion removing a newer
+    /// tap by id. Hold the send until another writer has replaced it.
+    @MainActor
+    func testFlushRetiresOnlyTheRevisionItSent() async {
+        let queue = ApprovalDecisionQueue(defaults: defaults)
+        let writer = ApprovalDecisionQueue(defaults: defaults)
+        let now = Date(timeIntervalSinceReferenceDate: 123)
+        let first = QueuedApprovalDecision(approvalID: "a", allow: true, queuedAt: now)
+        let replacement = QueuedApprovalDecision(approvalID: "a", allow: false, queuedAt: now)
+        for outcome in [ApprovalDecisionSendOutcome.delivered, .refused, .retryLater] {
+            queue.enqueue(first)
+            var attempts: [QueuedApprovalDecision] = []
+            _ = await queue.flush(now: now) { decision in
+                attempts.append(decision)
+                await Task { @MainActor in
+                    _ = writer.enqueue(replacement)
+                }.value
+                return outcome
+            }
+            XCTAssertEqual(attempts, [first])
+            XCTAssertEqual(writer.pending(now: now), [replacement])
+            _ = await writer.flush(now: now) { decision in
+                attempts.append(decision)
+                return .delivered
+            }
+            XCTAssertEqual(attempts, [first, replacement])
+            XCTAssertEqual(queue.pending(now: now), [])
+        }
+    }
+
+    /// The same audit found the rest of the snapshot could be stale by
+    /// the time its turn arrived. Do not send withdrawn or replaced taps.
+    @MainActor
+    func testFlushSkipsSupersededEntriesAndLeavesNewWorkForNextPass() async {
+        let queue = ApprovalDecisionQueue(defaults: defaults)
+        let writer = ApprovalDecisionQueue(defaults: defaults)
+        for id in ["first", "changed", "removed", "last"] {
+            queue.enqueue(QueuedApprovalDecision(approvalID: id, allow: true))
+        }
+        let changed = QueuedApprovalDecision(approvalID: "changed", allow: false)
+        let added = QueuedApprovalDecision(approvalID: "added", allow: true)
+        var sent: [String] = []
+        _ = await queue.flush { decision in
+            sent.append(decision.approvalID)
+            if decision.approvalID == "first" {
+                writer.enqueue(changed)
+                writer.remove(approvalID: "removed")
+                writer.enqueue(added)
+            }
+            return .delivered
+        }
+        XCTAssertEqual(sent, ["first", "last"])
+        XCTAssertEqual(writer.pending(), [changed, added])
+    }
+
+    /// Task 788: even byte-identical answers reinserted after a clear
+    /// belong to a different queue lifetime, not the suspended flush.
+    func testClearedSnapshotDoesNotOwnIdenticalReinsertions() async {
+        let queue = ApprovalDecisionQueue(defaults: defaults)
+        let first = QueuedApprovalDecision(approvalID: "first", allow: true)
+        let second = QueuedApprovalDecision(approvalID: "second", allow: false)
+        queue.enqueue(first)
+        queue.enqueue(second)
+        var sent: [QueuedApprovalDecision] = []
+        _ = await queue.flush { decision in
+            sent.append(decision)
+            if decision == first {
+                queue.clear()
+                queue.enqueue(first)
+                queue.enqueue(second)
+            }
+            return .refused
+        }
+        XCTAssertEqual(sent, [first])
+        XCTAssertEqual(queue.pending(), [first, second])
+    }
+
+    /// Task 788: an entry saved by a previous build still flushes once.
+    func testDatedEntryWithoutARevisionSurvivesUpgrade() async {
+        let legacy = Data(#"[{"approvalID":"a1","allow":true,"queuedAt":123}]"#.utf8)
+        defaults.set(legacy, forKey: ApprovalDecisionQueue.defaultsKey)
+        let queue = ApprovalDecisionQueue(defaults: defaults)
+        let now = Date(timeIntervalSinceReferenceDate: 123)
+        var sent: [String] = []
+        _ = await queue.flush(now: now) { decision in
+            sent.append(decision.approvalID)
+            return .delivered
+        }
+        XCTAssertEqual(sent, ["a1"])
+        XCTAssertEqual(queue.pending(now: now), [])
+    }
 }

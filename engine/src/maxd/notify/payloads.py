@@ -62,8 +62,9 @@ BLOCKED_TITLE_KEY = "Max is blocked"
 #: of a finished run with no reply left. Both resolve on the phone.
 SCHEDULED_TITLE_KEY = "Scheduled work"
 FINISHED_BODY_KEY = "Finished."
-#: The fixed title of the push that says a run changed SOUL.md. It never
-#: carries the file's text.
+#: The fixed titles of the pushes that say a run changed IDENTITY.md or
+#: SOUL.md. They never carry the file's text.
+IDENTITY_CHANGED_TITLE_KEY = "Max changed its IDENTITY.md"
 SOUL_CHANGED_TITLE_KEY = "Max changed its SOUL.md"
 #: The bodies of the first-failure push and the final push when a
 #: schedule switches itself off after ten failures in a row. Both
@@ -81,6 +82,7 @@ KIND_SECRET_REQUEST = "secret_request"
 KIND_OWNER_HELP = "owner_help"
 KIND_RUN_FINISHED = "run_finished"
 KIND_RUN_BLOCKED = "run_blocked"
+KIND_IDENTITY_CHANGED = "identity_changed"
 KIND_SOUL_CHANGED = "soul_changed"
 KIND_RUN_FAILED = "run_failed"
 KIND_SCHEDULE_DISABLED = "schedule_disabled"
@@ -335,10 +337,14 @@ def blocked_payload(
     return payload
 
 
-def soul_changed_payload(run_id: str, conversation_id: str | None = None) -> JsonObject:
-    """A run changed SOUL.md: a fixed title only, never the file's text."""
-    alert: JsonObject = {"title-loc-key": SOUL_CHANGED_TITLE_KEY}
-    return {"aps": _aps(alert, None, conversation_id), "kind": KIND_SOUL_CHANGED, "run_id": run_id}
+def standing_changed_payload(
+    file: Literal["identity", "soul"], run_id: str, conversation_id: str | None = None
+) -> JsonObject:
+    """A run changed IDENTITY.md or SOUL.md: a fixed title only, never text."""
+    title = IDENTITY_CHANGED_TITLE_KEY if file == "identity" else SOUL_CHANGED_TITLE_KEY
+    kind = KIND_IDENTITY_CHANGED if file == "identity" else KIND_SOUL_CHANGED
+    alert: JsonObject = {"title-loc-key": title}
+    return {"aps": _aps(alert, None, conversation_id), "kind": kind, "run_id": run_id}
 
 
 def _failed_payload(

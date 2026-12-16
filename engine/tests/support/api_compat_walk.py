@@ -98,7 +98,8 @@ def _additional(
 #: Optional request fields an app sends only when the version answer
 #: advertises the named boolean capability, true by default. Task 244: the
 #: goal writes send parent_id only under goal_hierarchy. Task 641: a message
-#: carries reply_to only under reply_to. This is deliberately a closed list,
+#: carries reply_to only under reply_to. Task 761: a schedule create carries
+#: its intent id only under schedule_create_id. This is deliberately a closed list,
 #: not a generic exception for optional request fields; each client-side
 #: guard has its own MaxKit test.
 _GATED_REQUEST_FIELDS: dict[str, str] = {
@@ -106,7 +107,13 @@ _GATED_REQUEST_FIELDS: dict[str, str] = {
     "PATCH /v1/goals/{goal_id} request.parent_id": "goal_hierarchy",
     "POST /v1/conversations/{conversation_id}/messages request.reply_to": "reply_to",
     "PUT /v1/conversations/{conversation_id}/messages/{message_id} request.reply_to": "reply_to",
+    # Task 691: a message carries source only under message_source.
+    "POST /v1/conversations/{conversation_id}/messages request.source": "message_source",
+    "PUT /v1/conversations/{conversation_id}/messages/{message_id} request.source": (
+        "message_source"
+    ),
     "POST /v1/approvals/{approval_id}/decision request.always_allow_site": "always_allow_site",
+    "POST /v1/schedules request.id": "schedule_create_id",
 }
 
 

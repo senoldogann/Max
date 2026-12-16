@@ -19,8 +19,9 @@ nonisolated func pairingScope(baseURL: URL) -> String {
 /// scope>/`, the folder at 0700 and each file at 0600, excluded from
 /// backups, and on iOS protected until the first unlock after a restart
 /// (a notification action can run while the phone is locked again, so
-/// complete protection would lose the write). One unreadable file drops
-/// only itself. The text never reaches a log.
+/// complete protection would lose the write). One corrupt file drops
+/// only itself; a file that merely cannot be read right now is kept.
+/// The text never reaches a log.
 public struct NotificationReplyStore: Sendable {
     /// The folder under Application Support/Max that holds every pairing's
     /// folder.
@@ -69,13 +70,26 @@ public struct NotificationReplyStore: Sendable {
             .appendingPathComponent(folderName, isDirectory: true)
     }
 
-    /// Every stored reply, oldest first. A file that cannot be read is
-    /// logged and removed, so one bad file never hides the others.
+    /// Every stored reply, oldest first. A file whose bytes are not a
+    /// reply is logged and removed, so one bad file never hides the
+    /// others. A file that cannot be read at all is only logged and
+    /// kept (task 754): a locked phone, a file-protection refusal or a
+    /// passing I/O error says nothing about the words inside, and
+    /// deleting on it would lose the draft for good. It is left out of
+    /// this load and read again on the next one.
     func load() -> [QueuedNotificationReply] {
         let files: [URL]
         do {
             files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         } catch {
+            // No folder yet is the ordinary empty queue; anything else
+            // (a locked or unreadable folder) keeps every file and is
+            // named in the log instead of passing as empty.
+            if FileManager.default.fileExists(atPath: directory.path) {
+                storeLogger.error(
+                    "unsent notification replies could not be listed: \(error.localizedDescription, privacy: .public)"
+                )
+            }
             return []
         }
         let decoder = JSONDecoder()
@@ -83,8 +97,17 @@ public struct NotificationReplyStore: Sendable {
             guard file.pathExtension == "json",
                 let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent)
             else { return nil }
+            let data: Data
             do {
-                let reply = try decoder.decode(QueuedNotificationReply.self, from: Data(contentsOf: file))
+                data = try Data(contentsOf: file)
+            } catch {
+                storeLogger.error(
+                    "an unsent notification reply could not be read and is kept: \(error.localizedDescription, privacy: .public)"
+                )
+                return nil
+            }
+            do {
+                let reply = try decoder.decode(QueuedNotificationReply.self, from: data)
                 guard reply.messageID == id else { throw CocoaError(.fileReadCorruptFile) }
                 return reply
             } catch {
@@ -179,13 +202,27 @@ public struct NotificationReplyQueue: Sendable {
 
     /// Stores a reply and, past the cap, takes the oldest out. Returns the
     /// entries the cap pushed out, so the caller tells the owner.
+    ///
+    /// An entry in `protecting` is never pushed out (task 754): the
+    /// sender names the replies it is dispatching, so a reply typed while
+    /// a drain is awaiting maxd cannot evict the very entry being sent —
+    /// which would tell the owner it was not sent and, on a retryable
+    /// failure, lose it outright. When every entry over the cap is
+    /// protected the queue stays over the cap until the next enqueue,
+    /// which is the cheaper wrong.
     @discardableResult
-    public func enqueue(_ reply: QueuedNotificationReply) throws -> [QueuedNotificationReply] {
+    public func enqueue(
+        _ reply: QueuedNotificationReply, protecting: Set<UUID> = []
+    ) throws -> [QueuedNotificationReply] {
         try store.save(reply)
         let stored = store.load()
-        let dropped = Array(stored.prefix(max(0, stored.count - Self.maxCount)))
-        for entry in dropped {
+        var excess = stored.count - Self.maxCount
+        var dropped: [QueuedNotificationReply] = []
+        for entry in stored where excess > 0 {
+            guard !protecting.contains(entry.messageID) else { continue }
             store.remove(messageID: entry.messageID)
+            dropped.append(entry)
+            excess -= 1
         }
         return dropped
     }
@@ -196,9 +233,14 @@ public struct NotificationReplyQueue: Sendable {
     }
 
     /// Takes the expired entries out and returns them, so the caller
-    /// tells the owner they were never sent.
-    public func removeExpired(now: Date = Date()) -> [QueuedNotificationReply] {
-        let expired = store.load().filter { Self.isExpired($0, now: now) }
+    /// tells the owner they were never sent. An entry in `protecting`
+    /// is dispatching and stays (task 754), as in `enqueue`.
+    public func removeExpired(
+        now: Date = Date(), protecting: Set<UUID> = []
+    ) -> [QueuedNotificationReply] {
+        let expired = store.load().filter {
+            Self.isExpired($0, now: now) && !protecting.contains($0.messageID)
+        }
         for entry in expired {
             store.remove(messageID: entry.messageID)
         }

@@ -60,7 +60,7 @@ def test_cancelled_stop_still_ends_the_run_and_advances_the_queue(tmp_path: Path
             assert first is not None and second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
 
-            stop = asyncio.create_task(launcher.stop(first))
+            stop = asyncio.create_task(launcher.stop(first, reason="owner"))
             # The run task is unwinding; kill the Stop request itself now.
             await asyncio.wait_for(provider.cancelled.wait(), HANG_GUARD_SECONDS)
             stop.cancel()
@@ -114,7 +114,7 @@ def test_overlapping_stops_join_one_finalization(tmp_path: Path, monkeypatch: Mo
             await gate.wait_started()
             run_task = next(iter(launcher.tasks))
 
-            stops = [asyncio.create_task(launcher.stop(run_id)) for _ in range(3)]
+            stops = [asyncio.create_task(launcher.stop(run_id, reason="owner")) for _ in range(3)]
             await entered()
             await asyncio.to_thread(lambda: None)
             if reads.calls == 3:
@@ -132,8 +132,8 @@ def test_overlapping_stops_join_one_finalization(tmp_path: Path, monkeypatch: Mo
             # arrives after the finalization still reports ``finished``.
             assert outcomes == ["stopped", "stopped", "stopped"]
             assert run_task.cancelling() == 1
-            assert await launcher.stop(run_id) == "finished"
-            assert await launcher.stop("missing") == "unknown"
+            assert await launcher.stop(run_id, reason="owner") == "finished"
+            assert await launcher.stop("missing", reason="owner") == "unknown"
         finally:
             gate.release.set()
             terminal.release.set()
@@ -200,7 +200,7 @@ def test_stop_racing_a_natural_finish_reports_finished(
             provider.release("first")
             assert await asyncio.to_thread(finalize_started.wait, HANG_GUARD_SECONDS)
 
-            stop = asyncio.create_task(launcher.stop(run_id))
+            stop = asyncio.create_task(launcher.stop(run_id, reason="owner"))
             # The finalization has read the run and cancels its task while
             # the finished reply is still being saved; only then may the
             # save commit. The terminal write follows the cancelled task.
@@ -277,14 +277,14 @@ def test_watchdog_and_owner_stop_overlap_first_caller_wins(
 
             stop: asyncio.Task[StopOutcome] | None = None
             if owner_first:
-                stop = asyncio.create_task(launcher.stop(run_id))
+                stop = asyncio.create_task(launcher.stop(run_id, reason="owner"))
                 await entered()
                 watchdog.release.set()
                 await asyncio.wait_for(watchdog_log.fired.wait(), HANG_GUARD_SECONDS)
             else:
                 watchdog.release.set()
                 await asyncio.wait_for(watchdog_log.fired.wait(), HANG_GUARD_SECONDS)
-                stop = asyncio.create_task(launcher.stop(run_id))
+                stop = asyncio.create_task(launcher.stop(run_id, reason="owner"))
                 await entered()
             gate.release.set()
 
@@ -324,7 +324,7 @@ def test_stop_all_joins_a_concurrent_stop(tmp_path: Path, monkeypatch: MonkeyPat
             assert run_id is not None
             await gate.wait_started()
 
-            stop = asyncio.create_task(launcher.stop(run_id))
+            stop = asyncio.create_task(launcher.stop(run_id, reason="owner"))
             await entered()
             stop_all = asyncio.create_task(launcher.stop_all())
             await entered()
@@ -360,7 +360,7 @@ def test_close_waits_for_a_finalization_in_flight(tmp_path: Path, monkeypatch: M
             await gate.wait_started()
             run_task = next(iter(launcher.tasks))
 
-            stop = asyncio.create_task(launcher.stop(run_id))
+            stop = asyncio.create_task(launcher.stop(run_id, reason="owner"))
             await entered()
             close = asyncio.create_task(launcher.close())
             await entered()

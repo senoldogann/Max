@@ -127,4 +127,22 @@ final class QuestionTests: XCTestCase {
         let folded = foldAnswers(in: foldAnswers(in: [question, first]) + [again])
         XCTAssertEqual(folded[0].questions.first?.answer, labels[0])
     }
+
+    /// Found by dot's audit of main d7a237a5 (task 774): a reminder that
+    /// fired after a question was folded in as the owner's answer.
+    func testAScheduledEventNeverAnswersAQuestion() throws {
+        let stored = message(text: "Ev alanı ne için olsun?", schema: 1, items: [questionItem()])
+        let question = try chatMessage(from: stored)
+        var reminder = ChatMessage(
+            id: UUID(), role: .owner, text: "Su iç", date: .now, failure: nil
+        )
+        reminder.messageKind = .scheduledEvent
+        let fired = foldAnswers(in: [question, reminder])
+        XCTAssertFalse(try XCTUnwrap(fired[0].questions.first).isAnswered)
+        let answer = ChatMessage(
+            id: UUID(), role: .owner, text: labels[0], date: .now, failure: nil
+        )
+        let answered = foldAnswers(in: [question, reminder, answer])
+        XCTAssertEqual(answered[0].questions.first?.answer, labels[0])
+    }
 }
