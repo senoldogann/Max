@@ -198,6 +198,9 @@ public struct AppearanceTokens: Equatable, Sendable {
     public let userBubble: MaxTheme.ColorPair
     /// Text on the owner's bubble.
     public let onUserBubble: MaxTheme.ColorPair
+    /// The owner's picked bubble color, or nil for a preset: secondary
+    /// text on it keeps 4.5:1 instead of the preset dimming (task 920).
+    public let customBubbleColor: String?
     /// The accent: send button, links and selection.
     public let accent: MaxTheme.ColorPair
     /// The glyph drawn on the accent.
@@ -216,9 +219,11 @@ public struct AppearanceTokens: Equatable, Sendable {
             userBubble = MaxTheme.ColorPair(light: custom, dark: custom)
             let text = MaxContrast.readableTextHex(onBubbleHex: custom)
             onUserBubble = MaxTheme.ColorPair(light: text, dark: text)
+            customBubbleColor = custom
         } else {
             userBubble = settings.chatTheme.bubble
             onUserBubble = settings.chatTheme.onBubble
+            customBubbleColor = nil
         }
         accent = settings.chatTheme.accent
         onAccent = settings.chatTheme.onAccent
