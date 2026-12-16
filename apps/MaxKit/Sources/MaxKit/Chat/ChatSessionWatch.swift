@@ -46,7 +46,7 @@ extension ChatSession {
                 if self.isForegroundActive {
                     await self.pollOnce()
                 }
-                try? await Task.sleep(for: Self.watchPollInterval)
+                try? await Task.sleep(for: self.watchInterval)
             }
         }
     }
