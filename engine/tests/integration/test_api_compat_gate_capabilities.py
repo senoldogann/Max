@@ -1,12 +1,12 @@
 """Capability-guarded request fields stay breaking without the capability.
 
-The message bodies and the approval decision body refuse unknown fields,
-so an app may send ``reply_to`` (task 641), ``always_allow_site``
-(task 246) or the schedule intent ``id`` (task 761) only when the version answer advertises it. Each check plants
-the addition against an engine from before the field shipped, built from
-the baseline, so it holds whichever ``stable-*`` tag is newest: the
-newest tag today, and ``HEAD`` standing in for a tag cut after both
-fields shipped.
+The message bodies, the approval decision body and the schedule create body
+refuse unknown fields, so an app may send ``reply_to`` (task 641),
+``always_allow_site`` (task 246) or the schedule intent ``id`` (task 761)
+only when the version answer advertises it. Each check plants the addition
+against an engine from before the field shipped, built from the baseline,
+so it holds whichever ``stable-*`` tag is newest: the newest tag today, and
+``HEAD`` standing in for a tag cut after the fields shipped.
 """
 
 import copy
