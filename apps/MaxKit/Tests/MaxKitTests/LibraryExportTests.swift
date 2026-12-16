@@ -164,7 +164,8 @@ final class LibraryExportTests: XCTestCase {
                 return saved != nil
             })
         }
-        let held = try XCTUnwrap(await requests.next("GET /v1/attachments/\(Self.item.id)"))
+        let arrived = await requests.next("GET /v1/attachments/\(Self.item.id)")
+        let held = try XCTUnwrap(arrived)
         XCTAssertEqual(held.cachePolicy, .reloadIgnoringLocalCacheData)
         held.answer(status: 200, body: "fresh")
         let outcome = await save.value
