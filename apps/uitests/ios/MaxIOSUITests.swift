@@ -126,6 +126,13 @@ final class MaxIOSUITests: XCTestCase {
         )
         XCTAssertFalse(create.label.isEmpty, "the create control has no VoiceOver label")
     }
+    /// The scheduled-run chip in chat: collapsed, expands in place, opens the schedule
+    /// editor. Guarded by `MAX_E2E_SCHEDULED_CHIP=1`; see `ScheduledChipFlow`.
+    @MainActor
+    func testScheduledChip() async throws {
+        try await ScheduledChipFlow.run(in: self)
+    }
+
     @MainActor
     private func openProfileSegment(_ identifier: String, in app: XCUIApplication) {
         let opener = app.buttons[E2EHarness.ID.openProfile].firstMatch

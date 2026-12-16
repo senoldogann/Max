@@ -183,6 +183,11 @@ mac_pictures() {
   unset TEST_RUNNER_MAX_E2E_PICTURES
 }
 
+mac_scheduled_chip() {
+  TEST_RUNNER_MAX_E2E_SCHEDULED_CHIP=1 ui_test MaxMac 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacUITests/testScheduledChip
+}
+
 # The permissions phase: the policy is engine state, so the
 # test needs a fresh maxd whose revision is 1; it tightens Send to Block
 # and reads the engine's own answer.
@@ -362,6 +367,11 @@ ios_pictures() {
   unset TEST_RUNNER_MAX_E2E_PICTURES
 }
 
+ios_scheduled_chip() {
+  TEST_RUNNER_MAX_E2E_SCHEDULED_CHIP=1 ui_test MaxIOS "$ios_destination" \
+    -only-testing:MaxIOSUITests/MaxIOSUITests/testScheduledChip
+}
+
 # The permissions phase on the Simulator, on its own fresh maxd.
 ios_permissions() {
   TEST_RUNNER_MAX_E2E_PERMISSIONS=1
@@ -391,7 +401,7 @@ run_cadence() {
 
 # The Mac phases, in order. Each one is recorded; none stops the others.
 # Every phase needs the Mac build, so a failed build leaves them not run.
-MAC_PHASE_COUNT=16
+MAC_PHASE_COUNT=17
 run_mac_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" mac-build build_mac
@@ -416,6 +426,8 @@ run_mac_phases() {
     run_phase "$chat" mac_attachments
   run_recorded_phase "$phase_results" "$blocker" mac-pictures \
     run_phase "$chat" mac_pictures
+  run_recorded_phase "$phase_results" "$blocker" mac-scheduled-chip \
+    run_phase "$chat" mac_scheduled_chip
   run_recorded_phase "$phase_results" "$blocker" mac-permissions run_phase "$chat" mac_permissions
   run_recorded_phase "$phase_results" "$blocker" mac-pairing run_pairing mac_pairing
   run_recorded_phase "$phase_results" "$blocker" mac-offline run_phase "$chat" mac_offline
@@ -427,7 +439,7 @@ run_mac_phases() {
 # The iOS phases, in order. They need the iOS build and the booted
 # simulator. The boot is waited for here, not in a phase's subshell: only
 # the shell that started it can wait for it.
-IOS_PHASE_COUNT=11
+IOS_PHASE_COUNT=12
 run_ios_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" ios-build build_ios
@@ -459,6 +471,8 @@ run_ios_phases() {
     run_phase "$chat" ios_attachments
   run_recorded_phase "$phase_results" "$blocker" ios-pictures \
     run_phase "$chat" ios_pictures
+  run_recorded_phase "$phase_results" "$blocker" ios-scheduled-chip \
+    run_phase "$chat" ios_scheduled_chip
   run_recorded_phase "$phase_results" "$blocker" ios-permissions run_phase "$chat" ios_permissions
   run_recorded_phase "$phase_results" "$blocker" ios-recover run_phase "$chat" ios_recover
 }

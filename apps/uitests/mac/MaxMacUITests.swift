@@ -243,6 +243,13 @@ final class MaxMacUITests: XCTestCase {
         assertActivityLoaded(in: app)
     }
 
+    /// The scheduled-run chip in chat: collapsed, expands in place, opens the schedule
+    /// editor. Guarded by `MAX_E2E_SCHEDULED_CHIP=1`; see `ScheduledChipFlow`.
+    @MainActor
+    func testScheduledChip() async throws {
+        try await ScheduledChipFlow.run(in: self)
+    }
+
     /// A waiting scheduled run's activity row opens the Onaylar panel.
     ///
     /// Guarded by `MAX_E2E_WAITING_APPROVAL=1`: the waiting-approval

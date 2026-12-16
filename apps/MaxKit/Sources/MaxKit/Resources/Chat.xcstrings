@@ -1391,6 +1391,22 @@
         }
       }
     },
+    "Open schedule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open schedule"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görevi aç"
+          }
+        }
+      }
+    },
     "Opens the picture large" : {
       "localizations" : {
         "en" : {
@@ -1823,6 +1839,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zamanlanmış"
+          }
+        }
+      }
+    },
+    "Scheduled task" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled task"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlanmış görev"
           }
         }
       }

@@ -1,37 +1,190 @@
 import Foundation
 import SwiftUI
 
-/// The quiet line a scheduled run's user turn draws in its home chat
-/// (task 567): the schedule's prompt first line and when the run fired,
-/// centered in `caption` like a time separator, with the schedule glyph.
-/// It is not the owner's bubble: the owner did not write this turn, and
-/// the reply under it is the run's answer. See `docs/design/chat.md`,
-/// "Screens and components → Chat".
+/// A scheduled run's quiet chip in chat (task 860), shared by iPhone and Mac.
 public struct ScheduledEventLine: View {
+    private let prompt: String
     private let title: String
+    private let time: String
+    private let locale: Locale
+    private let onOpenSchedule: (() -> Void)?
+    @State private var isExpanded = false
+    @State private var isHovered = false
+    @FocusState private var isFocused: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(_ title: String) {
-        self.title = title
+    public init(
+        prompt: String, title: String? = nil, date: Date,
+        calendar: Calendar = .current, locale: Locale = .current, now: Date = .now,
+        onOpenSchedule: (() -> Void)? = nil
+    ) {
+        self.prompt = prompt
+        self.title = scheduledEventTitle(prompt: prompt, scheduleTitle: title, locale: locale)
+        self.time = scheduledEventTime(date, calendar: calendar, locale: locale, now: now)
+        self.locale = locale
+        self.onOpenSchedule = onOpenSchedule
     }
+
+    /// The pre-860 preview call; the screen uses the full initializer.
+    public init(_ title: String) {
+        self.init(prompt: title, title: title, date: .now)
+    }
+
+    private var isAX: Bool { dynamicTypeSize.isAccessibilitySize }
 
     public var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            MaxIcon.clockThree.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 14, height: 14)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
-                .accessibilityHidden(true)
-            MaxTheme.verbatim(title, style: .caption)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                chip
+                if isExpanded { expanded }
+            }
+            .frame(maxWidth: isExpanded ? 540 : (isAX ? .infinity : nil), alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(isExpanded ? MaxTheme.ColorToken.background.color : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    isHovered ? MaxTheme.ColorToken.controlStroke.color
+                        : MaxTheme.ColorToken.separator.color,
+                    lineWidth: 1
+                ))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .center)
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-scheduled-event")
     }
+
+    private var chip: some View {
+        Button(action: toggle) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 5) {
+                    MaxIcon.calendarClock.view(size: isAX ? 21 : 15)
+                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                        .accessibilityHidden(true)
+                    MaxTheme.text(localized("Scheduled task", table: "Chat"), style: .caption)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
+                        .fixedSize()
+                    if !isAX {
+                        titleText.lineLimit(1)
+                        timeText.padding(.leading, 1)
+                    } else {
+                        Spacer(minLength: 4)
+                        timeText
+                    }
+                    MaxIcon.collapse.view(size: isAX ? 19 : 14)
+                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                        .accessibilityHidden(true)
+                }
+                if isAX {
+                    titleText.lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, isAX ? 12 : 9)
+            .padding(.vertical, isAX ? 10 : 8)
+            .frame(maxWidth: isAX ? .infinity : nil, minHeight: isAX ? nil : 36, alignment: .leading)
+            .background(isHovered ? MaxTheme.ColorToken.surfaceMuted.color : Color.clear)
+        }
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .maxPointerCursor()
+        .focusEffectDisabled()
+        .focused($isFocused)
+        .overlay {
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(MaxTheme.ColorToken.link.color, lineWidth: 2)
+                .opacity(isFocused ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .onKeyPress(.return) {
+            toggle()
+            return .handled
+        }
+        .accessibilityLabel(
+            Text(verbatim: scheduledEventAccessibilityLabel(
+                title: title, isExpanded: isExpanded, locale: locale
+            ))
+        )
+        .accessibilityIdentifier("chat-scheduled-event-toggle")
+    }
+
+    private var titleText: some View {
+        MaxTheme.verbatim(title, style: .rowSubtitle).fontWeight(.medium).truncationMode(.tail)
+    }
+
+    private var timeText: some View {
+        MaxTheme.verbatim(time, style: .caption).lineLimit(1).fixedSize()
+    }
+
+    private var expanded: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Rectangle()
+                .fill(MaxTheme.ColorToken.separator.color)
+                .frame(height: 1)
+                .accessibilityHidden(true)
+            MaxTheme.verbatim(prompt, style: .rowSubtitle, color: .textSecondary)
+                .lineSpacing(3)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("chat-scheduled-event-prompt")
+            if let onOpenSchedule {
+                Button(action: onOpenSchedule) {
+                    HStack(spacing: 3) {
+                        MaxTheme.text(localized("Open schedule", table: "Chat"), style: .caption, color: .link)
+                            .fontWeight(.semibold)
+                        MaxIcon.disclosure.view(size: 13)
+                            .foregroundStyle(MaxTheme.ColorToken.link.color)
+                    }
+                }
+                .buttonStyle(.plain)
+                .maxPointerCursor()
+                .accessibilityIdentifier("chat-scheduled-event-open")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func toggle() {
+        if reduceMotion {
+            isExpanded.toggle()
+        } else {
+            withAnimation(.easeOut(duration: 0.16)) { isExpanded.toggle() }
+        }
+    }
+}
+
+/// The schedule's title, else the prompt's first line, else "Scheduled work".
+public func scheduledEventTitle(prompt: String, scheduleTitle: String?, locale: Locale) -> String {
+    if let title = scheduleTitle.flatMap(oneLineText) { return title }
+    let firstLine = prompt.split(separator: "\n", maxSplits: 1).first.map(String.init)
+    return firstLine.flatMap(oneLineText)
+        ?? String(localized: LocalizedStringResource(
+            "Scheduled work", table: "Shared", locale: locale, bundle: .module
+        ))
+}
+
+public func scheduledEventTime(
+    _ date: Date, calendar: Calendar = .current, locale: Locale = .current, now: Date = .now
+) -> String {
+    ChatTimeSeparator(date: date, includesDay: false).label(calendar: calendar, locale: locale, now: now)
+}
+
+public func scheduledEventAccessibilityLabel(title: String, isExpanded: Bool, locale: Locale) -> String {
+    let task = String(localized: LocalizedStringResource(
+        "Scheduled task", table: "Chat", locale: locale, bundle: .module
+    ))
+    let stateKey: String.LocalizationValue = isExpanded ? "Expanded" : "Collapsed"
+    let state = String(localized: LocalizedStringResource(
+        stateKey, table: "Localizable", locale: locale, bundle: .module
+    )).lowercased(with: locale)
+    return "\(task), \(title), \(state)"
 }
 
 /// The event line's words: the prompt's first line, then when the run

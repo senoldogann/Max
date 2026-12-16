@@ -122,6 +122,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     /// Asking Max for a fresh batch, such as "New ideas".
     case refresh = "refresh-cw"
     case calendar = "calendar"
+    /// A scheduled run's quiet chip in chat (task 860).
+    case calendarClock = "calendar-clock"
     /// A finished scheduled run, in the feed; its status is a small dot.
     case clock = "clock"
     /// A run that ended badly, in the activity feed.
