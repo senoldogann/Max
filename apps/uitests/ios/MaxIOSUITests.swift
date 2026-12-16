@@ -128,6 +128,9 @@ final class MaxIOSUITests: XCTestCase {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
         openProfileSegment("soulAndMemory", in: app)
         E2EHarness.assertCompactMemoryCards(in: app)
+        // The viewer the cards opened offers Edit once, not in its
+        // more menu as well (task 905).
+        E2EHarness.assertMemoryViewerOffersEditOnce(in: app)
     }
 
     /// The profile reserves no large blank picture before the owner asks for

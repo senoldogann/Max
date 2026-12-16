@@ -34,7 +34,7 @@ struct NeedsYouSheet: View {
                 .accessibilityIdentifier("needs-you-unavailable")
         } else if let failure = model.failure, model.list == nil {
             VStack(spacing: 12) {
-                message(failure)
+                message(verbatim: failure)
                     .accessibilityIdentifier("needs-you-error")
                 Button("Try again") {
                     Task { await model.load(client: client) }
@@ -45,9 +45,12 @@ struct NeedsYouSheet: View {
             .padding(MaxTheme.Spacing.screenMargin)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.items.isEmpty {
-            message("Nothing waits on you.")
-                .accessibilityIdentifier("needs-you-empty")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            MaxStateView(
+                icon: .bell, title: NeedsYouCopy.emptyTitle,
+                message: NeedsYouCopy.emptyMessage, action: nil
+            )
+            .accessibilityIdentifier("needs-you-empty")
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else {
             List(model.items) { item in
                 row(item)
@@ -62,7 +65,10 @@ struct NeedsYouSheet: View {
             .multilineTextAlignment(.center)
     }
 
-    private func message(_ text: String) -> some View {
+    // The label matters: an unlabeled String overload would take the
+    // literals above too, and they would render verbatim, unlocalized
+    // (task 900).
+    private func message(verbatim text: String) -> some View {
         MaxTheme.verbatim(text, style: .rowSubtitle, color: .textSecondary)
             .multilineTextAlignment(.center)
     }

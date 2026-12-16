@@ -50,7 +50,7 @@ def test_bad_descriptor_still_fails(field: str, bad: JsonValue) -> None:
         event_from_dict(data)
 
 
-@pytest.mark.parametrize("change", [{"kind": "future_kind"}, {"depth": True}, {"outcome": None}])
+@pytest.mark.parametrize("change", [{"kind": ""}, {"depth": True}, {"outcome": None}])
 def test_future_code_does_not_hide_a_bad_step(change: JsonObject) -> None:
     data = _step()
     data["error_code"] = "future_error"
