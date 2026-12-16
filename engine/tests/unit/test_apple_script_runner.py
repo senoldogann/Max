@@ -79,7 +79,10 @@ def _alive(pid: int) -> bool:
         return True
     try:  # Linux: a zombie is dead, just unreaped
         return Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:  # reaped between the signal and the read
+    except (FileNotFoundError, ProcessLookupError):
+        # Gone between the signal and the read: a vanished /proc entry
+        # raises FileNotFoundError on open and ProcessLookupError (ESRCH)
+        # on read, which is what failed in landq at 06:56 and 09:22.
         return False
 
 
@@ -95,10 +98,9 @@ def test_a_backgrounded_grandchild_dies_with_a_clean_exit(tmp_path: Path) -> Non
     outcome = asyncio.run(run_osascript("AppleScript", "x", {}, 5, fake))
     assert outcome.exit_code == 0
     pid = int(outcome.stdout)
-    # The runner kills the group in finally, but the grandchild is
-    # reparented and reaped on the OS's schedule; under xdist load that
-    # took over 5 s (landq flakes, 2026-12-16 06:56 and 09:22), so wait
-    # under the hang guard instead of a real-time bound.
+    # The runner kills the group in finally; the reparented grandchild
+    # is reaped on the OS's schedule, so wait under the hang guard
+    # rather than a real-time bound.
     deadline = time.monotonic() + HANG_GUARD_SECONDS
     while _alive(pid) and time.monotonic() < deadline:
         time.sleep(0.02)
