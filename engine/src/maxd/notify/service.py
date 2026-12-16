@@ -9,6 +9,7 @@ from maxd.live.help import HelpBroker
 from maxd.notify.live_activity_delivery import LiveActivityDelivery
 from maxd.notify.live_activity_wiring import LiveActivityWiring
 from maxd.notify.notifier import PushNotifier
+from maxd.notify.presence import ClientPresence
 from maxd.notify.sender import ApnsConfig, ApnsSender, http2_available
 from maxd.notify.token import (
     ProviderToken,
@@ -43,6 +44,7 @@ async def build_notifier(
     watchers: RunWatchers,
     secret_broker: SecretBroker | None = None,
     help_broker: HelpBroker | None = None,
+    presence: ClientPresence | None = None,
 ) -> PushNotifier | None:
     """Attach pushes to the broker, or return None and say why.
 
@@ -99,6 +101,7 @@ async def build_notifier(
         # The owner's switches (task 334): a push whose switch is off stays off.
         PushPreferenceStore(settings.database_path),
         live_activity=wiring,
+        presence=presence,
     )
     broker.notify = notifier
     if secret_broker is not None:

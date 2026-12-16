@@ -4,7 +4,7 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
 from typing import Protocol
@@ -42,6 +42,9 @@ class DailyIdeaPush:
     clock: Callable[[], datetime]
     zone: Callable[[], str]
     running: Callable[[], bool]
+    #: A client in the foreground already sees the ideas (task 884);
+    #: the claim waits for a later tick instead of spending the day.
+    foreground: Callable[[], bool] = field(default=lambda: False)
 
     def _ready(self, now: datetime, zone: str) -> bool:
         return self.settings.enabled() and not self.settings.paused(now, zone)
@@ -69,7 +72,7 @@ class DailyIdeaPush:
 
     async def deliver(self) -> None:
         """Reserve once before sending; never replay an uncertain outcome."""
-        if not self.running():
+        if not self.running() or self.foreground():
             return
         generation = ERASE_GENERATION.current()
         now, zone = self.clock(), self.zone()
