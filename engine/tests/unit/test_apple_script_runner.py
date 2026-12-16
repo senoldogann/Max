@@ -19,6 +19,7 @@ from maxd.agent.tools.apple_script import (
     error_text,
     run_osascript,
 )
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _fake_osascript(tmp_path: Path, body: str) -> str:
@@ -89,10 +90,10 @@ def test_a_backgrounded_grandchild_dies_with_a_clean_exit(tmp_path: Path) -> Non
         "child = subprocess.Popen(['/bin/sleep', '30'],\n"
         "    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\nprint(child.pid)\n",
     )
-    outcome = asyncio.run(run_osascript("AppleScript", "x", {}, 5, fake))
+    outcome = asyncio.run(run_osascript("AppleScript", "x", {}, HANG_GUARD_SECONDS, fake))
     assert outcome.exit_code == 0
     pid = int(outcome.stdout)
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while _alive(pid) and time.monotonic() < deadline:
         time.sleep(0.02)
     assert not _alive(pid)
