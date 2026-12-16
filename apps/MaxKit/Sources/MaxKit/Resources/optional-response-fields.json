@@ -166,5 +166,9 @@
   {
     "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.scope_offered",
     "type": "ApprovalRequestedEvent (not read)"
+  },
+  {
+    "field": "GET /v1/version response 200.identity_file",
+    "type": "VersionOut.identityFile"
   }
 ]
