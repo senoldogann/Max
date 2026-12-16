@@ -139,6 +139,14 @@
   most 60 characters for eight seconds, posting no input; it gates as a look does, a stale or withdrawn
   ref is refused as an act's is, and the next `desktop_act`, a rest or the fade clears it.
 
+- **A run without a model (task 691):** an admitted instant command (owner-typed or dictated,
+  nothing else attached) runs one fixed step through the same `desktop_look`/`desktop_act` MCP
+  calls the CLI would make, so the gate, taint, tool steps and refusals are identical. A chord
+  looks at the live front app in the same run first and acts only on that app, never on another
+  run's snapshot; Max itself, terminals, script editors and code editors are refused, and the
+  reply names the app. SOUL.md and MEMORY.md standing rules reach only the model, so they do not
+  reach this path; the `instant_commands` setting (default on) turns it off.
+
 ## Fast desktop (planned, task 699)
 
 Fast aims to shorten the time from the owner's request to a **verified result** without

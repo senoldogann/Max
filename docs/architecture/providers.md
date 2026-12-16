@@ -37,6 +37,13 @@
     or updating one pinned to another provider is refused, and a body that omits the provider gets the
     configured one. No other providers until the owner asks.
 
+- **A run without a model (task 691):** the instant provider implements the provider stream
+  contract with no model at all for an admitted owner command, calling `desktop_act` over the
+  run's own MCP connection. It is not a configured provider and never substitutes for one: a
+  refusal or failure ends the run, and the CLI is not started in the same run. SOUL.md and
+  MEMORY.md standing rules reach only the model, so they do not constrain this path; the
+  `instant_commands` setting (default on) is its switch.
+
 ## Fast desktop provider (planned, task 699)
 
 Start with the configured `claude-subscription` provider and existing gated MCP path.

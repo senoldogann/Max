@@ -173,6 +173,12 @@ class RunStore:
             )
         return run
 
+    def mark_instant(self, run_id: str) -> None:
+        """Mark a claimed run instant (task 691), so it is never resumable."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("UPDATE runs SET instant = 1 WHERE id = ?", (run_id,))
+
     def get_run(self, run_id: str) -> Run | None:
         """Return one run, or ``None`` when it does not exist."""
         self.initialize()

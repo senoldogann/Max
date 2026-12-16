@@ -407,6 +407,17 @@ class ConversationTaint:
         return self._before_call.get()
 
 
+@dataclass(slots=True)
+class FrontAppNote:
+    """The front app an instant chord acted on, by its localized name (task 691).
+
+    ``desktop_act`` writes it from the desktop layer's front-app metadata and
+    the instant provider reads it for its reply; it is never screen content.
+    """
+
+    name: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class RunContext:
     run_id: str
@@ -425,6 +436,11 @@ class RunContext:
 
     #: Trusted runtime metadata, not part of the tool token identity.
     schedule_goal: str | None = field(default=None, repr=False, compare=False)
+    #: An instant run (task 691): no model turn, so owner steering never
+    #: joins it; a message sent during it starts its own run.
+    instant: bool = field(default=False, repr=False, compare=False)
+    #: What an instant chord reports back about the app it pressed keys in.
+    instant_front: FrontAppNote = field(default_factory=FrontAppNote, repr=False, compare=False)
 
 
 def _normalized_host(host: str) -> str:

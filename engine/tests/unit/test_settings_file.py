@@ -26,6 +26,7 @@ FULL: dict[str, object] = {
     "apns_key_id": "KEY1234567",
     "apns_team_id": "TEAM123456",
     "apns_topic": "test.max.engine",
+    "instant_commands": 0,
 }
 
 
@@ -48,6 +49,7 @@ def test_the_file_fills_every_setting_and_its_source(tmp_path: Path) -> None:
     assert settings.public_url == "https://max.example.test:8443"
     assert settings.tailnet_port == 9000
     assert settings.apns_configured
+    assert settings.instant_commands is False
     assert settings.sources == dict.fromkeys(FILE_KEYS, "file")
     assert settings.file_problems == ()
 

@@ -27,6 +27,12 @@ Part of [Max architecture: agent and approvals](../agent.md).
   tool; Go has no browser tools, only
   `web_search` and `web_fetch` for public reads.
   A chat, scheduled, hook or resume run also gets the CLI's sub-agent tool (see [Sub-agents](sub-agents.md)).
+- **A run without a model (task 691):** instant admission is decided once, in the chat queue's
+  owner-chat branch, from the run's own message; the instant provider then streams the same
+  `ToolCall`/`ToolResult`/text/`Done` contract with no CLI spawn and no prompt built. Owner
+  steering never joins an instant run — a message sent during one starts its own run. A resolve
+  failure or refusal ends the run with that message; there is no fallback to the model in the
+  same run and no replay. SOUL.md and MEMORY.md standing rules reach only the model.
 - **Tool help (task 619):** Claude subscription runs can use `find_help` to match a short
   need against tools already offered by their MCP endpoint. It returns names and brief descriptions,
   not schemas or results, and filters out tools the calling worker cannot use. It never runs a
