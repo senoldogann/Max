@@ -52,6 +52,8 @@ logger = logging.getLogger(__name__)
 #: goes too. The workspace paths a tainted chat wrote (``tainted_files``, task
 #: 322) point at nothing and name the owner's files, so they go too.
 ERASE_TABLES: tuple[str, ...] = (
+    "chrome_history",
+    "chrome_history_consent",
     "secret_requests",
     "run_resumes",
     "skill_proposals",

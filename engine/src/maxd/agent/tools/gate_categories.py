@@ -82,6 +82,10 @@ def tool_category(tool: str, tainted: bool, target: ToolTarget | None = None) ->
     if tool == "fill_secret":
         # A fill can sign in, so it is web browsing on the top-level host.
         return "web_browsing"
+    if tool == "apple_script":
+        # Arbitrary code (task 324): run_commands primary; send and
+        # delete also apply (applicable_categories).
+        return "run_commands"
     if tool.startswith("desktop_"):
         return "desktop_control"
     if tool.startswith("memory_"):
@@ -179,6 +183,21 @@ def desktop_risks(target: ToolTarget) -> tuple[CategoryId, ...]:
     return risks or (("send",) if target.action == "drag" else ())
 
 
+def step_risks(tool: str, target: ToolTarget) -> tuple[CategoryId, ...]:
+    """Every risk category one step carries.
+
+    A shell line's union can ask on a non-primary kind (r4): delete=Allow
+    with send=Ask still asks. A desktop gesture with a second control asks
+    on either control's risk (task 610).
+    """
+    if tool == "shell_run":
+        return shell_categories(target)
+    if tool == "desktop_act":
+        return desktop_risks(target)
+    risk = risk_category(tool, target)
+    return (risk,) if risk is not None else ()
+
+
 def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
     if is_file_tool(tool):
         # A file tool has no risk category: its path's words
@@ -191,6 +210,9 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
         return "system_settings"
     if tool == "shell_run":
         return shell_category(target)
+    if tool == "apple_script":
+        # Not classifier input; send/delete come from the union below.
+        return None
     if tool == "desktop_act":
         risks = desktop_risks(target)
         return risks[0] if risks else None
@@ -222,6 +244,13 @@ def applicable_categories(
     if tool == "desktop_act":
         # Both controls of a two-control gesture apply (task 610).
         found |= set(desktop_risks(target))
+    if tool == "apple_script":
+        # Lead decision (task 324): a script can send and delete, so
+        # Send and Delete govern it too (Block refuses, explicit Ask
+        # asks); run_commands stays primary, so taint asks via it and
+        # clean Full Auto is unchanged. No always-ask.
+        found |= {"send", "delete"}
+        return tuple(category for category in CATEGORIES if category in found), "run_commands"
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
 

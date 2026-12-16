@@ -50,12 +50,15 @@ _SUMMARY_HEADER = "[Summary of earlier turns in this conversation]"
 _DIGEST_HEADER = "[Tool record from that turn]"
 _OMITTED_SUMMARY_LINE = "[earlier summary lines omitted]"
 #: Tools whose record is a fixed line: their arguments and results hold
-#: the owner's mail (addresses, subjects, bodies), which history keeps
-#: none of, as a private run keeps no digest (review-522-r1).
+#: the owner's mail (addresses, subjects, bodies) or imported history
+#: (queries, titles), which history keeps none of, as a private run
+#: keeps no digest (review-522-r1).
 _FIXED_DIGESTS: dict[str, str] = {
     "mail_search": "searched Mail",
     "mail_read": "read one mail",
     "mail_draft": "saved a draft in Mail",
+    # The query and the titles it found are the owner's history (task 679).
+    "history_search": "searched browser history",
 }
 
 
@@ -144,7 +147,7 @@ def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
     """A short record of a run's tool calls, or ``None`` when it made none.
 
     One line per call: the name, its arguments when it had any, and the
-    start of its result, errors marked; a Mail tool gets a fixed line
+    start of its result, errors marked; a fixed-digest tool gets a fixed line
     with no argument or result. Long results and long runs of
     calls are cut, with the cut named, so the record stays a digest and
     never a second copy of the tool output.
