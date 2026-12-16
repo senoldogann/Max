@@ -130,7 +130,7 @@ def test_a_pending_end_retry_stops_the_advance_claiming_again(
         original_claim = run_launch.claim_next_chat_message
 
         def counting_claim(
-            path: Path, conversation_id: str, *, include_scheduled: bool
+            path: Path, conversation_id: str, **_claim_options: object
         ) -> Run | None:
             nonlocal claims
             claims += 1

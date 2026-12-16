@@ -71,7 +71,8 @@
   or sleeping display fails the claim, and a schedule deleted while its run waited leaves the
   system zone and no desktop check. A scheduled run holds its scheduled-concurrency slot from
   store time until it ends, queue wait included; a run claimed after a restart is tracked from its
-  claim. Its provider history is bounded: the last five scheduled turns, its own included, plus
+  claim. A manual Resume of a scheduled run is accepted durably, but claims only after the
+  scheduled queue reserves a place for its schedule. Waiting resumes survive restart. Provider history is bounded: the last five scheduled turns, its own included, plus
   the owner messages between them; an owner run still sees its whole chat. Pushes for a scheduled
   run (finished, blocked, failed, switched off, and an approval it waits on) carry the run id and
   the home conversation id, and a Feed title comes from the run's own stored user message, matched

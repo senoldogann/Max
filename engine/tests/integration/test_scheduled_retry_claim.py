@@ -112,10 +112,14 @@ def _resume_held_queue(
 
     # The retry is already durable when the claimant observes Hold off.
     # Commit Hold on a separate connection before its claim transaction starts.
-    def claim_after_hold(path: Path, chat: str, *, include_scheduled: bool = True) -> Run | None:
+    def claim_after_hold(
+        path: Path, chat: str, *, include_scheduled: bool, reserved_schedules: tuple[str, ...]
+    ) -> Run | None:
         assert include_scheduled
         assert schedules.set_scheduler_hold(True).paused
-        return claim_next_chat_message(path, chat, include_scheduled=include_scheduled)
+        return claim_next_chat_message(
+            path, chat, include_scheduled=include_scheduled, reserved_schedules=reserved_schedules
+        )
 
     with monkeypatch.context() as scope:
         scope.setattr(run_launch, "claim_next_chat_message", claim_after_hold)

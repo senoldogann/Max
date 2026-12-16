@@ -1,7 +1,7 @@
 """The constructed pieces the app factory and the routes share."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 
 from maxd.agent.tools.mcp_server import LocalMcp
@@ -77,3 +77,6 @@ class EngineParts:
     #: an oversized save schedules the tidy recheck (task 779). None
     #: when no memory maintenance is wired (tests).
     memory_saved: Callable[[int], None] | None = None
+    #: The reflection trigger loop, run beside the scheduler in the
+    #: lifespan. None when no memory maintenance is wired (tests).
+    reflection_loop: Callable[[], Coroutine[object, object, None]] | None = None

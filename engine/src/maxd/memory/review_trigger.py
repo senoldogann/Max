@@ -71,7 +71,7 @@ type ReviewWork = Callable[[], Coroutine[Any, Any, None]]
 type ReviewDispatch = Callable[[ReviewWork], str | None]
 
 
-def memory_review_policy(policy: "PolicyStore") -> Callable[[], PolicyResult]:
+def memory_policy(policy: "PolicyStore") -> Callable[[], PolicyResult]:
     """The memory policy as the review reads it: anything but Allow
     skips, and an unreadable policy blocks — the review never runs on
     a policy nobody could read, and the failure never propagates into
@@ -86,7 +86,7 @@ def memory_review_policy(policy: "PolicyStore") -> Callable[[], PolicyResult]:
             return "block"
         except Exception as error:
             _LOG.warning(
-                "memory_review_policy_check_failed",
+                "memory_policy_check_failed",
                 extra={"error": type(error).__name__},
             )
             return "block"
@@ -378,6 +378,6 @@ __all__ = [
     "MemoryReview",
     "ReviewDispatch",
     "ReviewWork",
-    "memory_review_policy",
+    "memory_policy",
     "wire_memory_review",
 ]
