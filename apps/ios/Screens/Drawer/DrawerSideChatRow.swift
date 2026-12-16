@@ -10,7 +10,8 @@ import MaxKit
 /// The swipe is a UIKit pan (`HorizontalPan`) beside the scroll view's own
 /// pan. The closed row accepts only a clearly leftward pull; either
 /// horizontal direction works when open. A vertical drag stays a scroll
-/// (task 790). The drawer closes by scrim tap, not a pan.
+/// (task 790). The drawer closes by scrim tap or a pan on the strip
+/// beside it, never by a pan on the panel, so this swipe keeps its rows.
 /// VoiceOver reaches Delete through the row's "Delete chat" action.
 struct DrawerSideChatRow: View {
     let chat: DrawerSideChat
