@@ -95,7 +95,8 @@ struct LibraryDetail: View {
             if !viewing { refuseAfterViewerClosed() }
         }
         .onChange(of: viewingVideo) { _, viewing in
-            if !viewing { Task { await loadPreview() } }
+            if !viewing, !viewerExportRefused { Task { await loadPreview() } }
+            if !viewing { refuseAfterViewerClosed() }
         }
         .onChange(of: viewerExportRefused) { _, refused in
             // Also when refused after the viewer closed by hand.
@@ -106,7 +107,7 @@ struct LibraryDetail: View {
                 MediaViewer(attachment: item.chatAttachment, loader: loader, libraryExport: viewerExport)
             }
             .fullScreenCover(isPresented: $viewingVideo) {
-                VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false)
+                VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false, libraryExport: viewerExport)
             }
             .sheet(isPresented: $isSharing) {
                 if let stagedURL = exporter.stagedURL { LibraryShareSheet(url: stagedURL) }
@@ -116,7 +117,7 @@ struct LibraryDetail: View {
                 MediaViewer(attachment: item.chatAttachment, loader: loader, libraryExport: viewerExport)
             }
             .sheet(isPresented: $viewingVideo) {
-                VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false)
+                VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false, libraryExport: viewerExport)
             }
         #endif
     }
