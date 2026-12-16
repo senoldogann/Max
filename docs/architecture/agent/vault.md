@@ -2,9 +2,9 @@
 
 Part of [Max architecture: agent and approvals](../agent.md).
 
-- **Vault:** the signed Keychain helper's path comes from `MAX_VAULT_HELPER_PATH`, set by MaxAgent and read
-  at call time; when it is missing or empty the vault is unavailable, with no fallback and no cached
-  values. The engine speaks one JSON object per invocation over stdin/stdout (see
+- **Vault:** production has no caller-verified helper transport yet. An ambient
+  `MAX_VAULT_HELPER_PATH` cannot enable it; the vault fails closed without fallback or cached
+  values. The engine's helper wire format is one JSON object per invocation over stdin/stdout (see
   `engine/src/maxd/vault/protocol.py`); values never appear in argv or in any log line.
   `vault_list` returns metadata for the current tab's top-level host only, and `fill_secret(ref, field)`
   fills a saved password in an isolated world (`Page.createIsolatedWorld`, world `max-fill`) in the
