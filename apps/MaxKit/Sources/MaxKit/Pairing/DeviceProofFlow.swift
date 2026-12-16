@@ -7,6 +7,15 @@ public func secretSaveReason() -> String {
     )
 }
 
+/// The biometric prompt's reason for always allowing one site (task
+/// 246): it names the exact `scheme://host` the rule would cover, the
+/// same words the card's third option carries.
+public func alwaysAllowSiteReason(site: String) -> String {
+    String(
+        localized: LocalizedStringResource("Always allow \(site)", table: "Chat", bundle: .module)
+    )
+}
+
 /// Whether switching an approval mode loosens it: only Ask Risky to
 /// Full Auto does (`docs/device-proof.md` section 4). Tightening, and a
 /// mode that stays, never need a proof.
@@ -124,6 +133,30 @@ public struct DeviceProofFlow: Sendable {
         } catch let error as MaxClientError {
             throw Self.mapped(error, hasLocalKey: hasLocalKey())
         }
+    }
+
+    /// Always allows one site from an approval card (task 246). Plain
+    /// approvals decide by bearer alone (task 717); creating a site rule
+    /// is the one approval decision that still loosens, so it signs
+    /// first: the signed content binds the exact `scheme://host`
+    /// (`allowed+site_rule:{scheme}://{host}`), and a plain-Allow
+    /// signature never verifies for it. A device with no key cannot
+    /// sign and throws the section 5 failure without sending anything.
+    public func alwaysAllowingSite<T>(
+        approvalID: String,
+        site: String,
+        reason: String,
+        send: @Sendable (DeviceProof) async throws -> T
+    ) async throws -> T {
+        try await loosening(
+            target: .approval(id: approvalID),
+            purpose: .approvalDecision,
+            old: "pending",
+            new: "allowed+site_rule:\(site)",
+            revision: nil,
+            reason: reason,
+            send: send
+        )
     }
 
     private func mayTryBearerFirst() async throws -> Bool {

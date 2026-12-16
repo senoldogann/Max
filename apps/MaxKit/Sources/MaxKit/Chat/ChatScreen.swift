@@ -307,9 +307,12 @@ public struct ChatScreen: View {
             ChatRefusedStepRow(step: step)
         case .approval(let approval):
             pendingCardTracked(
-                ApprovalCard(approval: approval) { allow, scope in
+                ApprovalCard(approval: approval) { decision in
                     Task {
-                        await session.decideApproval(id: approval.id, allow: allow, scope: scope)
+                        await session.decideApproval(
+                            id: approval.id, allow: decision.allow, scope: decision.scope,
+                            alwaysAllowSite: decision.alwaysAllowSite
+                        )
                     }
                 },
                 card: approval.status == .pending ? .approval(approval.id) : nil

@@ -18,22 +18,27 @@ func approvalDecisionErrorText(for error: Error) -> String {
 extension ChatSession {
 
     /// Sends the owner's decision for one pending approval by bearer alone
-    /// (task 717): no proof, no signing, no biometric prompt. The card shows
+    /// (task 717): no proof, no signing, no biometric prompt; only always
+    /// allowing a site signs (task 246). The card shows
     /// the final state on success, and says so in the owner's language when
     /// the approval is no longer pending.
     public func decideApproval(
-        id: String, allow: Bool, scope: ApprovalScope? = nil
+        id: String, allow: Bool, scope: ApprovalScope?, alwaysAllowSite: Bool
     ) async {
         guard let approval = transcript.approvals.first(where: { $0.id == id }),
             approval.status == .pending, !approval.isDeciding
         else { return }
+        // The rule is stored only for the offer this card carries; a
+        // stale always-allow on a card without one is a plain allow.
+        let offered = alwaysAllowSite && allow ? approval.alwaysAllowSite : nil
         transcript = decidingApproval(id: id, in: transcript)
         do {
-            let decided = try await decideApprovalByBearer(
-                client: client, id: id, allow: allow,
+            let decided = try await decideApprovalByBearerOrSiteRule(
+                client: client, proofFlow: proofFlow, id: id, allow: allow,
                 scope: approvalDecisionScope(
                     offered: approval.scopeOffered, allow: allow, requested: scope
-                )
+                ),
+                offered: offered
             )
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)

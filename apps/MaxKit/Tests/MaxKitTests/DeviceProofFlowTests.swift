@@ -134,6 +134,32 @@ final class DeviceProofFlowTests: XCTestCase {
         XCTAssertNil(body["proof"])
     }
 
+    /// Task 246: always allowing a site is the one approval decision that
+    /// signs, exactly once, over content bound to the exact site, and the
+    /// first send already carries the proof.
+    func testAlwaysAllowingASiteSignsOnceOverTheBoundContent() async throws {
+        let stub = FlowStub()
+        let sent = try await stub.flow.alwaysAllowingSite(
+            approvalID: "a1", site: "https://example.com", reason: "test"
+        ) { proof in
+            try await stub.decideSend(proof)
+            return proof
+        }
+        XCTAssertEqual(sent.challengeID, "challenge-1")
+        let signed = await stub.signedBytes
+        XCTAssertEqual(
+            signed.map { String(decoding: $0, as: UTF8.self) },
+            [
+                "device-proof/v1\n7\napproval:a1\npending\n"
+                    + "allowed+site_rule:https://example.com\nnone\n"
+                    + "approval_decision\nnonce-1\n"
+            ]
+        )
+        let sends = await stub.decisionSends
+        XCTAssertEqual(sends.count, 1)
+        XCTAssertEqual(sends[0]?.challengeID, "challenge-1")
+    }
+
     /// Secret saving still proves: no 403, no prompt, one bearer send.
     func testSavingWithoutA403NeverPrompts() async throws {
         let stub = FlowStub()
