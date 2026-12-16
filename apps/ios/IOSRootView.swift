@@ -114,6 +114,13 @@ struct IOSRootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Refused shares wait on the owner's decision, above
+            // the one-time push rows; while the token is rejected
+            // nothing but pairing again can work, and the row's
+            // Dismiss must not destroy shares meanwhile.
+            if !connection.isTokenRejected {
+                RefusedShareRow(coordinator: shareDrain)
+            }
             if push.showsExplanation {
                 PushExplanationRow(
                     onTurnOn: { Task { await push.requestPermission() } },

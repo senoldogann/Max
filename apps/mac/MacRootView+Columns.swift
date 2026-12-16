@@ -135,7 +135,16 @@ extension MacRootView {
                     .fill(MaxTheme.ColorToken.separator.color)
                     .frame(width: 1)
                     .accessibilityHidden(true)
-                column
+                VStack(spacing: 0) {
+                    // Refused shares at the top of the column, in
+                    // flow so the floating pills move with it, and
+                    // in the active window only: the coordinator
+                    // is the app's one, and the row is one place.
+                    if scenePhase == .active {
+                        RefusedShareRow(coordinator: shareDrain)
+                    }
+                    column
+                }
                 if showInspector, inspectorAvailable, !overlays {
                     Rectangle()
                         .fill(MaxTheme.ColorToken.separator.color)
