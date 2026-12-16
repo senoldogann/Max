@@ -101,9 +101,13 @@ def response_media(response: JsonValue) -> set[str]:
 
 
 def body_schema(operation: JsonObject) -> JsonValue:
-    """The JSON request-body schema of an operation, or None."""
+    """The JSON or plain-text request-body schema of an operation, or None."""
     content = obj(obj(operation.get("requestBody")).get("content"))
-    return obj(content.get("application/json")).get("schema")
+    for media in ("application/json", "text/plain"):
+        schema = obj(content.get(media)).get("schema")
+        if schema is not None:
+            return schema
+    return None
 
 
 def response_schema(response: JsonValue) -> JsonValue:
