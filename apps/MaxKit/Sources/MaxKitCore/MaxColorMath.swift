@@ -65,6 +65,84 @@ public enum MaxContrast {
         ratio("#FFFFFF", hex) >= ratio("#000000", hex) ? "#FFFFFF" : "#000000"
     }
 
+    /// How secondary text on a bubble is drawn: its opacity and its inset
+    /// plate's (the reply quote's), both fractions of the text color.
+    public struct SecondaryInk: Equatable, Sendable {
+        public let textOpacity: Double
+        public let insetOpacity: Double
+
+        public init(textOpacity: Double, insetOpacity: Double) {
+            self.textOpacity = textOpacity
+            self.insetOpacity = insetOpacity
+        }
+    }
+
+    /// The contrast of dimmed text on a bubble, as drawn (task 920): the
+    /// plate is the text color at `insetOpacity` over the bubble, the text
+    /// that color at `opacity` over the plate, blended in sRGB. Each
+    /// blended channel is rounded to the nearest 8-bit value before its
+    /// luminance (task 932): judging the unrounded blend let edge colors
+    /// pass here yet miss 4.5:1 as drawn (white at 0.85 over its 0.08
+    /// inset on `#0048F6` blends to 4.50197:1, drawn 4.49479:1).
+    public static func blendedRatio(
+        textHex: String, bubbleHex: String, opacity: Double, insetOpacity: Double = 0
+    ) -> Double {
+        func quantized(
+            _ rgb: (red: Double, green: Double, blue: Double)
+        ) -> (red: Double, green: Double, blue: Double) {
+            (
+                red: (rgb.red * 255).rounded() / 255,
+                green: (rgb.green * 255).rounded() / 255,
+                blue: (rgb.blue * 255).rounded() / 255
+            )
+        }
+        let text = MaxHex.components(textHex)
+        let plateBlend = blend(text, over: MaxHex.components(bubbleHex), opacity: insetOpacity)
+        let plate = quantized(plateBlend)
+        let drawn = quantized(blend(text, over: plateBlend, opacity: opacity))
+        return ratio(
+            textLuminance: luminance(red: drawn.red, green: drawn.green, blue: drawn.blue),
+            backgroundLuminance: luminance(red: plate.red, green: plate.green, blue: plate.blue)
+        )
+    }
+
+    /// The dimming secondary text may keep on a custom bubble (task 920):
+    /// dimming the readable ink can drop it under 4.5:1 (black at 0.85 over
+    /// its 0.08 inset on `#767676` blends to about 3.65:1), so it stands
+    /// only while the blend clears a conservative 4.6:1 guard (task 932),
+    /// keeping rounding and renderer differences above 4.5:1. Otherwise
+    /// the text goes full strength, keeping the plate while that clears
+    /// the guard, else dropping it; full-strength readable ink always
+    /// clears 4.5:1 on the bubble.
+    public static func secondaryInk(
+        textHex: String, bubbleHex: String, requestedOpacity: Double, insetOpacity: Double = 0
+    ) -> SecondaryInk {
+        func clears(_ opacity: Double, _ inset: Double) -> Bool {
+            blendedRatio(
+                textHex: textHex, bubbleHex: bubbleHex, opacity: opacity, insetOpacity: inset
+            ) >= 4.6
+        }
+        if clears(requestedOpacity, insetOpacity) {
+            return SecondaryInk(textOpacity: requestedOpacity, insetOpacity: insetOpacity)
+        }
+        if clears(1, insetOpacity) {
+            return SecondaryInk(textOpacity: 1, insetOpacity: insetOpacity)
+        }
+        return SecondaryInk(textOpacity: 1, insetOpacity: 0)
+    }
+
+    private static func blend(
+        _ front: (red: Double, green: Double, blue: Double),
+        over back: (red: Double, green: Double, blue: Double),
+        opacity: Double
+    ) -> (red: Double, green: Double, blue: Double) {
+        (
+            red: opacity * front.red + (1 - opacity) * back.red,
+            green: opacity * front.green + (1 - opacity) * back.green,
+            blue: opacity * front.blue + (1 - opacity) * back.blue
+        )
+    }
+
     private static func relativeLuminance(_ hex: String) -> Double {
         let rgb = MaxHex.components(hex)
         return luminance(red: rgb.red, green: rgb.green, blue: rgb.blue)

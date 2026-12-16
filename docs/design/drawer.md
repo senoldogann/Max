@@ -32,4 +32,9 @@ Part of [Max design language](../design.md).
   and takes a black scrim (`scrim`: 16% in light mode, 50% in dark mode, where a light dim is lost on the black
   chat) — never a grey blur. While the drawer is open the live screen's floating chrome (the top circles, the
   avatar and its pill, the composer) fades out, so only the dimmed content strip shows; tapping it closes the
-  drawer, and VoiceOver reads it as the "Close the menu" button.
+  drawer, and VoiceOver reads it as the "Close the menu" button. A drag from the left screen edge (the first
+  20 pt) also opens it and follows the finger, settling past a third of its width or on a flick and springing
+  back short of that; a leftward drag on the visible strip closes it the same way. Only an edge start opens
+  it, so the reply swipe and scrolling card rows keep their touches, and a panel drag never closes it, so
+  swipe-to-delete keeps its rows. Reduce Motion snaps with no follow; VoiceOver keeps the button and escape.
+  The Mac rail is always visible, so the Mac has no such gesture.

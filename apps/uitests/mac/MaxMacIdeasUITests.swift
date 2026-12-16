@@ -33,6 +33,7 @@ final class MaxMacIdeasUITests: XCTestCase {
     /// Fixture idea titles and the words the flows look for.
     private enum Fixture {
         static let chatTitle = "E2E sohbet fikri"
+        static let chatEmoji = "👩🏽‍💻"
         static let scheduleTitle = "E2E zamanlama fikri"
         static let dismissedTitle = "E2E kapatılacak fikir"
         static let chatWhy = "Sohbet fikri kabul akışını sınar."
@@ -97,6 +98,7 @@ final class MaxMacIdeasUITests: XCTestCase {
         for title in [Fixture.chatTitle, Fixture.scheduleTitle, Fixture.dismissedTitle] {
             assertTextExists(title, in: app)
         }
+        E2EHarness.assertIdeaGlyphs(in: app)
 
         hide(E2EHarness.ideaRow(Fixture.dismissedTitle, in: app), in: app)
         assertTextGone(Fixture.dismissedTitle, in: app)
@@ -133,6 +135,7 @@ final class MaxMacIdeasUITests: XCTestCase {
             "clicking the chat idea did not open Chat"
         )
         assertComposerContains(Fixture.chatTitle + "\n" + Fixture.chatWhy, in: app)
+        XCTAssertFalse(E2EHarness.composerText(in: app).contains(Fixture.chatEmoji))
         XCTAssertFalse(
             textElement(Fixture.chatPrompt, in: app).exists,
             "the idea's prompt was sent instead of left in the composer"
