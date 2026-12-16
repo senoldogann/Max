@@ -358,12 +358,20 @@ struct TopBarIdentity: View {
     /// the pending card it stands for; any other status is plain text.
     @ViewBuilder
     private func caption(_ status: ChatStatusLine) -> some View {
-        let text = MaxTheme.verbatim(
-            status.text, style: .caption,
-            color: status.needsApproval ? .link : .textSecondary
-        )
-        .lineLimit(1)
-        .truncationMode(.middle)
+        // An active run's words wear the white shimmer (task 902);
+        // the waiting and disconnected lines stay plain.
+        let text = Group {
+            if status.isRunActive {
+                RunStatusText(text: status.text, style: .caption, isRunActive: true)
+            } else {
+                MaxTheme.verbatim(
+                    status.text, style: .caption,
+                    color: status.needsApproval ? .link : .textSecondary
+                )
+                .lineLimit(1)
+                .truncationMode(.middle)
+            }
+        }
         if status.scrollsToPendingCard, let onCaptionTap {
             Button(action: onCaptionTap) { text }
                 .buttonStyle(MaxPressedOpacityStyle())
