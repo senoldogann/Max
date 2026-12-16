@@ -327,8 +327,9 @@ final class DeviceProofFlowTests: XCTestCase {
             timezone: "Europe/Helsinki", needsDesktop: false, approvalMode: .fullAuto,
             provider: nil, enabled: true
         )
+        let intent = UUID()
         _ = try await makeClient().createSchedule(
-            spec, proof: DeviceProof(challengeID: "challenge-1", signature: "c2ln")
+            spec, proof: DeviceProof(challengeID: "challenge-1", signature: "c2ln"), intent: intent
         )
         XCTAssertEqual(ProofEngine.lastMethod, "POST")
         XCTAssertEqual(ProofEngine.lastPath, "/v1/schedules")
@@ -336,11 +337,13 @@ final class DeviceProofFlowTests: XCTestCase {
         XCTAssertEqual(body["approval_mode"] as? String, "full_auto")
         let proof = try XCTUnwrap(body["proof"] as? [String: Any])
         XCTAssertEqual(proof["signature"] as? String, "c2ln")
+        XCTAssertEqual(body["id"] as? String, intent.uuidString.lowercased())
 
         ProofEngine.reset()
-        _ = try await makeClient().createSchedule(spec, proof: nil)
+        _ = try await makeClient().createSchedule(spec, proof: nil, intent: nil)
         body = try XCTUnwrap(ProofEngine.lastBodyJSON)
         XCTAssertNil(body["proof"])
+        XCTAssertNil(body["id"])
     }
 
     func testEnrollProofKeyRequestShape() async throws {

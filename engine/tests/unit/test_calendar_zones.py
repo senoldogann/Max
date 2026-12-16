@@ -9,7 +9,15 @@ import pytest
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.registry import JsonObject, ToolResult
-from maxd.calendar.logic import CalendarEvent, Reminder, format_events
+from maxd.calendar.logic import (
+    CalendarEvent,
+    CreatedEvent,
+    CreatedReminder,
+    EventPlan,
+    Reminder,
+    ReminderPlan,
+    format_events,
+)
 from support.gates import FullAutoGate
 
 _RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
@@ -29,6 +37,16 @@ class _RangeReader:
         return self._reminders
 
 
+class _ReadOnlyWriter:
+    """These tests only read; a write here is a bug in the test."""
+
+    def create_event(self, plan: EventPlan) -> CreatedEvent:
+        raise AssertionError("the zone tests never write")
+
+    def create_reminder(self, plan: ReminderPlan) -> CreatedReminder:
+        raise AssertionError("the zone tests never write")
+
+
 def _utc(day: date, hour: int, minute: int, zone: ZoneInfo) -> datetime:
     """A wall-clock moment in ``zone``, stored in UTC as EventKit hands it over."""
     return datetime.combine(day, time(hour, minute), tzinfo=zone).astimezone(UTC)
@@ -39,7 +57,7 @@ def _timed(title: str, start: datetime, minutes: int) -> CalendarEvent:
 
 
 def _call(reader: _RangeReader, tool: str, arguments: JsonObject) -> ToolResult:
-    tools = CalendarTools(FullAutoGate(), reader).registry()
+    tools = CalendarTools(FullAutoGate(), reader, _ReadOnlyWriter(), lambda run: False).registry()
     return asyncio.run(tools.call(_RUN, tool, arguments))
 
 

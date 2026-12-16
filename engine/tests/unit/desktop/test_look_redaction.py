@@ -114,7 +114,7 @@ def test_a_long_secret_in_a_plain_text_field_is_redacted_from_the_look() -> None
     async def scenario() -> None:
         service = DesktopService(_Driver(_SECRET), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_run(), "desktop_look", {})
             assert not looked.is_error
             assert "textfield" in looked.text
@@ -130,7 +130,7 @@ def test_a_long_secret_that_appears_since_the_last_look_is_redacted_from_the_dif
         driver = _Driver("")
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             run = _run()
             assert not (await tools.call(run, "desktop_look", {})).is_error
             driver.shown = _SECRET
@@ -151,7 +151,7 @@ def test_a_long_secret_changed_past_the_clip_is_redacted_from_the_diff_note() ->
         driver = _Driver(notes)
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             run = _run()
             assert not (await tools.call(run, "desktop_look", {})).is_error
             driver.shown = f"{notes} {_SECRET}"
@@ -169,7 +169,7 @@ def test_a_long_secret_in_an_expanded_region_is_redacted() -> None:
     async def scenario() -> None:
         service = DesktopService(_Driver(_SECRET, dense=True), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             run = _run()
             looked = await tools.call(run, "desktop_look", {})
             assert "# dense window" in looked.text
@@ -188,7 +188,7 @@ def test_a_look_without_a_filled_secret_still_shows_the_clipped_value() -> None:
     async def scenario() -> None:
         service = DesktopService(_Driver(_SECRET), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             run = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
             looked = await tools.call(run, "desktop_look", {})
             assert f"='{_SECRET[:77]}...'" in looked.text

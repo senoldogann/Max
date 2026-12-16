@@ -185,12 +185,30 @@ extension MaxClient {
         let route = reportRouteTemplate(path: path)
         let started = ContinuousClock.now
         do {
-            let (downloaded, response) = try await session.download(for: request)
-            guard let http = response as? HTTPURLResponse else {
+            // Streamed under the cap, not landed whole and checked
+            // after: the transfer stops as soon as the cap passes
+            // (task 646), into a staging file beside the destination.
+            let staging = destination.deletingLastPathComponent()
+                .appendingPathComponent(".max-download-\(UUID().uuidString)")
+            let transfer = try await performCappedDownload(
+                request, cap: maxBytes ?? Self.maxVideoAttachmentBytes,
+                staging: staging
+            )
+            let downloaded = transfer.file ?? staging
+            guard let http = transfer.response as? HTTPURLResponse else {
                 try? FileManager.default.removeItem(at: downloaded)
                 await recordAttachmentTransfer(
                     method: "GET", route: route, status: 0, started: started,
                     errorCode: "invalid_response", requestID: requestID
+                )
+                throw MaxClientError.invalidResponse
+            }
+            guard !transfer.exceededCap else {
+                try? FileManager.default.removeItem(at: downloaded)
+                await recordAttachmentTransfer(
+                    method: "GET", route: route, status: http.statusCode,
+                    started: started, errorCode: "invalid_response",
+                    requestID: requestID
                 )
                 throw MaxClientError.invalidResponse
             }

@@ -601,6 +601,16 @@
         }
       }
     },
+    "Coming up with new ideas…" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni fikirler hazırlanıyor…"
+          }
+        }
+      }
+    },
     "Command-Return sends." : {
       "localizations" : {
         "tr" : {
@@ -903,6 +913,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dikte modeli"
+          }
+        }
+      }
+    },
+    "Discuss" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbette konuş"
           }
         }
       }
@@ -2131,6 +2151,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Model"
+          }
+        }
+      }
+    },
+    "Name" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ad"
           }
         }
       }

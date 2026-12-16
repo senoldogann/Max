@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Annotated
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
@@ -12,6 +12,10 @@ from pydantic import BaseModel, ValidationError
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.auth import require_api_version, require_device_token, require_local_device
 from maxd.api.hook_provisioning import disarm_before_loosening
+from maxd.api.not_started import ERASE_IN_PROGRESS, ERASING_MESSAGE
+from maxd.api.responses import ChatRunState
+from maxd.api.scheduled_queue import RunNowCall
+from maxd.engine_closing import EngineClosing, EngineErasing
 from maxd.schedules.hold import SchedulerHoldIn, SchedulerHoldOut
 from maxd.schedules.hook_secrets import HookSecretError, HookSecretStore
 from maxd.schedules.models import (
@@ -32,11 +36,13 @@ from maxd.store.goal_tree import GoalHasChildrenError, InvalidGoalParentError
 from maxd.store.goals import (
     GoalInUseError,
     GoalStore,
+    ScheduleIntentTakenError,
     ScheduleStore,
     TooManyEnabledSchedulesError,
     UnknownGoalError,
     UnsupportedScheduleModelError,
 )
+from maxd.store.runs import RunStore
 from maxd.store.tokens import Device
 
 _LOG = logging.getLogger(__name__)
@@ -46,6 +52,28 @@ def _get[T](record: T | None, what: str) -> T:
     if record is None:
         raise HTTPException(404, detail=f"{what} not found")
     return record
+
+
+def _refuse(status: int, code: str, error: str) -> HTTPException:
+    return HTTPException(status_code=status, detail={"code": code, "error": error})
+
+
+class ScheduleRunNowOut(BaseModel):
+    """The answer to Run now: the started run, or one waiting its turn."""
+
+    run_id: str | None
+    conversation_id: str | None
+    schedule_id: str
+    state: Literal["started", "queued"]
+
+
+class ScheduleRunOut(BaseModel):
+    """One run of a schedule, newest first in its history."""
+
+    id: str
+    status: ChatRunState
+    created_at: str
+    finished_at: str | None
 
 
 def _write[T](operation: Callable[[], T]) -> T:
@@ -238,6 +266,8 @@ def register_schedules(
     hook_secrets: HookSecretStore,
     hook_lock: asyncio.Lock,
     on_hold_release: Callable[[], None] | None = None,
+    *,
+    run_now: Callable[[str], RunNowCall],
 ) -> None:
     @router.get("/v1/schedules")
     async def list_schedules(
@@ -289,11 +319,14 @@ def register_schedules(
             created = await _change(
                 changed,
                 lambda: store.create_with_proof(
-                    ScheduleSpec.model_validate(spec.model_dump(exclude={"proof"})),
+                    ScheduleSpec.model_validate(spec.model_dump(exclude={"proof", "id"})),
                     proof,
                     clock.now(),
+                    None if spec.id is None else spec.id.hex,
                 ),
             )
+        except ScheduleIntentTakenError:
+            raise HTTPException(409, detail="This create id names another schedule.") from None
         except DeviceProofError as error:
             # Every proof failure answers the same 403; the reason goes
             # only to the structured log, never to the client.
@@ -330,6 +363,60 @@ def register_schedules(
             await disarm_before_loosening(store, hook_secrets, schedule_id, body)
             record = await _apply_schedule_patch(store, changed, schedule_id, body, proof, clock)
         return await _out(_get(record, "Schedule"), configured_provider, hook_secrets)
+
+    @router.post("/v1/schedules/{schedule_id}/run", status_code=202)
+    async def run_schedule_now(schedule_id: str) -> ScheduleRunNowOut:
+        schedule = await asyncio.to_thread(store.get, schedule_id)
+        if schedule is None:
+            raise HTTPException(404, detail="Schedule not found")
+        if not schedule.enabled:
+            raise _refuse(409, "schedule_disabled", "This schedule is switched off.")
+        if schedule_blocked(schedule, configured_provider) is not None:
+            raise _refuse(
+                409, "schedule_blocked", "This schedule cannot run on the configured provider."
+            )
+        try:
+            held = (await asyncio.to_thread(store.scheduler_hold)).paused
+        except Exception:
+            # An unreadable hold counts as on, as in the scheduler.
+            held = True
+        if held:
+            raise _refuse(409, "scheduler_held", "Schedules are on hold.")
+        try:
+            call = run_now(schedule_id)
+        except EngineClosing as error:
+            if isinstance(error, EngineErasing):
+                raise _refuse(503, ERASE_IN_PROGRESS, ERASING_MESSAGE) from None
+            raise _refuse(503, "engine_stopping", "Max is stopping.") from None
+        if call.outcome == "dropped":
+            raise _refuse(409, "schedule_changed", "This schedule changed; try again.")
+        state: Literal["started", "queued"] = "started" if call.outcome == "started" else "queued"
+        return ScheduleRunNowOut(
+            run_id=call.run_id,
+            conversation_id=call.conversation_id,
+            schedule_id=schedule_id,
+            state=state,
+        )
+
+    @router.get("/v1/schedules/{schedule_id}/runs")
+    async def list_schedule_runs(
+        schedule_id: str,
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    ) -> list[ScheduleRunOut]:
+        if await asyncio.to_thread(store.get, schedule_id) is None:
+            raise HTTPException(404, detail="Schedule not found")
+        runs = await asyncio.to_thread(
+            RunStore(store.database_path).list_for_schedule, schedule_id, limit
+        )
+        return [
+            ScheduleRunOut(
+                id=run.id,
+                status=cast(ChatRunState, run.status),
+                created_at=run.created_at,
+                finished_at=run.finished_at,
+            )
+            for run in runs
+        ]
 
     @router.delete("/v1/schedules/{schedule_id}", status_code=204)
     async def delete_schedule(schedule_id: str) -> Response:
