@@ -244,26 +244,28 @@ public enum PushPresentation: Equatable, Sendable {
 /// active, or the Mac app is active), and the conversation on screen
 /// (nil when no chat is showing).
 ///
-/// In the background nothing changes: everything banners. In the
-/// foreground only a kind that needs the owner's answer banners (an
-/// approval, a secret card, a run paused for help, and the notices
-/// that the owner's own answer did not land); a finished run
-/// about the open chat refreshes it instead (task 229), and every
-/// other kind, including a payload that does not decode, is quiet
-/// (task 884). The switch is exhaustive, so a new kind must be
-/// decided here rather than inheriting a banner.
+/// In the background nothing changes: everything banners, so an
+/// approval, a secret card or a run paused for help still reaches
+/// the lock screen and still updates the badge. In the foreground
+/// nothing banners and nothing sounds, whatever the kind (task 884):
+/// the card an approval, secret or help push is about is already in
+/// the app the owner is looking at, so a banner over it only
+/// interrupts. A finished run about the open chat refreshes it
+/// instead (task 229); every other kind, including a payload that
+/// does not decode, is quiet. The switch is exhaustive, so a new
+/// kind must be decided here rather than inheriting a banner, and
+/// until it is, it defaults quiet in the foreground.
 public func pushPresentation(
     kind: PushKind?, appInForeground: Bool, openConversationID: String?
 ) -> PushPresentation {
     guard appInForeground else { return .banner }
     switch kind {
-    case .approval, .secretRequest, .ownerHelp, .approvalDecisionFailed,
-        .approvalDecisionUpdateNeeded, .notificationReplyFailed:
-        return .banner
     case .runFinished(let conversationID, _):
         return conversationID == openConversationID ? .refreshOpenChat : .quiet
-    case .runBlocked, .identityChanged, .soulChanged, .runFailed,
-        .dailyIdeas, .scheduleDisabled, nil:
+    case .approval, .secretRequest, .ownerHelp, .runBlocked,
+        .identityChanged, .soulChanged, .runFailed, .dailyIdeas,
+        .scheduleDisabled, .approvalDecisionFailed,
+        .approvalDecisionUpdateNeeded, .notificationReplyFailed, nil:
         return .quiet
     }
 }

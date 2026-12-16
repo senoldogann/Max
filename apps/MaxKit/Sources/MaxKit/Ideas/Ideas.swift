@@ -54,7 +54,7 @@ extension IdeaMappingError: LocalizedError {
 ///
 /// A schedule idea carries its `cron`; a chat idea's `cron` is nil. A kind
 /// this app does not know decodes as `.unknown` instead of failing the
-/// whole list.
+/// whole list. The engine may include one emoji to illustrate this idea.
 public struct Idea: Identifiable, Equatable, Sendable {
     public var id: String
     public var title: String
@@ -63,6 +63,7 @@ public struct Idea: Identifiable, Equatable, Sendable {
     public var prompt: String
     public var cron: String?
     public var createdAt: Date
+    public var emoji: String?
 
     public init(
         id: String,
@@ -71,7 +72,8 @@ public struct Idea: Identifiable, Equatable, Sendable {
         kind: IdeaKind,
         prompt: String,
         cron: String?,
-        createdAt: Date
+        createdAt: Date,
+        emoji: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -80,6 +82,7 @@ public struct Idea: Identifiable, Equatable, Sendable {
         self.prompt = prompt
         self.cron = cron
         self.createdAt = createdAt
+        self.emoji = emoji
     }
 
     enum CodingKeys: String, CodingKey {
@@ -90,6 +93,7 @@ public struct Idea: Identifiable, Equatable, Sendable {
         case prompt
         case cron
         case createdAt = "created_at"
+        case emoji
     }
 }
 
@@ -111,13 +115,14 @@ extension Idea: Decodable {
             kind: kind,
             prompt: try container.decode(String.self, forKey: .prompt),
             cron: try container.decodeIfPresent(String.self, forKey: .cron),
-            createdAt: createdAt
+            createdAt: createdAt,
+            emoji: try container.decodeIfPresent(String.self, forKey: .emoji)
         )
     }
 }
 
-/// One idea row as the screens draw it: the monochrome glyph of the kind
-/// of work it suggests, its status dot if any, the title and the why.
+/// One idea row as the screens draw it: an optional emoji, a fallback
+/// Lucide icon, its status dot if any, the title and the why.
 public struct IdeaRowModel: Identifiable, Equatable, Sendable {
     public var id: String
     public var title: String
@@ -125,10 +130,15 @@ public struct IdeaRowModel: Identifiable, Equatable, Sendable {
     public var icon: MaxIcon
     public var ink: MaxTheme.ColorToken
     public var statusDot: MaxTheme.ColorToken?
+    public var emoji: String?
+
+    public var glyphContainerIdentifier: String {
+        emoji == nil ? "idea-row-icon" : "idea-row-emoji"
+    }
 
     public init(
         id: String, title: String, subtitle: String, icon: MaxIcon,
-        ink: MaxTheme.ColorToken, statusDot: MaxTheme.ColorToken?
+        ink: MaxTheme.ColorToken, statusDot: MaxTheme.ColorToken?, emoji: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -136,10 +146,12 @@ public struct IdeaRowModel: Identifiable, Equatable, Sendable {
         self.icon = icon
         self.ink = ink
         self.statusDot = statusDot
+        self.emoji = emoji
     }
 }
 
-/// Maps one idea to its row. Pure. The glyph and dot follow Activity, so
+/// Maps one idea to its row. Pure. Its emoji takes the place of the Lucide
+/// glyph when present. The fallback glyph and dot follow Activity, so
 /// one kind of work looks the same on every screen, and every kind the app
 /// knows draws its own glyph (task 596): a chat idea is the `message-circle`
 /// in `textSecondary` with no dot, a schedule idea the `clock-3` in
@@ -151,17 +163,17 @@ public func ideaRowModel(_ idea: Idea) -> IdeaRowModel {
     case .chat:
         return IdeaRowModel(
             id: idea.id, title: idea.title, subtitle: idea.why, icon: icon,
-            ink: .textSecondary, statusDot: nil
+            ink: .textSecondary, statusDot: nil, emoji: idea.emoji
         )
     case .schedule:
         return IdeaRowModel(
             id: idea.id, title: idea.title, subtitle: idea.why, icon: icon,
-            ink: .textPrimary, statusDot: .statusBlue
+            ink: .textPrimary, statusDot: .statusBlue, emoji: idea.emoji
         )
     case .unknown:
         return IdeaRowModel(
             id: idea.id, title: idea.title, subtitle: idea.why, icon: icon,
-            ink: .textSecondary, statusDot: nil
+            ink: .textSecondary, statusDot: nil, emoji: idea.emoji
         )
     }
 }
