@@ -12,11 +12,12 @@ import UserNotifications
 /// the first feed answer are taken as already read, because those rows
 /// finished before this app could have noticed them and Feed still lists
 /// them, and every poll after that reports only the runs that just arrived.
-/// A finished run about the chat already on screen posts nothing and
-/// refreshes that chat instead (task 229, the same decision the iPhone
-/// makes for a push); every other finished run banners, main window in
-/// front or not, because Feed and Activity are not where the owner is
-/// looking.
+/// While Max is the active app a finished run posts nothing (task 884,
+/// the same decision the iPhone makes for a push): about the chat
+/// already on screen it refreshes that chat instead (task 229), and
+/// about any other chat the activity and the conversation list the
+/// owner is looking at already show it. Only with Max inactive does
+/// a finished run banner.
 @MainActor
 final class RunNotifier {
     /// The banner category: the approval notifier's delegate reads the
@@ -53,10 +54,13 @@ final class RunNotifier {
         for item in fresh {
             switch pushPresentation(
                 kind: .runFinished(conversationID: item.conversationID, runID: item.id),
+                appInForeground: NSApp.isActive,
                 openConversationID: visible
             ) {
             case .refreshOpenChat:
                 onRefreshOpenChat?()
+            case .quiet:
+                break
             case .banner:
                 toPost.append(item)
             }
@@ -76,6 +80,9 @@ final class RunNotifier {
         content.sound = .default
         content.categoryIdentifier = Self.categoryID
         content.userInfo = [
+            // The kind the presentation rule reads (task 884), in the
+            // same shape a push carries.
+            "kind": "run_finished",
             Self.conversationIDKey: item.conversationID,
             Self.runIDKey: item.id,
             ApprovalNotifier.localOriginKey: origin,

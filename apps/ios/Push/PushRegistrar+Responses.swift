@@ -1,5 +1,6 @@
 import Foundation
 import MaxKit
+import UIKit
 import UserNotifications
 
 /// Why an Allow or Deny from a notification had no client to send it.
@@ -27,10 +28,11 @@ private nonisolated struct PresentationCompletion: @unchecked Sendable {
 }
 
 extension PushRegistrar: UNUserNotificationCenterDelegate {
-    /// A push that arrives in the foreground still banners: an approval
-    /// waiting on the owner is worth interrupting for. The one exception
-    /// is a finished run about the chat already on screen (task 229):
-    /// no banner, and the chat refreshes so the reply appears in it.
+    /// While the owner is in the app, only a push that needs their
+    /// answer banners (task 884); a finished run about the chat
+    /// already on screen refreshes it instead (task 229), and
+    /// everything else presents nothing, because the live app already
+    /// shows what it is about.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
@@ -46,10 +48,14 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         let completion = PresentationCompletion(handler: completionHandler)
         Task { @MainActor in
             switch pushPresentation(
-                kind: kind, openConversationID: self.visibleConversationID
+                kind: kind,
+                appInForeground: UIApplication.shared.applicationState == .active,
+                openConversationID: self.visibleConversationID
             ) {
             case .refreshOpenChat:
                 self.onRefreshOpenChat?()
+                completion.handler([])
+            case .quiet:
                 completion.handler([])
             case .banner:
                 completion.handler([.banner, .list, .sound])
