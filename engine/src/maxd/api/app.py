@@ -8,7 +8,8 @@ from fastapi import FastAPI
 
 from maxd import __version__
 from maxd.agent.local_time import system_locale, system_zone
-from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
+from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.shell import ShellTools
 from maxd.api.go_run import public_go_tools
 from maxd.api.idea_generation import IdeaGeneration
@@ -126,14 +127,15 @@ class MemoryMaintenance:
     ``writer`` is the chat tools' memory writer: when given, the keyed
     memory review replaces the tidy — committed writes on that writer
     and on the app's owner-save writer trigger review passes, and the
-    tidy is never started. ``state``/``mcp`` are the old tidy and its
-    endpoint, kept only until the removal slices delete them (and the
-    legacy start path below, which tests still exercise directly).
+    tidy is never started. ``state``/``tokens`` are the old tidy and
+    its run tokens, kept only until the removal slices delete them
+    (and the legacy start path below, which tests still exercise
+    directly; the tidy MCP endpoint itself is gone).
     """
 
     state: MemoryConsolidation
-    mcp: LocalMcp
     writer: MemoryWriter | None = None
+    tokens: RunTokens | None = None
 
 
 def create_app_with_maintenance(
@@ -145,13 +147,13 @@ def create_app_with_maintenance(
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
 ) -> FastAPI:
-    """Create the local tool app plus the restricted endpoint for memory tidy runs.
+    """Create the local tool app with memory maintenance wired.
 
     ``shell_tools`` is the daemon's shared shell tools, so deleting a
     chat kills its background jobs (review-424-r3).
     """
-    if memory.mcp.tokens is mcp.tokens:
-        raise ValueError("The memory tidy endpoint needs its own run tokens.")
+    if memory.tokens is not None and memory.tokens is mcp.tokens:
+        raise ValueError("The memory tidy run needs its own run tokens.")
     return _create_app(
         settings, provider, mcp.browser, mcp, broker, memory, secret_broker, shell_tools
     )
@@ -197,9 +199,13 @@ def _start_memory_maintenance(
         if loop is not None:
             review.changed()
         return
+    # The tidy endpoint is removed (task 546); this legacy start path
+    # is test-only until the next removal slice, and its fake
+    # providers call the restricted registry in-process, so the URL
+    # is never served.
     tidy = RunToolAccess(
-        f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}",
-        memory.mcp.tokens,
+        f"http://127.0.0.1:{settings.port}/mcp/memory-tidy",
+        memory.tokens if memory.tokens is not None else RunTokens(),
     )
     memory.state.start_with(
         lambda snapshot: launcher.consolidate(tidy, snapshot),
@@ -346,7 +352,7 @@ def _build_parts(
     )
     if memory is not None:
         _start_memory_maintenance(settings, launcher, memory, files, memory_writer, provider)
-    mcps = tuple(server for server in (mcp, memory.mcp if memory else None) if server)
+    mcps = (mcp,) if mcp is not None else ()
     return EngineParts(
         live_hub,
         desktop,
@@ -392,7 +398,6 @@ def _build_surfaces(
     browser: BrowserService,
     parts: EngineParts,
     mcp: LocalMcp | None,
-    memory: MemoryMaintenance | None,
 ) -> tuple[FastAPI, FastAPI, RestartSignal]:
     app = FastAPI(
         title="Max engine",
@@ -429,8 +434,6 @@ def _build_surfaces(
     app.state.browser = browser
     if mcp is not None:
         app.router.routes.append(McpTransportRoute(MCP_PATH, endpoint=mcp))
-    if memory is not None:
-        app.router.routes.append(McpTransportRoute(MEMORY_MCP_PATH, endpoint=memory.mcp))
     app.state.settings = settings
     restart = RestartSignal(parts.launcher.begin_closing)
     app.state.restart_signal = restart
@@ -467,7 +470,7 @@ def _create_app(
     if skills_test_harness:
         SkillStore(settings.database_path).expire()
         parts.launcher.skills_enabled = True
-    app, tailnet, restart = _build_surfaces(settings, provider, browser, parts, mcp, memory)
+    app, tailnet, restart = _build_surfaces(settings, provider, browser, parts, mcp)
     register_routes(settings, app, tailnet, parts, restart)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})
     return app
