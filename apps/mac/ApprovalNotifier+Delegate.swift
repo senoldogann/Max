@@ -23,7 +23,9 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let actionID = response.actionIdentifier
-        let content = response.notification.request.content
+        let request = response.notification.request
+        let content = request.content
+        let origin = content.userInfo[Self.localOriginKey] as? String
         if content.categoryIdentifier == Self.failedCategoryID {
             // A refused decision's notice: the 426 one re-runs the
             // connect and version check, the other opens Approvals.
@@ -46,9 +48,12 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
             let conversationID = content.userInfo[RunNotifier.conversationIDKey] as? String
             let runID = content.userInfo[RunNotifier.runIDKey] as? String
             let replyText = (response as? UNTextInputNotificationResponse)?.userText
+            let heldNotice = content.categoryIdentifier == notificationReplyNoticeCategoryID ? request.identifier : nil
             Task { @MainActor in
+                if let heldNotice, self.recoverHeldReply(noticeID: heldNotice) { return }
                 await self.respondToRun(
-                    actionID: actionID, conversationID: conversationID, runID: runID, replyText: replyText
+                    actionID: actionID, conversationID: conversationID, runID: runID,
+                    replyText: replyText, origin: origin
                 )
             }
             completionHandler()
@@ -78,13 +83,13 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
                 if let approvalID,
                     approvalNotificationAllowPermitted(titleKeyRawValue: titleKeyRawValue)
                 {
-                    await self.decide(id: approvalID, allow: true, summary: summary)
+                    await self.decide(id: approvalID, allow: true, summary: summary, origin: origin)
                 } else {
                     self.openApprovals(approvalID: approvalID)
                 }
             case Self.denyActionID:
                 if let approvalID {
-                    await self.decide(id: approvalID, allow: false, summary: summary)
+                    await self.decide(id: approvalID, allow: false, summary: summary, origin: origin)
                 }
             default:
                 self.openApprovals(approvalID: approvalID)
