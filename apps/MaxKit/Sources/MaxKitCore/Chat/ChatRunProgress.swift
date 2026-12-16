@@ -15,6 +15,7 @@ public enum ChatProgressKind: Equatable, Sendable {
     case helper
     case waitingForApproval
     case waitingForSecret
+    case waitingForHelp
     case ownerResponded
     case stepRefused
     case stepFailed
@@ -31,6 +32,7 @@ public struct ChatRunProgress: Equatable, Sendable {
     private var lastStep: ChatProgressKind?
     private var approvals: Set<String> = []
     private var secrets: Set<String> = []
+    private var helps: Set<String> = []
     private var terminal: ChatProgressKind?
 
     public init() {}
@@ -39,6 +41,7 @@ public struct ChatRunProgress: Equatable, Sendable {
         if let terminal { return lastStep == nil ? nil : terminal }
         if !approvals.isEmpty { return .waitingForApproval }
         if !secrets.isEmpty { return .waitingForSecret }
+        if !helps.isEmpty { return .waitingForHelp }
         return lastStep
     }
 
@@ -69,6 +72,14 @@ public struct ChatRunProgress: Equatable, Sendable {
             if status != .pending, next.secrets.remove(id) != nil {
                 next.afterOwnerResponse(refused: status == .cancelled || status == .expired)
             }
+        case .helpRequested(let request):
+            if next.helps.insert(request.id).inserted, next.lastStep == nil {
+                next.lastStep = .waitingForHelp
+            }
+        case .helpResolved(let id, let status):
+            if status != .pending, next.helps.remove(id) != nil {
+                next.afterOwnerResponse(refused: status == .stopped)
+            }
         case .stepRefused:
             next.lastStep = .stepRefused
         case .done:
@@ -84,7 +95,9 @@ public struct ChatRunProgress: Equatable, Sendable {
     private mutating func afterOwnerResponse(refused: Bool) {
         if refused {
             lastStep = .stepRefused
-        } else if lastStep == .waitingForApproval || lastStep == .waitingForSecret {
+        } else if lastStep == .waitingForApproval || lastStep == .waitingForSecret
+            || lastStep == .waitingForHelp
+        {
             lastStep = .ownerResponded
         }
     }
@@ -93,6 +106,7 @@ public struct ChatRunProgress: Equatable, Sendable {
         terminal = kind
         approvals.removeAll()
         secrets.removeAll()
+        helps.removeAll()
     }
 
     /// An actual call start gives an immediate row for a known work tool,

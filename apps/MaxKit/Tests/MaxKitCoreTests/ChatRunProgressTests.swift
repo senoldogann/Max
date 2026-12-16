@@ -62,6 +62,18 @@ final class ChatRunProgressTests: XCTestCase {
         )
     }
 
+    func testHelpRequestWaitsUntilItsMatchingResolution() {
+        let waiting = ChatRunProgress().applying(
+            .helpRequested(HelpRequestedEvent(id: "h", kind: HelpKind(rawValue: "login")))
+        )
+        XCTAssertEqual(waiting.kind, .waitingForHelp)
+        XCTAssertEqual(waiting.applying(.helpResolved(id: "other", status: .continued)), waiting)
+        XCTAssertEqual(waiting.applying(.helpResolved(id: "h", status: .pending)), waiting)
+        XCTAssertEqual(waiting.applying(.helpResolved(id: "h", status: .continued)).kind, .ownerResponded)
+        XCTAssertEqual(waiting.applying(.helpResolved(id: "h", status: .stopped)).kind, .stepRefused)
+        XCTAssertEqual(waiting.applying(.done).kind, .finished)
+    }
+
     func testAnApprovalSummaryStepAloneDoesNotPretendARequestIsPending() throws {
         let progress = ChatRunProgress()
         XCTAssertEqual(progress.applying(try step(kind: "approval_ask", outcome: "ok")), progress)
