@@ -57,6 +57,13 @@ class LauncherEntries:
         self.refuse_when_closing()
         return self._memory_background.start("memory_reflection", work)
 
+    def memory_review(self, work: ReflectionWork | None = None) -> str | None:
+        """Start a memory review pass (task 546); refused while closing,
+        and ``None`` while a background memory pass is in flight or
+        stop-all is stopping, sharing reflection's single-flight slot."""
+        self.refuse_when_closing()
+        return self._memory_background.start("memory_review", work)
+
     def interactive(
         self,
         conversation_id: str,
