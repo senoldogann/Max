@@ -10,13 +10,16 @@ test runs its scenario on the event loop.
 
 import asyncio
 import logging
+import sqlite3
+from contextlib import closing
 from pathlib import Path
-from typing import get_args
+from typing import Never, get_args
 
 import pytest
 from _pytest.logging import LogCaptureFixture
 from _pytest.monkeypatch import MonkeyPatch
 
+from maxd.store import initialize_database
 from maxd.vault.errors import (
     VaultInvalidRequestError,
     VaultNotFoundError,
@@ -31,6 +34,7 @@ from maxd.vault.protocol import (
     VAULT_HELPER_TIMEOUT_SECONDS,
     VaultErrorCode,
 )
+from maxd.vault.store import VaultStore
 
 _SCRIPT = Path(__file__).parent.parent / "support" / "fake_vault_helper_bin.py"
 _BLOB = '{"password": "hunter2"}'
@@ -46,8 +50,16 @@ def _helper(
 ) -> VaultHelper:
     monkeypatch.setenv("VAULT_TEST_HELPER_MODE", mode)
     monkeypatch.setenv("VAULT_TEST_HELPER_STATE", str(tmp_path / "state.json"))
-    monkeypatch.setenv(VAULT_HELPER_PATH_ENV, str(_SCRIPT))
-    return VaultHelper(timeout=timeout)
+
+    async def start() -> asyncio.subprocess.Process:
+        return await asyncio.create_subprocess_exec(
+            str(_SCRIPT),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+    return VaultHelper(timeout=timeout, start=start)
 
 
 def test_round_trip_put_get_list_delete(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:
@@ -98,24 +110,69 @@ def test_put_rejects_a_non_json_blob(monkeypatch: MonkeyPatch, tmp_path: Path) -
     asyncio.run(scenario())
 
 
-def test_missing_helper_path_is_unavailable(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.delenv(VAULT_HELPER_PATH_ENV, raising=False)
+@pytest.mark.parametrize("configured", [None, "", "/unverified-vault-helper", "vault-helper"])
+def test_unverified_environment_never_starts_a_helper(
+    monkeypatch: MonkeyPatch, configured: str | None
+) -> None:
+    """Task 309: an ambient path cannot authorize foreground or startup vault operations."""
+    if configured is None:
+        monkeypatch.delenv(VAULT_HELPER_PATH_ENV, raising=False)
+    else:
+        monkeypatch.setenv(VAULT_HELPER_PATH_ENV, configured)
+
+    async def forbidden(*_args: object, **_kwargs: object) -> Never:
+        pytest.fail("the engine tried to start an unverified vault helper")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", forbidden)
+    helper = VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS)
 
     async def scenario() -> None:
         with pytest.raises(VaultUnavailableError):
-            await VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS).get("acct-one")
+            await helper.get("fixture-account")
+        with pytest.raises(VaultUnavailableError):
+            await helper.put("fixture-account", "{}")
+        with pytest.raises(VaultUnavailableError):
+            await helper.delete("fixture-account")
+        with pytest.raises(VaultUnavailableError):
+            await helper.list()
 
     asyncio.run(scenario())
 
 
-def test_empty_helper_path_is_unavailable(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv(VAULT_HELPER_PATH_ENV, "")
+def test_startup_reconcile_keeps_the_journal_without_a_verified_helper(
+    monkeypatch: MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 309: startup must not start a helper from the ambient environment."""
+    database = tmp_path / "vault.db"
+    initialize_database(database)
+    entry_id = "vault_00000000000000000000000000000000"
+    account = "vault_acct_00000000000000000000000000000000"
+    now = "2026-01-01T00:00:00+00:00"
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(
+            "INSERT INTO vault_entries (id, kind, label, host, source, keychain_account,"
+            " created_at, updated_at) VALUES (?, 'password', 'fixture', 'example.invalid',"
+            " 'owner', ?, ?, ?)",
+            (entry_id, account, now, now),
+        )
+        connection.execute(
+            "INSERT INTO vault_pending_ops (account, op, created_at) VALUES (?, ?, ?)",
+            (account, "delete", now),
+        )
+    monkeypatch.setenv(VAULT_HELPER_PATH_ENV, "/unverified-vault-helper")
 
-    async def scenario() -> None:
-        with pytest.raises(VaultUnavailableError):
-            await VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS).get("acct-one")
+    async def forbidden(*_args: object, **_kwargs: object) -> Never:
+        pytest.fail("startup tried to start an unverified vault helper")
 
-    asyncio.run(scenario())
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", forbidden)
+    vault = VaultStore(database, VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS))
+    asyncio.run(vault.reconcile())
+
+    with closing(sqlite3.connect(database)) as connection:
+        journal = connection.execute("SELECT account, op FROM vault_pending_ops").fetchall()
+        entries = connection.execute("SELECT id FROM vault_entries").fetchall()
+    assert journal == [(account, "delete")]
+    assert entries == [(entry_id,)]
 
 
 def test_helper_timeout_is_unavailable(monkeypatch: MonkeyPatch, tmp_path: Path) -> None:
