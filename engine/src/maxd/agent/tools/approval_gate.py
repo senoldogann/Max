@@ -17,6 +17,7 @@ import asyncio
 from collections.abc import Callable
 from functools import partial
 from time import perf_counter
+from urllib.parse import urlsplit
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import asks_when_tainted, effective_taint
@@ -70,6 +71,18 @@ _STEP_REASONS: dict[GateReason, ToolStepReason] = {
 }
 
 _ENDED = "This run has ended. The action was not taken."
+
+
+def _card_binding(tool: str, target: ToolTarget) -> tuple[str, str, str | None] | None:
+    """The (merchant host, entry ref, amount) a card approval binds to
+    (task 311), or ``None`` for every other call. A card fill without a
+    ref or a readable host binds nothing and asks every time."""
+    if tool != "fill_secret" or target.fill_kind != "card" or not target.fill_entry_ref:
+        return None
+    host = urlsplit(target.url).hostname
+    if not host:
+        return None
+    return host, target.fill_entry_ref, target.fill_amount
 
 
 class ApprovalGate:
@@ -215,6 +228,26 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
+        card = _card_binding(tool, target)
+        if card is not None and run.activity.card_fills_denied():
+            # A deny or timeout earlier this run blocks every further
+            # card fill (task 311); no card is opened again.
+            return GateOutcome(
+                GateDecision(
+                    False,
+                    "The owner did not approve a card fill in this run, so no "
+                    "further card fills are allowed. Do not retry this or an "
+                    "equivalent action.",
+                ),
+                reason="owner",
+            )
+        if card is not None and run.activity.card_approved(*card):
+            # One approval covers number, expiry and CVC on this host
+            # (task 311): skip the card, never the Block check above or
+            # the live check the fill re-runs before the secret is sent.
+            if not self.tokens.is_live(run) or not state.running:
+                return GateOutcome(GateDecision(False, _ENDED), reason="ended")
+            return allowed
         if "ask" in results.values() and refuses_instead_of_asking(tool):
             # No card, no step refusal: a card picture fetch goes without and
             # the tool call still succeeds (task 626 review); no reason is set.
@@ -330,7 +363,10 @@ class ApprovalGate:
             return outcome(
                 GateDecision(False, blocked_reason(blocking), step_refusal=refusal), "block"
             )
+        binding = _card_binding(tool, target)
         if status != "allowed":
+            if binding is not None:
+                run.activity.deny_card_fills()
             return outcome(
                 GateDecision(
                     False,
@@ -341,6 +377,8 @@ class ApprovalGate:
             )
         if not self.tokens.is_live(run) or not state.running:
             return outcome(GateDecision(False, _ENDED), "ended")
+        if binding is not None:
+            run.activity.approve_card(*binding)
         # Bound to the offered revision; a change grants nothing (task 392).
         if (
             answer.scope == "run"

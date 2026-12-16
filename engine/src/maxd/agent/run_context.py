@@ -102,6 +102,12 @@ class RunActivity:
     #: Hosts a fill landed on this run, normalized (lowercase, no
     #: trailing dot), for the screenshot refusal (task 359).
     _filled_hosts: set[str] = field(default_factory=set, repr=False)
+    #: Card approvals this run (task 311): (merchant host, entry ref,
+    #: amount as shown) the owner approved; one covers number, expiry
+    #: and CVC on that host and expires with the run. A deny or timeout
+    #: sets ``_card_denied``: no further card fill this run.
+    _card_approvals: set[tuple[str, str, str | None]] = field(default_factory=set, repr=False)
+    _card_denied: bool = False
 
     step_writes: StepWrites = field(
         default_factory=StepWrites, init=False, compare=False, repr=False
@@ -303,6 +309,36 @@ class RunActivity:
         """Whether this run filled a secret on ``host`` (task 359)."""
         with self._lock:
             return _normalized_host(host) in self._filled_hosts
+
+    def card_approved(self, host: str, ref: str, amount: str | None) -> bool:
+        """Whether this run's owner already approved this card on ``host``
+        for ``amount`` as shown (task 311). A changed amount re-asks."""
+        with self._lock:
+            return (
+                not self._card_denied
+                and (
+                    _normalized_host(host),
+                    ref,
+                    amount,
+                )
+                in self._card_approvals
+            )
+
+    def approve_card(self, host: str, ref: str, amount: str | None) -> None:
+        """Record the owner's card approval for this run (task 311)."""
+        with self._lock:
+            self._card_approvals.add((_normalized_host(host), ref, amount))
+
+    def deny_card_fills(self) -> None:
+        """Block further card fills this run after a deny/timeout (311)."""
+        with self._lock:
+            self._card_denied = True
+            self._card_approvals.clear()
+
+    def card_fills_denied(self) -> bool:
+        """Whether a card deny/timeout already ended card fills (311)."""
+        with self._lock:
+            return self._card_denied
 
     def screenshot_refusal(self, url: str) -> str | None:
         """Why a screenshot of the page at ``url`` is refused, or ``None`` (task 359).
