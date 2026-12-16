@@ -11,7 +11,7 @@ import logging
 import os
 import re
 import tempfile
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import aclosing, suppress
 from dataclasses import replace
 from pathlib import Path
@@ -20,7 +20,7 @@ from maxd.attachments.render import new_nonce
 from maxd.model_choice import ModelChoice
 from maxd.private_data import SYSTEM_PROMPT_FILE_PREFIX, SYSTEM_PROMPT_FILE_SUFFIX
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, ProviderEvent, ToolCall
-from maxd.providers.claude_cli.input import CliInput, build_input
+from maxd.providers.claude_cli.input import build_input
 from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
@@ -36,6 +36,8 @@ from maxd.providers.user_input import has_skill_input
 logger = logging.getLogger(__name__)
 
 _LINE_LIMIT_BYTES = 16 * 1024 * 1024
+#: Input preparations at once (task 725), bounding base64/JSON copies in flight.
+_INPUT_PREP_SLOTS = 2
 _STDERR_TAIL_CHARS = 500
 _VERSION_TIMEOUT_SECONDS = 10
 _HIDDEN_ENV = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "MAX_OPENCODE_GO_KEY"})
@@ -147,6 +149,19 @@ def _version_error(version: tuple[int, int, int]) -> Error:
     )
 
 
+def _prepare_input(messages: Sequence[ChatMessage], nonce: str) -> tuple[bool, bytes]:
+    """Whether stdin is stream JSON, and its bytes; runs off the loop (task 725).
+
+    Base64, JSON and the encode blocked the loop for the size of the files;
+    only the bytes return, so the stdin string drops in this thread.
+    """
+    prompt = build_input(messages, nonce)
+    text = prompt.stdin
+    if not prompt.stream_json and _SLASH_LEADING.match(text):
+        text = "User message (literal text):\n" + text
+    return prompt.stream_json, text.encode()
+
+
 class ClaudeSubscriptionProvider:
     """Streams a run from ``claude -p`` with Max's system prompt, Max's MCP tools and,
     when the run's access allows it, the CLI's own web search and sub-agents; no other
@@ -159,6 +174,7 @@ class ClaudeSubscriptionProvider:
         # just to read its version costs a node start-up, so a run reads it again only
         # after `claude update` replaced the file.
         self._version_cache: tuple[tuple[float, int], tuple[int, int, int]] | None = None
+        self._input_prep_slots = asyncio.Semaphore(_INPUT_PREP_SLOTS)
 
     async def _version(self) -> tuple[int, int, int] | None:
         try:
@@ -173,6 +189,25 @@ class ClaudeSubscriptionProvider:
             self._version_cache = (stamp, version)
         return version
 
+    async def _prepare(self, messages: list[ChatMessage]) -> tuple[bool, bytes]:
+        """``_prepare_input`` in a thread, at most ``_INPUT_PREP_SLOTS`` at once.
+
+        The slot frees from the done callback: cancelling is prompt and
+        cannot admit a third preparation while the thread still runs.
+        """
+        await self._input_prep_slots.acquire()
+        task = asyncio.ensure_future(
+            asyncio.to_thread(_prepare_input, tuple(messages), new_nonce())
+        )
+
+        def release(done: asyncio.Task[tuple[bool, bytes]]) -> None:
+            self._input_prep_slots.release()
+            if not done.cancelled():
+                done.exception()  # retrieved even if the waiter was cancelled
+
+        task.add_done_callback(release)
+        return await asyncio.shield(task)
+
     async def stream(
         self,
         messages: list[ChatMessage],
@@ -181,7 +216,7 @@ class ClaudeSubscriptionProvider:
         choice: ModelChoice,
     ) -> AsyncIterator[ProviderEvent]:
         """Run the CLI on the conversation and yield its events until ``done`` or ``error``."""
-        prompt: CliInput = build_input(messages, new_nonce())
+        stream_json, prompt_bytes = await self._prepare(messages)
         version = await self._version()
         if version is not None and version < MINIMUM_CLAUDE_VERSION:
             logger.error(
@@ -203,7 +238,7 @@ class ClaudeSubscriptionProvider:
                 prompt_file,
                 mcp.url if mcp else None,
                 choice,
-                prompt.stream_json,
+                stream_json,
                 built_in_tools=built_in_tools(mcp),
             )
             process = await asyncio.create_subprocess_exec(
@@ -229,7 +264,9 @@ class ClaudeSubscriptionProvider:
                 private = has_skill_input(messages[-1].text) or (
                     mcp is not None and mcp.private_diagnostics
                 )
-                async with aclosing(self._events(process, prompt, mcp, private=private)) as events:
+                async with aclosing(
+                    self._events(process, prompt_bytes, mcp, private=private)
+                ) as events:
                     async for event in events:
                         yield event
             finally:
@@ -240,7 +277,7 @@ class ClaudeSubscriptionProvider:
     async def _events(
         self,
         process: asyncio.subprocess.Process,
-        prompt: CliInput,
+        prompt_bytes: bytes,
         mcp: McpConnection | None,
         *,
         private: bool,
@@ -251,12 +288,7 @@ class ClaudeSubscriptionProvider:
         stderr_task: asyncio.Task[bytes] = asyncio.create_task(stderr.read())
         reply_stream = ReplyStream()
         try:
-            stdin_text = prompt.stdin
-            # The CLI may treat a leading slash as a command in plain stdin.
-            # Stream JSON already frames it as a user message.
-            if not prompt.stream_json and _SLASH_LEADING.match(stdin_text):
-                stdin_text = "User message (literal text):\n" + stdin_text
-            stdin.write(stdin_text.encode())
+            stdin.write(prompt_bytes)
             await stdin.drain()
             stdin.close()
             async for raw in stdout:

@@ -5,11 +5,18 @@ import Foundation
 public struct ChatExportLabels {
     public let owner: String
     public let assistant: String
+    /// The speaker a scheduled run's event turn exports under: the owner
+    /// did not write that turn, so it never exports as theirs.
+    public let scheduledEvent: String
     public let dateText: (Date) -> String
 
-    public init(owner: String, assistant: String, dateText: @escaping (Date) -> String) {
+    public init(
+        owner: String, assistant: String, scheduledEvent: String,
+        dateText: @escaping (Date) -> String
+    ) {
         self.owner = owner
         self.assistant = assistant
+        self.scheduledEvent = scheduledEvent
         self.dateText = dateText
     }
 
@@ -18,6 +25,7 @@ public struct ChatExportLabels {
         ChatExportLabels(
             owner: String(localized: "You", table: "Chat", bundle: .module),
             assistant: String(localized: "Max", table: "Shared", bundle: .module),
+            scheduledEvent: String(localized: "Scheduled work", table: "Shared", bundle: .module),
             dateText: dateText
         )
     }
@@ -38,7 +46,15 @@ public func chatExportText(messages: [ChatMessage], title: String, labels: ChatE
 }
 
 /// One message's export section, or nil when the message says nothing.
+/// A scheduled run's event turn exports under the event's own name with
+/// the text the chat shows for it (the prompt's first line), never as
+/// the owner's words and never with the whole instruction.
 private func exportSection(for message: ChatMessage, labels: ChatExportLabels) -> String? {
+    if message.isScheduledEvent {
+        let firstLine = message.text.split(separator: "\n", maxSplits: 1).first.map(String.init)
+        let visible = firstLine.flatMap(oneLineText) ?? labels.scheduledEvent
+        return "## \(labels.scheduledEvent) — \(labels.dateText(message.date))\n\n\(visible)"
+    }
     let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return nil }
     let speaker = message.role.isOwner ? labels.owner : labels.assistant
