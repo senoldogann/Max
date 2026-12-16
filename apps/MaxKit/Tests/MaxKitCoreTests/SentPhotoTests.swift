@@ -81,7 +81,7 @@ final class SentPhotoTests: XCTestCase {
         ] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
             let photos = [CGSize(width: first, height: 120), CGSize(width: 120, height: 90)]
             let roomy = sentPhotoFrames(sizes: photos, limit: 260, spacing: 6)
-            let width = roomy[1].maxX
+            let width = roomy[1].origin.x + roomy[1].size.width
             let snappedWidth = sentPhotoPixelWidth(width, scale: scale, rule: .up)
             XCTAssertEqual(snappedWidth, outward, accuracy: 0.0001)
             XCTAssertGreaterThanOrEqual(snappedWidth, width)
