@@ -50,11 +50,11 @@ final class DecodeFixturesTests: XCTestCase {
         let stopped: [String]
     }
 
-    // The secret-card, settings and conversation-change types
-    // arrived after the baseline tag, and this file is copied into
-    // the baseline worktree, so it decodes their fixtures as mirrors
-    // of the wire shape instead of the MaxKit types. MaxKit's own
-    // tests pin the real decoders.
+    // The secret-card, settings, conversation-change and browser
+    // profile types arrived after the baseline tag, and this file is
+    // copied into the baseline worktree, so it decodes their
+    // fixtures as mirrors of the wire shape instead of the MaxKit
+    // types. MaxKit's own tests pin the real decoders.
     private struct SecretRequestMirror: Decodable {
         let id: String
         let runID: String
@@ -142,6 +142,34 @@ final class DecodeFixturesTests: XCTestCase {
             case restartFollows = "restart_follows"
             case path
         }
+    }
+
+    private struct ChromeImportMirror: Decodable {
+        struct Copied: Decodable {
+            let name: String
+            let byteSize: Int
+
+            enum CodingKeys: String, CodingKey {
+                case name
+                case byteSize = "byte_size"
+            }
+        }
+
+        let sourceProfile: String
+        let readableCookies: Int
+        let copied: [Copied]
+        let stagingLeft: String?
+
+        enum CodingKeys: String, CodingKey {
+            case copied
+            case sourceProfile = "source_profile"
+            case readableCookies = "readable_cookies"
+            case stagingLeft = "staging_left"
+        }
+    }
+
+    private struct SignInWindowMirror: Decodable {
+        let opened: Bool
     }
 
     // The baseline MaxKit predates Teach. Its phase is closed in the current client.
@@ -471,6 +499,8 @@ final class DecodeFixturesTests: XCTestCase {
         case "ChromeHistoryImport":
             _ = try decoder.decode(ChromeHistoryImportMirror.self, from: data)
         case "RunSteps": _ = try decoder.decode(RunStepsMirror.self, from: data)
+        case "ChromeImportResult": _ = try decoder.decode(ChromeImportMirror.self, from: data)
+        case "SignInWindowResult": _ = try decoder.decode(SignInWindowMirror.self, from: data)
         case "[LibraryItem]": _ = try decoder.decode([LibraryItemMirror].self, from: data)
         case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
         case "NeedsYouList": _ = try decoder.decode(NeedsYouMirror.self, from: data)

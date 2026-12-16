@@ -159,6 +159,9 @@ public enum MaxTheme {
             case .cardMeta: return .system(.caption, design: .monospaced, weight: .regular)
             case .code: return .system(.subheadline, design: .monospaced, weight: .regular)
             case .namePill: return .system(.subheadline, design: .default, weight: .semibold)
+            // The two Mac styles are fixed sizes at the default Dynamic
+            // Type size; use sites scale them with `@ScaledMetric`
+            // through `font(atScaledSize:)` (`MaxTheme+MacFrame.swift`).
             case .macPageTitle: return .system(size: 34, weight: .bold, design: .default)
             case .macChatBody: return .system(size: 16, weight: .regular, design: .default)
             }
@@ -280,14 +283,20 @@ public enum MaxTheme {
     ///
     /// A `foregroundStyle` applied to the result of `text(_:style:)` does not win over the style's own
     /// color, so callers that need a different color pass it here.
-    public static func text(_ resource: LocalizedStringResource, style: TextStyle, color: ColorToken) -> Text {
+    public static func text(
+        _ resource: LocalizedStringResource, style: TextStyle, color: ColorToken,
+        scaledSize: CGFloat? = nil
+    ) -> Text {
         // Uppercase styles need the resolved string first, uppercased with the resource's
         // locale so Turkish keeps its dotted İ; other styles keep the resource so the text
         // follows the locale while the view is alive.
         let content = style.isUppercase
             ? Text(verbatim: String(localized: resource).uppercased(with: resource.locale))
             : Text(resource)
-        return styled(content, style: style, color: color)
+        return styled(
+            content, style: style, color: color,
+            font: scaledSize.map { style.font(atScaledSize: $0) } ?? style.font
+        )
     }
 
     /// Text shown exactly as it arrived, in one style: message bodies, goal titles,
@@ -310,9 +319,11 @@ public enum MaxTheme {
         string
     }
 
-    private static func styled(_ content: Text, style: TextStyle, color: ColorToken) -> Text {
+    private static func styled(
+        _ content: Text, style: TextStyle, color: ColorToken, font: Font? = nil
+    ) -> Text {
         let styled = content
-            .font(style.font)
+            .font(font ?? style.font)
             .foregroundStyle(color.color)
         guard let tracking = style.tracking else { return styled }
         return styled.tracking(tracking)
