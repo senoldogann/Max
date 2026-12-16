@@ -47,8 +47,12 @@ struct MacRail: View {
     let onSearch: () -> Void
     let onNewChat: () -> Void
     /// Opens the inspector on its Soul and Memory segment: the rail
-    /// avatar menu's first item (`AvatarMenu`, task 854).
+    /// avatar menu's item (`AvatarMenu`, task 854).
     let onAvatarEditName: () -> Void
+    /// Opens the inspector on its Approvals segment: the avatar
+    /// menu's item while approvals wait, which its badge counts
+    /// (task 854).
+    let onAvatarApprovals: () -> Void
     /// Toggles the inspector, on the hidden ⌘I button: the avatar
     /// itself opens its menu, so the shortcut needs its own home.
     let onToggleInspector: () -> Void
@@ -70,7 +74,8 @@ struct MacRail: View {
                     connectionState: connectionState,
                     pendingApprovals: pendingApprovals,
                     showsStatus: showsAvatarStatus,
-                    onEditName: onAvatarEditName
+                    onEditName: onAvatarEditName,
+                    onApprovals: onAvatarApprovals
                 )
                 .padding(.bottom, 12)
             } else {
@@ -227,19 +232,24 @@ private struct MacRailAvatar: View {
     let pendingApprovals: Int
     let showsStatus: Bool
     let onEditName: () -> Void
+    let onApprovals: () -> Void
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
     @State private var isHovered = false
 
     /// The avatar, capped at the rail size, with the connection dot on
     /// its lower-right edge and the approvals badge above it while
     /// `showsStatus` holds. Clicking it opens the avatar menu
-    /// (`AvatarMenu`: Soul and Memory, the background picker), which
-    /// moved here when the inspector header lost its avatar (task
+    /// (`AvatarMenu`: Approvals while any wait, Soul and Memory, the
+    /// background picker), which moved here when the inspector
+    /// header lost its avatar (task
     /// 854). The panel's toggles are the floating pill over the chat
     /// (`MacInspectorTogglePill`, task 534) and ⌘I on the rail's
     /// hidden button, so the avatar keeps its own identifier.
     var body: some View {
-        AvatarMenu(onEditName: onEditName) {
+        AvatarMenu(
+            onEditName: onEditName,
+            onOpenApprovals: pendingApprovals > 0 ? onApprovals : nil
+        ) {
             AvatarView(
                 state: session?.avatarState ?? .sleeping,
                 size: min(
