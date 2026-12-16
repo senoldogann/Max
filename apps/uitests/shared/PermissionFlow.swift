@@ -13,8 +13,9 @@ import XCTest
 /// `PermissionPolicyScreen` (`policy-row-…`, `policy-choice-menu-…`,
 /// `policy-choice-…`, `policy-loosening-footnote`,
 /// `policy-site-rule-…`, `policy-site-rule-remove-…`,
-/// `policy-site-rules-footer`) and from the iOS Settings list
-/// (`settings-row-permissions`).
+/// `policy-site-rules-footer`, `policy-never-ask-toggle-off`), from
+/// the composer's Never ask pill (`composer-never-ask-pill`, task
+/// 830) and from the iOS Settings list (`settings-row-permissions`).
 @MainActor
 enum PermissionFlow {
 
@@ -162,6 +163,30 @@ enum PermissionFlow {
         try check(
             XCTWaiter().wait(for: [gone], timeout: 15) == .completed,
             "site rule '\(scheme)://\(host)' stayed after Remove"
+        )
+    }
+
+    /// Task 830: on this phase's fresh engine Never ask is off, so
+    /// the composer carries no pill. Turning it on needs device
+    /// proof, which no E2E run can give, so the on state is covered
+    /// by the unit tests; this pins the off state on the chat. The
+    /// wait gives the policy fetch its chance to wrongly show one.
+    static func assertNoNeverAskPill(in app: XCUIApplication) throws {
+        let pill = app.descendants(matching: .any)["composer-never-ask-pill"].firstMatch
+        try check(
+            !pill.waitForExistence(timeout: 3),
+            "the Never ask pill shows while the mode is off"
+        )
+    }
+
+    /// Task 830: the Never ask switch stands at the top of
+    /// Permissions, off on this phase's fresh engine.
+    static func assertNeverAskSwitchOff(in app: XCUIApplication) throws {
+        let toggle = app.descendants(matching: .any)["policy-never-ask-toggle-off"]
+            .firstMatch
+        try check(
+            toggle.waitForExistence(timeout: 10),
+            "no Never ask switch in its off state. Accessibility tree:\n\(app.debugDescription)"
         )
     }
 
