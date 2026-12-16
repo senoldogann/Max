@@ -27,9 +27,10 @@ public enum MaxTheme {
         case background
         case surface
         case surfaceMuted
-        /// Card, question and mail surfaces inside a reply: a step
-        /// darker than `surfaceMuted` in light, so their edge shows on
-        /// `background`. Assistant text itself has no bubble (task 682).
+        /// Card, question and mail surfaces inside a reply, and the
+        /// assistant's bubble in the All message bubble style (task
+        /// 805): a step darker than `surfaceMuted` in light, so their
+        /// edge shows on `background`.
         case assistantBubble
         case textPrimary
         case textSecondary
