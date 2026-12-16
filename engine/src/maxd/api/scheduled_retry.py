@@ -28,6 +28,7 @@ from maxd.store.run_resume import (
     pending_retries,
     scheduled_cut_off_candidates,
 )
+from maxd.store.scheduled_resumes import scheduled_queue_rows
 from maxd.store.scheduled_retry_claims import release_hold_expiry_retries
 from maxd.store.stop_scheduled_retries import automatic_retry_candidate, stop_scheduled_retries
 
@@ -58,6 +59,7 @@ class ScheduledRetry:
         track: Callable[[str, str], None],
         paused: Callable[[], bool],
         now: Callable[[], datetime],
+        reservations: Callable[[], tuple[str, ...]],
     ) -> None:
         self._path = database_path
         self._provider = provider
@@ -69,6 +71,7 @@ class ScheduledRetry:
         self._track = track
         self._paused = paused
         self._now = now
+        self._reservations = reservations
         self._timers: dict[str, asyncio.Task[None]] = {}
         self._closed = False
 
@@ -127,10 +130,14 @@ class ScheduledRetry:
             return
         try:
             pending = pending_retries(self._path)
+            if not pending:
+                return
+            manual, _ = scheduled_queue_rows(self._path)
+            unreserved = {resume.run_id for resume in manual}.difference(self._reservations())
             in_flight = [
                 run.schedule_id
                 for run in RunStore(self._path).list_in_flight()
-                if run.schedule_id is not None
+                if run.schedule_id is not None and run.id not in unreserved
             ]
         except (sqlite3.Error, OSError, ValueError) as error:
             logger.error(

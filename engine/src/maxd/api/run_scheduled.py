@@ -43,6 +43,7 @@ from maxd.store import Run, RunStore
 from maxd.store.chat_queue import current_chat_text
 from maxd.store.goals import ScheduleStore
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
+from maxd.store.scheduled_resumes import QueuedManualResume
 
 # The launcher's own logger: the split moved this code, not the name its
 # records carry, and tests listen for its records under ``run_launch``.
@@ -287,6 +288,10 @@ class ScheduledRuns:
             return self._launch_hook(item)
         if isinstance(item, RunNowCall):
             return self._launch_run_now(item)
+        if isinstance(item, QueuedManualResume):
+            self._queue.track(item.run_id, schedule_id=item.schedule_id)
+            self._advances.advance(item.conversation_id)
+            return item.run_id
         return self._launch_scheduled(item)
 
     def _launch_scheduled(self, due: DueSlot) -> str | None:

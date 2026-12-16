@@ -120,10 +120,10 @@ def test_hold_committed_between_preread_and_claim(
     assert queued is not None and queued.status == "queued"
     assert queued.schedule_id == scheduled.schedule_id
     assert finish_chat_message(db, claimed, Done(), "Owner answer")
-    assert claim_next_chat_message(db, chat) is None
+    assert claim_next_chat_message(db, chat, reserved_schedules=(scheduled_id,)) is None
 
     schedules.set_scheduler_hold(False)
-    released = claim_next_chat_message(db, chat)
+    released = claim_next_chat_message(db, chat, reserved_schedules=(scheduled_id,))
     assert released is not None and released.id == scheduled_id
     assert released.approval_mode == scheduled.approval_mode
 

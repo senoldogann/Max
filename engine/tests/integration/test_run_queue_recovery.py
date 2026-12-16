@@ -82,14 +82,26 @@ def _busy_first_claim(monkeypatch: MonkeyPatch) -> list[sqlite3.OperationalError
         connection.execute("PRAGMA busy_timeout = 0")
         return connection
 
-    def gated(path: Path, chat: str, *, include_scheduled: bool = True) -> Run | None:
+    def gated(
+        path: Path, chat: str, *, include_scheduled: bool, reserved_schedules: tuple[str, ...]
+    ) -> Run | None:
         if errors:
-            return claim(path, chat, include_scheduled=include_scheduled)
+            return claim(
+                path,
+                chat,
+                include_scheduled=include_scheduled,
+                reserved_schedules=reserved_schedules,
+            )
         with closing(connect(path)) as writer, writer, monkeypatch.context() as claim_scope:
             writer.execute("BEGIN IMMEDIATE")
             claim_scope.setattr("maxd.store.chat_queue.connect", no_wait)
             try:
-                return claim(path, chat, include_scheduled=include_scheduled)
+                return claim(
+                    path,
+                    chat,
+                    include_scheduled=include_scheduled,
+                    reserved_schedules=reserved_schedules,
+                )
             except sqlite3.OperationalError as error:
                 assert "locked" in str(error)
                 errors.append(error)
