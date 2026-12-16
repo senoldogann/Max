@@ -687,6 +687,22 @@
         }
       }
     },
+    "Copy reply" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy reply"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtı kopyala"
+          }
+        }
+      }
+    },
     "Could not confirm everything stopped. %@" : {
       "localizations" : {
         "tr" : {
