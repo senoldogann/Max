@@ -38,9 +38,12 @@ public final class NeverAskIndicatorStore {
     func recordFailure(client: MaxClient) {
         apply(state.recordingFailure(connection: client.connectionGeneration))
     }
-    func recordSupport(_ supported: Bool, client: MaxClient) {
+    /// `at` is when the version answer was fetched, not now: a
+    /// cached copy replayed on foreground keeps its age, so it
+    /// cannot override fresher policy evidence (task 943).
+    func recordSupport(_ supported: Bool, client: MaxClient, at: Date) {
         apply(state.recordingSupport(
-            supported, connection: client.connectionGeneration))
+            supported, connection: client.connectionGeneration, at: at))
     }
 
     private func apply(_ next: NeverAskIndicatorState) {
