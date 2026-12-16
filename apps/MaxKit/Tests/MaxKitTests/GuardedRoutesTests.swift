@@ -172,6 +172,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.needsYou(engine: engine)
             }
+        case "GET /v1/memory-changes":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.memoryChanges(limit: 1, before: nil, engine: engine)
+            }
         case "GET /v1/push-preferences":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.pushPreferences(engine: engine)

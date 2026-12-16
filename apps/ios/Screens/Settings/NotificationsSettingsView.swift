@@ -37,7 +37,7 @@ struct NotificationsSettingsView: View {
     @ViewBuilder
     private var content: some View {
         switch connection {
-        case .connected:
+        case .connected(let client, _):
             if let model {
                 pane(model)
             } else {
@@ -45,6 +45,8 @@ struct NotificationsSettingsView: View {
                     .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                     .accessibilityLabel("Loading notifications settings")
             }
+            DailyIdeasCard(client: client)
+                .id(connection.token)
         default:
             SettingsFooter("Connect to your Mac to change these switches.")
                 .accessibilityIdentifier("notifications-disconnected")
@@ -138,6 +140,35 @@ struct NotificationsSettingsView: View {
         let fresh = IOSPushPreferencesModel(client: client)
         model = fresh
         await fresh.load()
+    }
+}
+
+/// The Daily Ideas switch in its own card. It stays out of the screen until
+/// the engine reports `daily_idea_notifications`, and its value is the engine's,
+/// not this iPhone's.
+private struct DailyIdeasCard: View {
+    @State private var session: DailyIdeaNotificationSession
+    @Environment(\.scenePhase) private var scenePhase
+
+    init(client: MaxClient) {
+        _session = State(initialValue: DailyIdeaNotificationSession.live(client: client))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if session.isShown {
+                SettingsCard {
+                    DailyIdeaNotificationRow(session: session)
+                        .toggleStyle(.maxSwitch)
+                        .settingsRowFrame()
+                }
+                .accessibilityIdentifier("notifications-daily-ideas")
+                SettingsFooter(localized("This setting applies on all your devices.", table: "Notifications"))
+            }
+        }
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active { await session.load() }
+        }
     }
 }
 

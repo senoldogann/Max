@@ -125,9 +125,7 @@ def test_pause_keeps_first_accepted_clock_after_ledger_pruning(
     ideas, delivery = stores
     prefs = IdeaPushSettings(delivery.path)
     day = at("2026-03-20T14:00:00+02:00")
-    assert not prefs.enabled()
-    prefs.set_enabled(True, day - timedelta(seconds=1))
-    assert prefs.enabled()
+    assert prefs.enabled()  # Without a stored choice, the live feature starts on.
     assert ideas.add_daily([idea("First")], day, "Europe/Helsinki", None, delivery.stage)
     claim = delivery.claim(ideas, day, "Europe/Helsinki", True)
     assert claim is not None

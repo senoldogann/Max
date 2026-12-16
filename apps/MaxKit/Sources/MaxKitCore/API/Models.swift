@@ -616,6 +616,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case alwaysAllowSite = "always_allow_site"
     /// Live Activity token routes (task 617).
     case liveActivity = "live_activity"
+    /// The recent MEMORY.md changes: `GET /v1/memory-changes`, behind
+    /// the Recent changes list (task 545).
+    case memoryChanges = "memory_changes"
 }
 
 /// The engine health check.

@@ -51,6 +51,16 @@
         }
       }
     },
+    "Max could not read this share's saved state." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu paylaşımın kayıtlı durumunu okuyamadı."
+          }
+        }
+      }
+    },
     "Max could not send this share." : {
       "localizations" : {
         "tr" : {
