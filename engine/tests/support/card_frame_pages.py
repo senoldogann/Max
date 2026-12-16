@@ -31,14 +31,17 @@ _CARD_FIELD = '<label>Card number <input type="text" autocomplete="cc-number"></
 
 
 def _page(body: str) -> str:
-    return f"<!doctype html><html><head><title>Card</title></head><body>{body}</body></html>"
+    head = "<head><meta charset=utf-8><title>Card</title></head>"
+    return f"<!doctype html><html>{head}<body>{body}</body></html>"
 
 
 #: The merchant's pages: the processor frame directly under the top page,
 #: the processor frame inside a foreign frame, and a foreign card frame.
 MERCHANT_PAGES: dict[str, str] = {
     "/": _page(""),
-    "/direct": _page(f'<iframe src="https://{PROCESSOR_HOST}/card" title="Card"></iframe>'),
+    "/direct": _page(
+        f'<p>Total €12.00</p><iframe src="https://{PROCESSOR_HOST}/card" title="Card"></iframe>'
+    ),
     "/nested": _page(f'<iframe src="https://{FOREIGN_HOST}/relay" title="Relay"></iframe>'),
     "/foreign": _page(f'<iframe src="https://{FOREIGN_HOST}/card" title="Card"></iframe>'),
 }

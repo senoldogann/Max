@@ -35,8 +35,10 @@ Check = sys.modules["upgrade_checks"].Check
 
 # The scripts are on sys.path after _load, and basedpyright's extraPaths
 # names them, so the helpers below type against the real Manifest.
-from upgrade_manifest import Manifest, Policy  # noqa: E402
-from upgrade_runs import empty_history  # noqa: E402
+from upgrade_checks import expected_manifest, run_history_checks  # noqa: E402
+from upgrade_json import JsonObject  # noqa: E402
+from upgrade_manifest import Conversation, Manifest, Policy  # noqa: E402
+from upgrade_runs import STARTED_RUN_BACKFILL, empty_history  # noqa: E402
 
 _ROW = {"id": "00000000-0000-4000-8000-000000000364", "platform": "macos", "status": "open"}
 
@@ -79,6 +81,7 @@ def _stub_engine(monkeypatch: pytest.MonkeyPatch, survived: list[bool]) -> None:
     monkeypatch.setattr(module, "connect_args", _answer(client))
     monkeypatch.setattr(module, "snapshot", _answer(_manifest()))
     monkeypatch.setattr(module, "snapshot_run_history", _answer(empty_history()))
+    monkeypatch.setattr(module, "applied_migrations", _answer(frozenset[str]()))
     monkeypatch.setattr(module, "verify_identity", _answer(Check("IDENTITY.md", True, "")))
     monkeypatch.setattr(module, "paired_token_authenticates", _answer(Check("paired", True, "")))
 
@@ -181,8 +184,46 @@ def test_verify_reads_identity_into_the_manifest_it_compares(
     monkeypatch.setattr(module, "connect_args", _answer(client))
     monkeypatch.setattr(module, "snapshot", _answer(snapshot))
     monkeypatch.setattr(module, "snapshot_run_history", _answer(empty_history()))
+    monkeypatch.setattr(module, "applied_migrations", _answer(frozenset[str]()))
     monkeypatch.setattr(module, "paired_token_authenticates", _answer(Check("paired", True, "")))
     monkeypatch.setattr(module, "report_survived", _answer(Check("survived", True, "")))
     clean = upgrade_data.ReportState(dict(_ROW), "e" * 64)
     monkeypatch.setattr(module, "report_state", _answer(clean))
     assert seed_upgrade_data.verify(_verify_args(tmp_path)) == 0
+
+
+def _with_runs(manifest: Manifest, *rows: JsonObject) -> Manifest:
+    return replace(manifest, run_history={**empty_history(), "runs": list(rows)})
+
+
+def test_started_run_backfill_is_expected_only_where_the_store_ran_it() -> None:
+    """The 2026-12-16 release upgrade smoke failed on chat_started 0 -> 1.
+
+    Migration m20261216165408 (task 723) marks stored runs that started;
+    the verifier read that documented backfill as lost data. A run with
+    no sign it started keeps its 0, and a rolled-back store, which never
+    ran the migration, must hold the seeded rows exactly.
+    """
+    done: JsonObject = {"id": "a", "status": "done", "chat_started": 0}
+    replied: JsonObject = {"id": "b", "status": "error", "chat_started": 0}
+    skipped: JsonObject = {"id": "c", "status": "error", "chat_started": 0}
+    reply = Conversation(row={"id": "k"}, messages=[{"role": "assistant", "run_id": "b"}])
+    seeded = replace(_with_runs(_manifest(), done, replied, skipped), conversations=[reply])
+    upgraded = _with_runs(
+        _manifest(), {**done, "chat_started": 1}, {**replied, "chat_started": 1}, skipped
+    )
+    every = _with_runs(
+        _manifest(),
+        {**done, "chat_started": 1},
+        {**replied, "chat_started": 1},
+        {**skipped, "chat_started": 1},
+    )
+    migrated = expected_manifest(seeded, frozenset({STARTED_RUN_BACKFILL})).run_history
+    rolled_back = expected_manifest(seeded, frozenset()).run_history
+    assert all(item.ok for item in run_history_checks(migrated, upgraded.run_history))
+    assert any(
+        not item.ok and "id c: field chat_started" in item.detail
+        for item in run_history_checks(migrated, every.run_history)
+    )
+    assert all(item.ok for item in run_history_checks(rolled_back, seeded.run_history))
+    assert not all(item.ok for item in run_history_checks(rolled_back, upgraded.run_history))
