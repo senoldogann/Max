@@ -63,6 +63,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "contacts_lookup": "used_mac",
     "desktop_act": "used_mac",
     "desktop_apps": "used_mac",
+    "desktop_clipboard_read": "used_mac",
+    "desktop_clipboard_write": "used_mac",
     "desktop_look": "used_mac",
     "desktop_point": "used_mac",
     "desktop_search": "used_mac",
