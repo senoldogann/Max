@@ -340,20 +340,16 @@ final class ApprovalNotifier: NSObject {
         }
     }
 
-    /// An allow on this Mac, whose proof key is enrolled at launch, asks
-    /// for Touch ID when maxd answers 403 `needs_device_proof`, naming
-    /// what it approves; a deny never does. A failed or cancelled proof
-    /// leaves the approval pending, drops any queued entry, posts the
-    /// failure notice and opens the Approvals panel. The Mac is the
-    /// local device, so maxd never answers it `needs_device_key`.
-    /// Only a decision that could not reach maxd or was refused with a
-    /// 426 queues, as on the iPhone; any other refusal drops the entry
-    /// and posts the failure notice, except a 409, which is final and
-    /// silent. `approvalDecisionFailureOutcome` sorts the failure into
-    /// queue, panel, already decided or notice (`reportDecisionFailure`).
+    /// Approving is bearer-only (task 717): no proof, no signing and no
+    /// Touch ID prompt, for allow and deny alike. Only a decision that
+    /// could not reach maxd or was refused with a 426 queues, as on the
+    /// iPhone; any other refusal drops the entry and posts the failure
+    /// notice, except a 409, which is final and silent.
+    /// `approvalDecisionFailureOutcome` sorts the failure into queue,
+    /// panel, already decided or notice (`reportDecisionFailure`).
     /// Returns the queue outcome for the caller. An allow is sent only
     /// when the approval offers it (`notificationAllowDecision`), checked
-    /// before any proof starts, on the queued path too.
+    /// on the queued path too.
     private func send(
         _ decision: QueuedApprovalDecision, with client: MaxClient, fromQueue: Bool = false
     ) async -> ApprovalDecisionSendOutcome {
@@ -365,29 +361,13 @@ final class ApprovalNotifier: NSObject {
             decisionCount += 1
             return blocked
         }
-        let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         do {
-            _ = try await flow.deciding(
-                approvalID: decision.approvalID,
-                allow: decision.allow,
-                reason: approvalDecisionReason(summary: decision.summary),
-                send: { [client] proof in
-                    try await client.decideApproval(
-                        id: decision.approvalID, allow: decision.allow, proof: proof
-                    )
-                }
+            _ = try await decideApprovalByBearer(
+                client: client, id: decision.approvalID, allow: decision.allow
             )
             removeFailureNotice(approvalID: decision.approvalID)
             decisionCount += 1
             return .delivered
-        } catch let failure as DeviceProofFailure {
-            logger.warning(
-                "approval allow needs a device proof that failed: \(String(describing: failure), privacy: .public)"
-            )
-            await postFailure(.couldNotSend, approvalID: decision.approvalID)
-            openApprovals(approvalID: decision.approvalID)
-            decisionCount += 1
-            return .refused
         } catch {
             logger.warning(
                 "approval decision failed: \(error.localizedDescription, privacy: .public)"

@@ -109,10 +109,10 @@ final class PolicyPresentationTests: XCTestCase {
             category(.desktopControl, .inherit, askRisky: .allow, fullAuto: .allow),
         ])
         let missing = Permissions(
-            accessibility: .denied, screenRecording: .granted, automation: []
+            accessibility: .denied, screenRecording: .granted, automation: [], escStop: nil
         )
         let granted = Permissions(
-            accessibility: .granted, screenRecording: .granted, automation: []
+            accessibility: .granted, screenRecording: .granted, automation: [], escStop: nil
         )
         XCTAssertTrue(
             policyShowsAccessibilityWarning(policy: policy, permissions: missing)
@@ -139,7 +139,8 @@ final class PolicyPresentationTests: XCTestCase {
     func testGrantRowsHideAutomationOnThePhone() {
         let permissions = Permissions(
             accessibility: .granted, screenRecording: .denied,
-            automation: [Permissions.Automation(bundleID: "com.example.App", status: .denied)]
+            automation: [Permissions.Automation(bundleID: "com.example.App", status: .denied)],
+            escStop: nil
         )
         XCTAssertEqual(
             policyGrantRows(permissions, surface: .phone, appNames: [:]).map(\.id),
@@ -156,7 +157,7 @@ final class PolicyPresentationTests: XCTestCase {
         let permissions = Permissions(
             accessibility: .granted, screenRecording: .granted,
             automation: [Permissions.Automation(bundleID: "com.apple.MobileSMS", status: .granted)],
-            fullDiskAccess: .granted
+            fullDiskAccess: .granted, escStop: nil
         )
         XCTAssertEqual(
             policyGrantRows(permissions, surface: .phone, appNames: [:]).map(\.id),

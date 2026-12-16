@@ -27,6 +27,52 @@ final class MemoryDocumentTests: XCTestCase {
         XCTAssertNil(soul.budgetBytes)
     }
 
+    func testIdentityDecodesAndItsNameLineIsTheOneSource() throws {
+        let wire = """
+        {"file":"identity","content":"# IDENTITY.md\\n\\n- **Name:** Pax\\n","sha256":"abc",
+         "bytes":30,"budget_bytes":null,"updated_at":"2026-12-10T04:30:55Z"}
+        """
+        let identity = try JSONDecoder().decode(MemoryDocument.self, from: Data(wire.utf8))
+        XCTAssertEqual(identity.file, .identity)
+        XCTAssertNil(identity.budgetBytes)
+        XCTAssertEqual(identityName(content: identity.content), "Pax")
+        XCTAssertEqual(identityName(content: "**Name:** Pax\n"), "Pax")
+        XCTAssertNil(identityName(content: "- **Name:**\n"))
+        XCTAssertNil(identityName(content: "- **Name:** _(pick one)_\n"))
+        XCTAssertNil(identityName(content: "# IDENTITY.md\n"))
+        XCTAssertEqual(
+            withIdentityName(content: identity.content, name: "Max"),
+            "# IDENTITY.md\n\n- **Name:** Max\n"
+        )
+        XCTAssertEqual(
+            identityName(content: withIdentityName(content: "# IDENTITY.md\n", name: "Pax")),
+            "Pax"
+        )
+    }
+
+    /// Found by review-423: the panel showed the first file's issue with no document, so an
+    /// engine too old for IDENTITY.md put "update Max" over Soul's or Memory's real error.
+    func testLoadFailureIsTheRealErrorNotTheUpdateNotice() {
+        let tooOld = MemoryLoadState(
+            hasDocument: false, issue: "update", working: false, unsupported: true
+        )
+        let failed = MemoryLoadState(
+            hasDocument: false, issue: "offline", working: false, unsupported: false
+        )
+        let loaded = MemoryLoadState(
+            hasDocument: true, issue: nil, working: false, unsupported: false
+        )
+        XCTAssertEqual(memoryLoadFailure([tooOld, failed, loaded]), "offline")
+        XCTAssertNil(memoryLoadFailure([tooOld, loaded, loaded]))
+        let identityFailed = MemoryLoadState(
+            hasDocument: false, issue: "timed out", working: false, unsupported: false
+        )
+        XCTAssertEqual(memoryLoadFailure([identityFailed, failed, loaded]), "timed out")
+        var retrying = failed
+        retrying.working = true
+        XCTAssertNil(memoryLoadFailure([tooOld, retrying, loaded]))
+    }
+
     func testFirstLineSkipsBlanksAndHeadingMarks() {
         XCTAssertEqual(memoryFirstLine(content: "# Soul\n\nWords."), "Soul")
         XCTAssertEqual(memoryFirstLine(content: "\n  Plain words.  \nMore"), "Plain words.")

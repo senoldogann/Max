@@ -138,10 +138,11 @@ public struct ShareInbox: Sendable {
         return try Data(contentsOf: folder(for: payload.id).appending(path: file.storedName))
     }
 
-    /// A stored name stays in its folder and never shadows the payload.
+    /// A stored name stays in its folder and never shadows the payload
+    /// or its drain state.
     static func isSafeStoredName(_ name: String) -> Bool {
         !name.isEmpty && !name.contains("/") && name != "." && name != ".."
-            && name != "payload.json"
+            && name != "payload.json" && name != "drain.json"
     }
 
     /// Drops a payload and its files, after the app has sent it.
@@ -149,7 +150,9 @@ public struct ShareInbox: Sendable {
         try? FileManager.default.removeItem(at: folder(for: payload.id))
     }
 
-    private func folder(for id: UUID) -> URL {
+    /// Internal: the drain state beside the payload lives here too
+    /// (ShareDrainState.swift).
+    func folder(for id: UUID) -> URL {
         directory.appending(path: id.uuidString, directoryHint: .isDirectory)
     }
 }
