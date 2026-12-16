@@ -21,6 +21,9 @@ final class MacFrameTokenTests: XCTestCase {
         XCTAssertEqual(MaxTheme.Spacing.macStatusPillMaxWidth, 320)
         XCTAssertEqual(MaxTheme.Spacing.phoneStatusPillMaxWidth, 240)
         XCTAssertEqual(MaxTheme.Spacing.macTranscriptTopInset, 60)
+        // Task 670: Mac content-page rows are at least the 28 pt Mac
+        // control size, macOS standard density.
+        XCTAssertEqual(MaxTheme.Spacing.macRowMinHeight, 28)
         // The reading column the chat already centers in is the chat column.
         XCTAssertEqual(MaxReadableColumn.width, MaxTheme.Spacing.chatColumnWidth)
     }
@@ -39,6 +42,21 @@ final class MacFrameTokenTests: XCTestCase {
         XCTAssertEqual(MaxTheme.Shadow.modalRadius, 32)
         XCTAssertEqual(MaxTheme.Shadow.modalY, 12)
         XCTAssertEqual(MaxTheme.Shadow.modalScrimOpacity, 0.32)
+    }
+
+    /// Task 670 (design pass 536 #12): the Mac styles keep their base
+    /// sizes at the default Dynamic Type size and scale relative to the
+    /// closest system style; the shared styles are system styles and
+    /// carry no fixed base.
+    func testMacTypeBaseSizesAndScalingStyles() {
+        XCTAssertEqual(MaxTheme.TextStyle.macPageTitle.baseSize, 34)
+        XCTAssertEqual(MaxTheme.TextStyle.macPageTitle.scalingStyle, .largeTitle)
+        XCTAssertEqual(MaxTheme.TextStyle.macChatBody.baseSize, 16)
+        XCTAssertEqual(MaxTheme.TextStyle.macChatBody.scalingStyle, .body)
+        XCTAssertNil(MaxTheme.TextStyle.body.baseSize)
+        XCTAssertNil(MaxTheme.TextStyle.body.scalingStyle)
+        XCTAssertNil(MaxTheme.TextStyle.screenTitle.baseSize)
+        XCTAssertNil(MaxTheme.TextStyle.screenTitle.scalingStyle)
     }
 
     /// Step 2 (chat dress): `macChatBody` is 16 pt at 1.45 line height,

@@ -70,7 +70,7 @@
       "clip": "animations/ask_risky/ask_risky-alpha.mov",
       "source": "flow/ask_risky-v2-alpha.mov",
       "loop": true,
-      "accent_token": "badgeYellow",
+      "accent_token": "statusAmber",
       "when_to_use": "Run paused at the approval gate waiting for owner confirmation."
     },
     "schedule_run": {
@@ -105,7 +105,7 @@
       "clip": "animations/goal_achieved/goal_achieved-alpha.mov",
       "source": "flow/goal_achieved-v3-alpha.mov",
       "loop": false,
-      "accent_token": "badgeYellow",
+      "accent_token": "statusAmber",
       "when_to_use": "One-shot victory crown when a Goal transitions to done or a major milestone finishes."
     },
     "blocked": {

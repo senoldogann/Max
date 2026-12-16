@@ -15,6 +15,7 @@ import uvicorn
 from websockets.asyncio.client import connect
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.live.desktop import DesktopLiveHub
 from maxd.live.desktop_capture import DesktopCapture, DesktopLiveError
 from maxd.live.desktop_frames import DesktopPicture
@@ -91,6 +92,36 @@ async def _serve(
             await asyncio.wait_for(task, HANG_GUARD_SECONDS)
 
 
+class _StallLogged(logging.Handler):
+    """Sets an asyncio event when the window logs ``desktop_stalled``."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop, stalled: asyncio.Event) -> None:
+        super().__init__(logging.INFO)
+        self._loop = loop
+        self._stalled = stalled
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.getMessage() == "desktop_stalled":
+            self._loop.call_soon_threadsafe(self._stalled.set)
+
+
+@asynccontextmanager
+async def _stall_event() -> AsyncGenerator[asyncio.Event]:
+    """Yield an event that is set once the host logs that a viewer's window
+    stalled: five pictures unacknowledged for ``DESKTOP_STALL_SECONDS``."""
+    stalled = asyncio.Event()
+    logger = logging.getLogger("maxd.live.desktop_window")
+    previous_level = logger.level
+    handler = _StallLogged(asyncio.get_running_loop(), stalled)
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    try:
+        yield stalled
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(previous_level)
+
+
 def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -100,15 +131,20 @@ def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
         async with (
             _serve(tmp_path, monkeypatch, _ticker_hub()) as (endpoint, token),
             connect(
-                endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "3"}
+                endpoint,
+                proxy=None,
+                max_queue=1,
+                additional_headers={"X-Max-API": str(API_VERSION)},
             ) as websocket,
             asyncio.timeout(HANG_GUARD_SECONDS),
+            _stall_event() as stalled,
         ):
             await websocket.send(json.dumps({"token": token}))
             await websocket.send(json.dumps({"watch": "desktop"}))
 
-            # No reads or ACKs for eight seconds; Uvicorn and TCP can accept much more than 5.
-            await asyncio.sleep(8)
+            # No reads or ACKs until the host logs the stall; Uvicorn and TCP can accept
+            # much more than 5.
+            await stalled.wait()
             sequences: list[int] = []
             for _ in range(DESKTOP_WINDOW_FRAMES):
                 wire = await websocket.recv()
@@ -148,16 +184,20 @@ def test_backgrounded_client_that_flushes_gets_a_key(
         async with (
             _serve(tmp_path, monkeypatch, _ticker_hub()) as (endpoint, token),
             connect(
-                endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "3"}
+                endpoint,
+                proxy=None,
+                max_queue=1,
+                additional_headers={"X-Max-API": str(API_VERSION)},
             ) as websocket,
             asyncio.timeout(HANG_GUARD_SECONDS),
+            _stall_event() as stalled,
         ):
             await websocket.send(json.dumps({"token": token}))
             await websocket.send(json.dumps({"watch": "desktop"}))
 
-            # No reads or ACKs for eight seconds; the window fills and the
-            # picture stalls, as in the paused-client test.
-            await asyncio.sleep(8)
+            # No reads or ACKs until the host logs the stall: the window fills
+            # and the picture stalls, as in the paused-client test.
+            await stalled.wait()
             sequences: list[int] = []
             for _ in range(DESKTOP_WINDOW_FRAMES):
                 wire = await websocket.recv()
@@ -216,7 +256,9 @@ def test_last_disconnect_releases_exclusive_capture_before_next_viewer(
             for _ in range(2):
                 released.clear()
                 async with (
-                    connect(endpoint, proxy=None, additional_headers={"X-Max-API": "3"}) as viewer,
+                    connect(
+                        endpoint, proxy=None, additional_headers={"X-Max-API": str(API_VERSION)}
+                    ) as viewer,
                     asyncio.timeout(HANG_GUARD_SECONDS),
                 ):
                     await viewer.send(json.dumps({"token": token}))

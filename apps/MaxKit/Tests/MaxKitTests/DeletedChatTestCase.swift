@@ -10,7 +10,8 @@ class DeletedChatTestCase: StaleLoadTestCase {
     /// maxd's own answer for a conversation it does not have.
     let notFound = #"{"detail":"conversation not found"}"#
     /// The version a current engine with the chat queue answers.
-    let versionJSON = #"{"api_version":3,"engine_version":"1.0","chat_queue":true}"#
+    let versionJSON: String =
+        #"{"api_version":\#(ClientVersion.current.apiVersion),"engine_version":"1.0","chat_queue":true}"#
 
     /// One reconnect whose reload of A gets this answer.
     func reconnect(_ session: ChatSession, answering status: Int, body: String) async throws {
@@ -19,10 +20,20 @@ class DeletedChatTestCase: StaleLoadTestCase {
         await settle(reload, "the reconnect ended")
     }
 
-    /// A reconnect that finds A gone, and its leaving with no chat left.
+    /// A reconnect that finds A gone, for a session that holds unsent text:
+    /// it leaves for a new chat without listing the chats.
     func reconnectFindingAGone(_ session: ChatSession) async throws {
         let reload = Task { await session.applyConnectionSignal(.reachable, error: nil, saveCache: true) }
         try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
+        await settle(reload, "the reconnect ended")
+    }
+
+    /// A reconnect that finds A gone, for a session with no unsent text:
+    /// it lists the chats to open the newest, and none is left.
+    func reconnectFindingAGoneListingNoChat(_ session: ChatSession) async throws {
+        let reload = Task { await session.applyConnectionSignal(.reachable, error: nil, saveCache: true) }
+        try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
+        try await held("GET /v1/conversations").answer("[]")
         await settle(reload, "the reconnect ended")
     }
 

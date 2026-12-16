@@ -14,6 +14,7 @@ from typing import Protocol
 from maxd.desktop.ax import AX, attribute, set_timeout
 from maxd.desktop.input import chord, text_chunks
 from maxd.desktop.service import DesktopError
+from maxd.desktop.stop_tap import MAX_INPUT_TAG
 from maxd.desktop.view import AxNode
 
 
@@ -23,6 +24,9 @@ class Events(Protocol):
     kCGEventLeftMouseUp: int
     kCGScrollEventUnitPixel: int
     kCGHIDEventTap: int
+    kCGEventSourceUserData: int
+
+    def CGEventSetIntegerValueField(self, event: object, field: int, value: int) -> None: ...
 
     def CGEventCreateKeyboardEvent(
         self, source: None, keycode: int, down: bool
@@ -49,6 +53,10 @@ class Poster(Protocol):
     def post(self, pid: int, event: object) -> None: ...
 
 
+def tag_max_event(events: Events, event: object) -> None:
+    events.CGEventSetIntegerValueField(event, events.kCGEventSourceUserData, MAX_INPUT_TAG)
+
+
 class PidPoster:
     """Events addressed to the target process; the app may stay behind."""
 
@@ -56,6 +64,7 @@ class PidPoster:
         self._events = events
 
     def post(self, pid: int, event: object) -> None:
+        tag_max_event(self._events, event)
         self._events.CGEventPostToPid(pid, event)
 
 
@@ -70,6 +79,7 @@ class HidPoster:
         self._events = events
 
     def post(self, pid: int, event: object) -> None:
+        tag_max_event(self._events, event)
         self._events.CGEventPost(self._events.kCGHIDEventTap, event)
 
 
@@ -227,14 +237,24 @@ def require_text_field(node: AxNode) -> None:
         raise DesktopError("Type into a focused, editable text field.")
 
 
-def attempt_ax_type(ax: AX, element: object, text: str) -> bool:
+def attempt_ax_type(ax: AX, element: object, text: str, *, direct: bool = False) -> bool:
     """Insert through AXSelectedText; ``True`` when AX handled the type,
-    ``False`` when the field does not implement it and events must do it."""
+    ``False`` when the field does not implement it and events must do it.
+
+    ``direct`` is a paste step: it needs the field itself and must never fall
+    back to a keystroke or the clipboard, so an unsupported field is an error.
+    """
     status = ax.AXUIElementSetAttributeValue(element, "AXSelectedText", text)
     if status == 0:
         return True
     if status in {-25205, -25208}:  # only unsupported attribute / not implemented
+        if direct:
+            raise DesktopError(
+                "This Mac field does not support direct paste. No clipboard was used."
+            )
         return False
+    if direct:
+        raise DesktopError("The Mac field did not confirm the paste. Look again.")
     raise DesktopError("The Mac field did not confirm text entry. Look again.")
 
 

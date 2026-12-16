@@ -164,13 +164,18 @@ def display_origin(url: str) -> str:
 
 
 def target_details(target: ToolTarget) -> JsonObject:
-    return {
+    """The stored target of an approval. A file change keeps its whole review
+    here, in the approval record only: the summary and the API read the card."""
+    details: JsonObject = {
         "host": display_host(target.url),
         "bundle_id": clean_label(target.app_bundle_id, 160),
         "action": clean_label(target.action, 32),
         "role": clean_label(target.role, 32),
         "name": clean_label(target.name, 100),
         "key": clean_label(target.key, 40),
+        # A calendar write's resolved window and its calendar or list name.
+        "when": clean_label(target.when, 80),
+        "place": clean_label(target.place, 100),
         # Do not put typed passwords, card details, or private text in API/event logs.
         "text_length": len(target.text) if target.text is not None else None,
         # Form field names only, never their values.
@@ -189,6 +194,12 @@ def target_details(target: ToolTarget) -> JsonObject:
         "command": target.command or "",
         "cwd": clean_label(target.cwd, 160),
     }
+    if target.file_review is not None:
+        details["file_review"] = {
+            "kind": target.file_review.kind,
+            "body": target.file_review.body,
+        }
+    return details
 
 
 def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
@@ -232,7 +243,7 @@ def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
         # The full command, visibly: a summary that collapses a newline
         # into a space describes a different command (review-424).
         parts.append(f"command {json.dumps(visible_command(raw_command), ensure_ascii=False)}")
-    for field in ("host", "bundle_id", "role", "name", "key"):
+    for field in ("host", "bundle_id", "role", "name", "key", "when", "place"):
         if value := quoted(field):
             parts.append(f"{field.replace('_', ' ')} {value}")
     if isinstance(length := details["text_length"], int):

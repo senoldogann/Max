@@ -1,11 +1,13 @@
-"""Chrome history consent and manual import routes (task 678).
+"""Chrome history consent, import and delete routes (tasks 678, 680).
 
 The tick is its own, off by default, and only the Mac's local device
 may flip it or import; any active device may read the counts-only
-status. The source is fixed server-side to the owner's Chrome user
-data directory and a profile chosen here, never from the client.
-Turning consent off keeps the imported rows: deleting them is task
-680. Answers carry counts and dates only, never a title or address.
+status or delete the snapshot, as it may export the owner's data.
+The source is fixed server-side to the owner's Chrome user data
+directory and a profile chosen here, never from the client. Turning
+consent off keeps the imported rows; deleting removes every row and
+turns the tick off, so history returns only on a fresh tick and
+import. Answers carry counts and dates only, never a title or address.
 """
 
 import json
@@ -19,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict
 
 from maxd.api.auth import require_local_device
-from maxd.browser.profile.import_cookies import ChromeRunningError
+from maxd.browser.profile.errors import ChromeRunningError
 from maxd.browser.profile.import_history import (
     HISTORY_FILE_NAME,
     HistoryConsentError,
@@ -93,6 +95,18 @@ def _set_consent(database_path: Path, enabled: bool) -> ChromeHistoryStatusOut:
     return _status(database_path)
 
 
+def _delete(database_path: Path) -> ChromeHistoryStatusOut:
+    initialize_database(database_path)
+    with closing(connect(database_path)) as connection, connection:
+        connection.execute("DELETE FROM chrome_history")
+        connection.execute(
+            "INSERT INTO chrome_history_consent (id, enabled, updated_at) VALUES (1, 0, ?)"
+            " ON CONFLICT(id) DO UPDATE SET enabled = 0, updated_at = excluded.updated_at",
+            (datetime.now(UTC).isoformat(),),
+        )
+    return _status(database_path)
+
+
 def _source_profile(user_data_dir: Path) -> str:
     """``Default`` when it has a ``History`` file, else the first listed
     profile that does; profile names stay inside the user data dir."""
@@ -141,7 +155,7 @@ def _import(settings: Settings) -> ChromeHistoryImportOut:
 
 
 def register_chrome_history(router: APIRouter, settings: Settings) -> None:
-    """Mount the status, consent and import routes (feature ``chrome_history``).
+    """Mount the status, consent, import and delete routes (``chrome_history``).
 
     Plain ``def`` handlers: the store reads and the import's file work
     run on FastAPI's thread pool, never the event loop.
@@ -151,6 +165,11 @@ def register_chrome_history(router: APIRouter, settings: Settings) -> None:
     def chrome_history_status(response: Response) -> ChromeHistoryStatusOut:
         response.headers.update(_PRIVATE)
         return _status(settings.database_path)
+
+    @router.delete("/v1/privacy/chrome-history")
+    def delete_chrome_history(response: Response) -> ChromeHistoryStatusOut:
+        response.headers.update(_PRIVATE)
+        return _delete(settings.database_path)
 
     @router.put("/v1/privacy/chrome-history/consent")
     def set_chrome_history_consent(
