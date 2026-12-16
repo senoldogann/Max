@@ -157,6 +157,7 @@ class RunLauncher(LauncherEntries):
             self.advances.cancel,
             self._chats.resume_except,
             self._scheduled.take_waiting,
+            self._retry,
         )
 
     def _scheduled_runs(self) -> ScheduledRuns:
