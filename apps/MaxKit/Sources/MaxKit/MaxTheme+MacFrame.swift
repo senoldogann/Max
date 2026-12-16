@@ -18,17 +18,11 @@ extension MaxTheme.Spacing {
     public static let pageColumnWidth: CGFloat = 900
     /// The Mac composer's floating pill.
     public static let composerHeight: CGFloat = 64
-    /// The chat list panel the "Chats" pill opens.
-    public static let chatListPanelWidth: CGFloat = 340
-    /// The chat list panel fits its rows between these heights, so two
-    /// chats do not float in the full panel (task 669).
-    public static let chatListPanelMinHeight: CGFloat = 200
-    public static let chatListPanelMaxHeight: CGFloat = 440
     /// The rail avatar's floor, so a small Appearance choice cannot move
     /// its dot and badge off the rail's alignment (task 669).
     public static let railAvatarMinSize: CGFloat = 44
     /// The widest the Mac status pill may grow before its text truncates
-    /// in the middle, so a long line never reaches the "Chats" pill.
+    /// in the middle.
     public static let macStatusPillMaxWidth: CGFloat = 320
     /// The iPhone name pill's cap, stated beside the Mac one (task 669).
     public static let phoneStatusPillMaxWidth: CGFloat = 240
@@ -40,15 +34,6 @@ extension MaxTheme.Spacing {
     /// density. Today's rows are taller (tile, two text lines, row
     /// padding); the floor keeps a short row from collapsing under it.
     public static let macRowMinHeight: CGFloat = 28
-}
-
-/// The chat list panel's height for a measured content height: the
-/// content, clamped to the panel tokens (task 669).
-public func chatListPanelHeight(contentHeight: CGFloat) -> CGFloat {
-    min(
-        max(contentHeight, MaxTheme.Spacing.chatListPanelMinHeight),
-        MaxTheme.Spacing.chatListPanelMaxHeight
-    )
 }
 
 extension MaxTheme.Shadow {

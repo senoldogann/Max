@@ -247,6 +247,31 @@ final class GuardedRoutesTests: XCTestCase {
         XCTAssertEqual(RefusingEngine.requests(host: host), ["PATCH /v1/conversations/chat-1"])
     }
 
+    /// Task 870: a kind beyond Calendar and Reminders is never sent to
+    /// an engine that lists only `permission_request`; with
+    /// `permission_request_all` the same call reaches the route.
+    func testNewPermissionKindsNeedPermissionRequestAll() async throws {
+        let (client, host) = RefusingEngine.makeClient()
+        defer { RefusingEngine.release(host: host) }
+        let older = try Self.version(listing: "permission_request")
+        do {
+            _ = try await client.requestPermission(
+                .automation, bundleID: "com.apple.MobileSMS", engine: older
+            )
+            XCTFail("Automation accepted without permission_request_all")
+        } catch let missing as EngineCapabilityMissing {
+            XCTAssertEqual(missing.capability, "permission_request_all")
+        }
+        XCTAssertTrue(RefusingEngine.requests(host: host).isEmpty)
+        let current = try Self.version(listing: "permission_request_all")
+        _ = try? await client.requestPermission(
+            .automation, bundleID: "com.apple.MobileSMS", engine: current
+        )
+        XCTAssertEqual(
+            RefusingEngine.requests(host: host), ["POST /v1/permissions/request"]
+        )
+    }
+
     private func entries() throws -> [Entry] {
         let url = try XCTUnwrap(
             Bundle.module.url(forResource: "guarded-routes", withExtension: "json")

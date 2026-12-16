@@ -40,8 +40,11 @@ final class BrowserProfileClientTests: XCTestCase {
         let (client, requests, host) = HeldEngine.makeEngine()
         defer { HeldEngine.release(host: host) }
 
+        // Swift 6.3.3's region-based isolation checker cannot check the
+        // static fixture read inside the Task closure; evaluate it first.
+        let engine = Self.importingEngine
         let importing = Task {
-            try await client.importChromeSignIns(engine: Self.importingEngine)
+            try await client.importChromeSignIns(engine: engine)
         }
         let arrived = await requests.next("POST /v1/browser/import-chrome")
         let held = try XCTUnwrap(arrived, "the import never reached maxd")
@@ -65,8 +68,11 @@ final class BrowserProfileClientTests: XCTestCase {
         let (client, requests, host) = HeldEngine.makeEngine()
         defer { HeldEngine.release(host: host) }
 
+        // Swift 6.3.3's region-based isolation checker cannot check the
+        // static fixture read inside the Task closure; evaluate it first.
+        let engine = Self.importingEngine
         let opening = Task {
-            try await client.openSignInWindow(engine: Self.importingEngine)
+            try await client.openSignInWindow(engine: engine)
         }
         let arrived = await requests.next("POST /v1/browser/sign-in-window")
         let held = try XCTUnwrap(arrived, "the sign-in window never reached maxd")
