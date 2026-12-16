@@ -79,7 +79,8 @@ struct MacIdeasScreen: View {
                 message: "Max suggests ideas from your goals. Click New ideas to get some now.",
                 action: MaxStateAction(title: "New ideas", isRunning: session.isRefreshing) {
                     Task { await session.refresh() }
-                }
+                },
+                hero: .emptyWonder
             )
             .accessibilityIdentifier("ideas-empty")
         } else {
