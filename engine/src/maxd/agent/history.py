@@ -47,12 +47,15 @@ _SUMMARY_HEADER = "[Summary of earlier turns in this conversation]"
 _DIGEST_HEADER = "[Tool record from that turn]"
 _OMITTED_SUMMARY_LINE = "[earlier summary lines omitted]"
 #: Tools whose record is a fixed line: their arguments and results hold
-#: the owner's mail (addresses, subjects, bodies), which history keeps
-#: none of, as a private run keeps no digest (review-522-r1).
+#: the owner's mail (addresses, subjects, bodies) or imported history
+#: (queries, titles), which history keeps none of, as a private run
+#: keeps no digest (review-522-r1).
 _FIXED_DIGESTS: dict[str, str] = {
     "mail_search": "searched Mail",
     "mail_read": "read one mail",
     "mail_draft": "saved a draft in Mail",
+    # The query and the titles it found are the owner's history (task 679).
+    "history_search": "searched browser history",
 }
 
 
@@ -68,13 +71,18 @@ class ToolUse:
 
 @dataclass(frozen=True, slots=True)
 class HistoryTurn:
-    """One stored message as history building reads it."""
+    """One stored message as history building reads it.
+
+    ``current`` marks a turn of the input the run answers: the owner
+    message and the corrections steered into it. None of them folds.
+    """
 
     id: str
     role: str
     text: str
     digest: str | None = None
     attachments: tuple[PromptAttachment, ...] = ()
+    current: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,7 +115,7 @@ def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
     """A short record of a run's tool calls, or ``None`` when it made none.
 
     One line per call: the name, its arguments when it had any, and the
-    start of its result, errors marked; a Mail tool gets a fixed line
+    start of its result, errors marked; a fixed-digest tool gets a fixed line
     with no argument or result. Long results and long runs of
     calls are cut, with the cut named, so the record stays a digest and
     never a second copy of the tool output.
@@ -208,8 +216,10 @@ def build_history(
     trusting a summary whose coverage cannot be checked. While the total
     fits ``budget`` nothing folds. Past it, the oldest uncovered turns
     fold one by one until it fits, keeping the newest ``keep_newest``
-    verbatim unless they alone pass the budget; the latest turn never
-    folds. The caller stores the returned summary when ``folded``.
+    verbatim unless they alone pass the budget; the latest turn and every
+    ``current`` turn never fold, so a regenerated answer still receives
+    the question whole when a steered correction is the latest turn
+    (task 740). The caller stores the returned summary when ``folded``.
     """
     covered = -1
     if summary is not None and summary_through is not None:
@@ -226,7 +236,7 @@ def build_history(
         return head + sum(len(message.text) for message in rendered)
 
     folded = False
-    while total() > budget and len(remaining) > 1:
+    while total() > budget and len(remaining) > 1 and not remaining[0].current:
         if len(remaining) <= keep_newest and total() <= budget:
             break
         turn = remaining.pop(0)

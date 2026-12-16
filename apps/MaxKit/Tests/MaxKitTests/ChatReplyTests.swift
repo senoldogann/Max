@@ -39,6 +39,21 @@ final class ChatReplyTests: XCTestCase {
         XCTAssertTrue(snippet.hasSuffix("…"))
     }
 
+    /// The quote names its original, so a tap can scroll to it; a
+    /// journal written before targetID existed decodes with none.
+    func testTheQuoteNamesItsOriginal() throws {
+        let id = UUID()
+        let quote = chatReplyQuote(
+            from: ReplyToOut(messageID: engineMessageID(id), author: "max", snippet: "Hi")
+        )
+        XCTAssertEqual(quote.targetID, id)
+        let old = try JSONDecoder().decode(
+            ChatReplyQuote.self,
+            from: Data(#"{"isOwnerAuthor":false,"snippet":"Hi","initial":"H","deleted":false}"#.utf8)
+        )
+        XCTAssertNil(old.targetID)
+    }
+
     /// Regression for #566 (task 275): card 2 of 3 encodes `option_id` 2.
     func testACardReplyEncodesItsPlaceInTheList() throws {
         let cards = (1...3).map { place in

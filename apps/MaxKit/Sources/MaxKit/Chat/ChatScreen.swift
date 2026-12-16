@@ -199,9 +199,39 @@ public struct ChatScreen: View {
             // The Mac's 1 to 4 answer the newest waiting question, but only
             // while the composer does not hold the keyboard focus.
             .onKeyPress { press in answerWithDigit(press) }
+            // Command-R replies to the most recent replyable message
+            // (task 275), as Reply in Mail does; there is no message
+            // selection to name one. Disabled when there is none, so
+            // the key is never swallowed for nothing, and while the
+            // live viewer or the drawer covers the chat; the in-app
+            // browser sheet is its own window and keeps its reload.
+            .background {
+                #if os(macOS)
+                    Button("") { session.beginReplyToLatestMessage() }
+                        .keyboardShortcut("r", modifiers: .command)
+                        .disabled(
+                            !session.canReplyToLatestMessage || showingLiveViewer
+                                || isBehindDrawer
+                        )
+                        .opacity(0)
+                        .accessibilityLabel(Text(localized("Reply", table: "Push")))
+                        .accessibilityIdentifier("chat-reply-shortcut")
+                #endif
+            }
             // The transcript scrolls under the top chrome and under the composer; the
             // platform soft edge fades rows at both ends instead of cutting them off.
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            #if os(macOS)
+                // The Mac's floating pills overlay the column with no
+                // bar of their own, so the first row rested under them
+                // and the soft top edge had nothing to draw under
+                // (task 682). A clear top bar the pills' height (12 pt
+                // padding, 36 pt pill) reserves the inset and lets the
+                // fade draw. iOS already has its chrome bar.
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    Color.clear.frame(height: 48).allowsHitTesting(false)
+                }
+            #endif
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea
                     .opacity(isBehindDrawer ? 0 : 1)
@@ -292,6 +322,11 @@ public struct ChatScreen: View {
                 ),
                 card: request.status == .pending ? .secret(request.id) : nil
             )
+        case .help(let request):
+            pendingCardTracked(
+                OwnerHelpCard(request: request) { openLiveViewer() },
+                card: request.status == .pending ? .help(request.id) : nil
+            )
         }
     }
 
@@ -352,18 +387,26 @@ public struct ChatScreen: View {
             },
             hoverActions: hoverActions(for: message),
             onSwipeReply: session.canReply(to: message)
-                ? { session.beginReply(to: message) } : nil
+                ? { session.beginReply(to: message) } : nil,
+            onGoToOriginal: { id in goToOriginal(id) }
         )
         .equatable()
         let canReply = session.canReply(to: message)
+        let originalID = message.replyQuote.flatMap { $0.deleted ? nil : $0.targetID }
         bubble
             .modifier(MessageMenu(
-                shown: canReply || session.canRevise(message) || offersReplyActions(message)
+                shown: canReply || originalID != nil || session.canRevise(message)
+                    || offersReplyActions(message)
             ) { messageMenu(message) })
             .accessibilityActions {
                 if canReply {
                     Button(String(localized: "Reply", table: "Push", bundle: .module)) {
                         session.beginReply(to: message)
+                    }
+                }
+                if let originalID {
+                    Button(String(localized: "Go to original", table: "Chat", bundle: .module)) {
+                        goToOriginal(originalID)
                     }
                 }
             }
@@ -381,7 +424,18 @@ public struct ChatScreen: View {
                     MaxIcon.reply.image
                 }
             }
+            #if os(macOS)
+                // Shown so the menu teaches the shortcut; in the chat
+                // itself Command-R replies to the latest message.
+                .keyboardShortcut("r", modifiers: .command)
+            #endif
             .accessibilityIdentifier("chat-message-reply")
+        }
+        if let originalID = message.replyQuote.flatMap({ $0.deleted ? nil : $0.targetID }) {
+            Button { goToOriginal(originalID) } label: {
+                Text(localized("Go to original", table: "Chat"))
+            }
+            .accessibilityIdentifier("chat-message-go-to-original")
         }
         if offersReplyActions(message) {
             Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text", table: "Chat")) }
@@ -410,6 +464,14 @@ public struct ChatScreen: View {
                 Text(localized("Ask again", table: "Chat"))
             }
         }
+    }
+
+    /// Scrolls to a reply's original through the same ask a feed row
+    /// or a push makes; a target no longer in the transcript simply
+    /// does not move.
+    func goToOriginal(_ id: UUID) {
+        session.scrollToMessageID = id
+        session.scrollRequestCount += 1
     }
 
     /// One message with what hangs under it: its time separator above, and
@@ -581,8 +643,8 @@ public struct ChatScreen: View {
 
     /// Characters of reply text that fit one screen of the chat area:
     /// the transcript's height minus the top chrome and the composer,
-    /// the bubble's text width (the lane's 88% cap, at most 520 pt, minus
-    /// its padding), the body line height and an average glyph width.
+    /// the assistant text width (the column minus its margins, no
+    /// bubble padding since task 682), the line height and glyph width.
     /// Bucketed to 50 so a small resize does not re-split every reply.
     /// Before the first measurement, the platform's rough screen.
     private var replyPartBudget: Int {
@@ -598,7 +660,7 @@ public struct ChatScreen: View {
         #else
             let columnWidth = transcriptSize.width
         #endif
-        let bubbleTextWidth = min((columnWidth - 32) * 0.88, 520) - 32
+        let bubbleTextWidth = columnWidth - 32
         let budget = ReplyBubbleSplitter.characterBudget(
             visibleHeight: Double(transcriptSize.height - 240),
             bubbleWidth: Double(bubbleTextWidth),
