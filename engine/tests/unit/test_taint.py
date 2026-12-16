@@ -6,6 +6,13 @@ from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST, asks_when_tainted, taints_conversation
 
 
+def test_every_registered_shell_tool_is_explicitly_untrusted() -> None:
+    """Task 687 relies on the persisted taint before each shell handler."""
+    names = {tool for tool in TOOL_TRUST if tool.startswith("shell_")}
+    assert names == {"shell_run", "shell_poll", "shell_kill"}
+    assert all(TOOL_TRUST[name] == "untrusted" and taints_conversation(name) for name in names)
+
+
 @pytest.mark.parametrize(
     "tool",
     [
@@ -25,6 +32,7 @@ from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST, asks_when_tainted, t
         "browser_upload",
         "calendar_events",
         "reminders_list",
+        "contacts_lookup",
     ],
 )
 def test_untrusted_sources_taint(tool: str) -> None:
@@ -71,15 +79,22 @@ def test_an_unknown_tool_counts_as_untrusted(tool: str) -> None:
 
 @pytest.mark.parametrize(
     "tool",
-    ["memory_append", "memory_write", "goal_create", "goal_update_progress", "schedule_create"],
+    [
+        "memory_append",
+        "memory_write",
+        "goal_create",
+        "goal_update_progress",
+        "schedule_create",
+        "desktop_act",
+    ],
 )
-def test_persistent_writes_ask_only_while_tainted(tool: str) -> None:
+def test_writes_and_desktop_input_ask_only_while_tainted(tool: str) -> None:
     assert asks_when_tainted(tool, True)
     assert not asks_when_tainted(tool, False)
 
 
 @pytest.mark.parametrize(
-    "tool", ["memory_recall", "browser_open", "desktop_act", "goal_list", "schedule_list"]
+    "tool", ["memory_recall", "browser_open", "desktop_look", "goal_list", "schedule_list"]
 )
 def test_other_tools_never_ask_for_taint(tool: str) -> None:
     assert not asks_when_tainted(tool, True)

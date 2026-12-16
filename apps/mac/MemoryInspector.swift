@@ -1,7 +1,7 @@
 import MaxKit
 import SwiftUI
 
-/// The inspector's Soul and Memory panel: the iPhone's two image cards, the shared MaxKit
+/// The inspector's Soul and Memory panel: the iPhone's two compact cards, the shared MaxKit
 /// `MemoryCardView`, stacked in the narrow column. A card opens the shared editor in a sheet on the
 /// same session, so a save updates the card behind it. A load that fails dims the cards and offers
 /// a retry under them, as the iPhone profile does.
@@ -50,6 +50,7 @@ struct MemoryInspector: View {
         }
         .sheet(item: $viewing) { session in
             MemoryDocumentSheet(session: session)
+                .accessibilityIdentifier("memory-viewer-\(session.file.rawValue)")
         }
     }
 

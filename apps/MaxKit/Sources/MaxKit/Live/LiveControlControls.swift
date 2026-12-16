@@ -15,21 +15,25 @@ struct LiveControlControls: View {
     /// What the iPhone keyboard field holds. It is the owner's typing on
     /// its way to the page, kept only here and cleared on hand-back.
     @State private var typedText = ""
-    /// True while the field is cleared by the app, so the clear itself
-    /// sends no backspaces into the page.
-    @State private var clearingField = false
+    #if os(iOS)
+    @FocusState private var keyboardFocused: Bool
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if model.canTakeControl {
                 HStack(spacing: 8) {
                     controlButton("Take control", identifier: "live-take-control") {
-                        Task { await model.takeControl(finishStep: false) }
+                        Task { await model.takeControl(finishStep: model.helpPending) }
                     }
-                    controlButton(
-                        "Finish this step yourself", identifier: "live-finish-step"
-                    ) {
-                        Task { await model.takeControl(finishStep: true) }
+                    // While help waits, taking control already is
+                    // finishing the step: one button, not two.
+                    if !model.helpPending {
+                        controlButton(
+                            "Finish this step yourself", identifier: "live-finish-step"
+                        ) {
+                            Task { await model.takeControl(finishStep: true) }
+                        }
                     }
                 }
             } else if model.canSendInput {
@@ -37,8 +41,11 @@ struct LiveControlControls: View {
                     MaxTheme.text(localized("You have control", table: "Live"), style: .caption)
                         .accessibilityIdentifier("live-you-have-control")
                     Spacer()
-                    controlButton("Hand back", identifier: "live-hand-back") {
-                        clearField()
+                    controlButton(
+                        model.helpPending ? "Continue" : "Hand back",
+                        identifier: "live-hand-back"
+                    ) {
+                        closeKeyboard()
                         Task { await model.handBack() }
                     }
                 }
@@ -53,9 +60,11 @@ struct LiveControlControls: View {
         }
         .onChange(of: model.canSendInput) { _, holding in
             if !holding {
-                clearField()
+                closeKeyboard()
             }
         }
+        .onChange(of: model.controlRunID) { _, _ in closeKeyboard() }
+        .onDisappear { closeKeyboard() }
     }
 
     private func controlButton(
@@ -67,9 +76,7 @@ struct LiveControlControls: View {
             MaxTheme.text(localized(title, table: "Live"), style: .body)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, 12)
-                .background(
-                    MaxTheme.ColorToken.surfaceMuted.color, in: Capsule()
-                )
+                .maxGlassSurface(Capsule(), fill: .surfaceMuted)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -81,19 +88,13 @@ struct LiveControlControls: View {
     /// difference, and Return sends Enter and starts the field again.
     private var keyboardField: some View {
         HStack(spacing: 8) {
-            TextField(localized("Type into the page", table: "Live"), text: $typedText)
+            TextField(localized("Type into the page", table: "Live"), text: keyboardText)
+                .focused($keyboardFocused)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled(true)
                 .textInputAutocapitalization(.never)
                 .submitLabel(.return)
                 .onSubmit { submitField() }
-                .onChange(of: typedText) { old, new in
-                    if clearingField {
-                        clearingField = false
-                        return
-                    }
-                    model.sendInput(liveTextDeltaEvents(from: old, to: new))
-                }
                 .accessibilityIdentifier("live-keyboard-field")
             controlButton("Enter", identifier: "live-key-enter") {
                 submitField()
@@ -102,15 +103,30 @@ struct LiveControlControls: View {
         }
     }
 
+    // Only edits through the text field travel. Clearing local state for
+    // Enter, hand-back or reconnect is not a remote deletion.
+    private var keyboardText: Binding<String> {
+        Binding(
+            get: { typedText },
+            set: { new in
+                guard model.canSendInput else { return }
+                let events = liveTextDeltaEvents(from: typedText, to: new)
+                typedText = new
+                model.sendInput(events)
+            }
+        )
+    }
+
     private func submitField() {
         model.sendInput([.key("Enter")])
-        clearField()
+        typedText = ""
     }
     #endif
 
-    private func clearField() {
-        guard !typedText.isEmpty else { return }
-        clearingField = true
+    private func closeKeyboard() {
+        #if os(iOS)
+        keyboardFocused = false
+        #endif
         typedText = ""
     }
 }

@@ -20,6 +20,7 @@ from maxd.net.fetch import FetchAuthorizer
 from maxd.rich_items import (
     MAX_CARDS,
     MAX_CARDS_PER_CALL,
+    MAX_FALLBACK,
     MAX_PRICE,
     MAX_SUBTITLE,
     MAX_TITLE,
@@ -27,7 +28,10 @@ from maxd.rich_items import (
     Card,
     CardImage,
     CardsItem,
+    MessageItem,
+    card_fallback_lines,
     cards_item,
+    items_overflow,
 )
 
 DESCRIPTION = (
@@ -91,6 +95,27 @@ def _card(payload: _CardIn, image: CardImage | None) -> Card:
     )
 
 
+def _budget_refusal(presented: Sequence[MessageItem], cards: list[Card]) -> str | None:
+    """Why ``cards`` cannot join the reply, or ``None`` when they fit (task 762).
+
+    Their plain lines must fit one item's fallback, and the item must fit
+    what the stored reply can still hold, or it would be dropped there.
+    """
+    lines = len(card_fallback_lines(cards))
+    if lines > MAX_FALLBACK:
+        return (
+            f"Not shown: these cards' plain lines take {lines} characters, past the "
+            f"{MAX_FALLBACK} one call holds. Send fewer cards per call or shorter links."
+        )
+    over = items_overflow(presented, cards_item("call_budget", cards))
+    if over > 0:
+        return (
+            f"Not shown: these cards are {over} bytes past what this reply can still hold. "
+            "Send fewer cards or shorter links, or name the rest in the reply text."
+        )
+    return None
+
+
 class PresentItems:
     """The typed tool that puts result cards on the run's reply.
 
@@ -118,7 +143,17 @@ class PresentItems:
         shown = sum(len(item.cards) for item in run.activity.items() if isinstance(item, CardsItem))
         if shown + len(payload.items) > MAX_CARDS:
             return ToolResult("A reply holds at most 20 cards.", True)
+        refusal = _budget_refusal(
+            run.activity.items(), [_card(item, None) for item in payload.items]
+        )
+        if refusal is not None:
+            return ToolResult(refusal, True)
         cards = await self._cards(run, payload.items)
+        # Pictures add a little, and other items may have joined while they
+        # were fetched: checked again so nothing acknowledged is dropped.
+        refusal = _budget_refusal(run.activity.items(), cards)
+        if refusal is not None:
+            return ToolResult(refusal, True)
         # The id is the entry's identity for the app: the live card and the
         # stored card carry this one, never a position in the array.
         run.activity.add(cards_item(f"call_{token_hex(8)}", cards))

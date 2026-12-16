@@ -1,0 +1,26 @@
+{
+  "name": "file_write",
+  "description": "Create or replace a whole file, up to 10 MiB. Outside the workspace it asks the owner. A replaced file can be put back with file_undo for 24 h.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "title": "Path",
+        "type": "string"
+      },
+      "content": {
+        "maxLength": 10485760,
+        "title": "Content",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "content"
+    ],
+    "title": "FileWriteArgs",
+    "type": "object"
+  }
+}
