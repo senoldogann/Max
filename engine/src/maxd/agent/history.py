@@ -30,10 +30,8 @@ from maxd.providers.base import ChatMessage
 #: Roughly six thousand tokens: room for a long working chat without the
 #: history crowding out the system prompt and the run's own tool results.
 HISTORY_BUDGET_CHARS = 24_000
-#: Newest turns that stay verbatim while folding can reach the budget
-#: without touching them. A single turn larger than the whole budget is
-#: the one exception: the latest turn always travels whole, because it is
-#: the prompt the run must answer.
+#: Reserve this many newest turns when they fit before adding a summary.
+#: The current input (or, by default, the last turn) always travels whole.
 KEEP_NEWEST_TURNS = 12
 #: The stored summary never grows past this; its oldest lines drop first.
 SUMMARY_MAX_CHARS = 6_000
@@ -43,8 +41,8 @@ _DIGEST_ARGUMENTS_CHARS = 100
 _SUMMARY_TURN_CHARS = 200
 _SUMMARY_DIGEST_CHARS = 300
 _SUMMARY_STUB_CHARS = 320
-_SUMMARY_HEADER = "[Summary of earlier turns in this conversation]"
-_DIGEST_HEADER = "[Tool record from that turn]"
+_SUMMARY_PREFIX = "[Summary of earlier turns in this conversation]\n"
+_DIGEST_PREFIX = "\n\n[Tool record from that turn]\n"
 _OMITTED_SUMMARY_LINE = "[earlier summary lines omitted]"
 #: Tools whose record is a fixed line: their arguments and results hold
 #: the owner's mail (addresses, subjects, bodies), which history keeps
@@ -86,8 +84,8 @@ class HistoryTurn:
 class HistoryWindow:
     """The turns one run receives, and the summary state to store.
 
-    ``folded`` says this call folded turns the stored summary did not
-    cover yet, so the caller persists ``summary`` and ``summary_through``.
+    ``folded`` says this call built new summary content, so the caller
+    persists ``summary`` and ``summary_through``.
     """
 
     messages: list[ChatMessage]
@@ -141,10 +139,13 @@ def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
 
 def render_turn(turn: HistoryTurn) -> ChatMessage:
     """One turn as the provider receives it, its tool record attached."""
-    if turn.digest:
-        text = f"{turn.text}\n\n{_DIGEST_HEADER}\n{turn.digest}"
-        return ChatMessage(turn.role, text, turn.attachments)
-    return ChatMessage(turn.role, turn.text, turn.attachments)
+    text = f"{turn.text}{_DIGEST_PREFIX}{turn.digest}" if turn.digest else turn.text
+    return ChatMessage(turn.role, text, turn.attachments)
+
+
+def _turn_size(turn: HistoryTurn) -> int:
+    digest_size = len(_DIGEST_PREFIX) + len(turn.digest) if turn.digest else 0
+    return len(turn.text) + digest_size
 
 
 def _summary_line(turn: HistoryTurn) -> str:
@@ -167,34 +168,58 @@ def _summary_line(turn: HistoryTurn) -> str:
     return line
 
 
-def _cap_summary(summary: str) -> str:
-    """``summary`` within its cap, oldest lines dropped behind a marker.
+def _cap_summary(summary: str, limit: int = SUMMARY_MAX_CHARS) -> str:
+    """Keep whole lines within the cap and mark omissions.
 
-    Lines carrying a tool record or an attachment stub are kept ahead of
-    plain turns: a fact a tool found, and that a file was sent at all,
-    are the parts of an old turn a later run most needs, and they are
-    usually shorter than the prose around them.
+    Prioritize tool records and attachment stubs, then fill with the
+    newest remaining lines. Keep their original order in the result.
     """
-    if len(summary) <= SUMMARY_MAX_CHARS:
+    if len(summary) <= limit:
         return summary
+    size = len(_OMITTED_SUMMARY_LINE)
+    if size > limit:
+        return ""
     lines = summary.split("\n")
     kept: set[int] = set()
-    size = len(_OMITTED_SUMMARY_LINE) + 1
-    passes = ((("[tools:", "[attachments:"), SUMMARY_MAX_CHARS // 2), (("",), SUMMARY_MAX_CHARS))
-    for wanted, limit in passes:
+    passes = ((("[tools:", "[attachments:"), limit // 2), (("",), limit))
+    for wanted, pass_limit in passes:
         for index in range(len(lines) - 1, -1, -1):
             line = lines[index]
-            if index in kept or not any(mark in line for mark in wanted):
+            if index in kept or line == _OMITTED_SUMMARY_LINE:
                 continue
-            if kept and size + len(line) + 1 > limit:
+            if not any(mark in line for mark in wanted):
+                continue
+            cost = len(line) + 1
+            if size + cost > (pass_limit if kept else limit):
                 continue
             kept.add(index)
-            size += len(line) + 1
+            size += cost
     return "\n".join([_OMITTED_SUMMARY_LINE, *(lines[index] for index in sorted(kept))])
 
 
-def _summary_message(summary: str) -> ChatMessage:
-    return ChatMessage("user", f"{_SUMMARY_HEADER}\n{summary}")
+def _reserved_start(
+    turns: Sequence[HistoryTurn], sizes: list[int], budget: int, keep_newest: int
+) -> int:
+    """Start of the protected suffix, which includes the whole current input."""
+    if not turns:
+        return 0
+    start = next((index for index, turn in enumerate(turns) if turn.current), len(turns) - 1)
+    size = sum(sizes[start:])
+    target = max(0, len(turns) - keep_newest)
+    while start > target and size + (cost := sizes[start - 1]) <= budget:
+        start -= 1
+        size += cost
+    return start
+
+
+def _present_summary(summary: str | None, budget: int) -> list[ChatMessage]:
+    """Fit the displayed summary without reducing the stored summary."""
+    if not summary:
+        return []
+    clipped = _cap_summary(summary, min(SUMMARY_MAX_CHARS, budget - len(_SUMMARY_PREFIX)))
+    if not clipped or clipped == _OMITTED_SUMMARY_LINE:
+        return []
+    return [ChatMessage("user", f"{_SUMMARY_PREFIX}{clipped}")]
 
 
 def build_history(
@@ -204,44 +229,35 @@ def build_history(
     budget: int = HISTORY_BUDGET_CHARS,
     keep_newest: int = KEEP_NEWEST_TURNS,
 ) -> HistoryWindow:
-    """The history one run receives from the stored ``turns``.
+    """Keep recent turns verbatim before spending space on a summary.
 
-    ``summary`` and ``summary_through`` are the conversation's stored
-    summary and the id of the last message it covers; turns up to that id
-    are already folded and do not travel again. A watermark that names no
-    stored turn (the message is gone) refolds from scratch rather than
-    trusting a summary whose coverage cannot be checked. While the total
-    fits ``budget`` nothing folds. Past it, the oldest uncovered turns
-    fold one by one until it fits, keeping the newest ``keep_newest``
-    verbatim unless they alone pass the budget; the latest turn and every
-    ``current`` turn never fold, so a regenerated answer still receives
-    the question whole when a steered correction is the latest turn
-    (task 740). The caller stores the returned summary when ``folded``.
+    Reuse a known watermark only before the protected suffix. A watermark
+    inside it could be from an earlier trim: rebuild the summary from the
+    older turns instead of sending any protected turn twice or omitting it.
+    The latest turn and every current turn stay whole even above budget.
     """
+    sizes = [_turn_size(turn) for turn in turns]
+    reserved = _reserved_start(turns, sizes, budget, keep_newest)
     covered = -1
     if summary is not None and summary_through is not None:
         covered = next(
-            (index for index, turn in enumerate(turns) if turn.id == summary_through), -1
+            (index for index, turn in enumerate(turns[:reserved]) if turn.id == summary_through),
+            -1,
         )
     if covered < 0:
         summary, summary_through = None, None
-    remaining = list(turns[covered + 1 :])
-    rendered = [render_turn(turn) for turn in remaining]
-
-    def total() -> int:
-        head = len(_summary_message(summary).text) if summary else 0
-        return head + sum(len(message.text) for message in rendered)
-
-    folded = False
-    while total() > budget and len(remaining) > 1 and not remaining[0].current:
-        if len(remaining) <= keep_newest and total() <= budget:
+    start = covered + 1
+    size = sum(sizes[start:])
+    while start < reserved:
+        summary_size = len(_SUMMARY_PREFIX) + len(summary) if summary else 0
+        if size + summary_size <= budget:
             break
-        turn = remaining.pop(0)
-        rendered.pop(0)
+        turn = turns[start]
+        size -= sizes[start]
+        start += 1
         line = _summary_line(turn)
         summary = _cap_summary(f"{summary}\n{line}" if summary else line)
         summary_through = turn.id
-        folded = True
-    messages = [_summary_message(summary)] if summary else []
-    messages.extend(rendered)
-    return HistoryWindow(messages, summary, summary_through, folded)
+    messages = _present_summary(summary, budget - size)
+    messages.extend(render_turn(turn) for turn in turns[start:])
+    return HistoryWindow(messages, summary, summary_through, start > covered + 1)
