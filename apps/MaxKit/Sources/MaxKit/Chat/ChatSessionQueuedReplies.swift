@@ -41,6 +41,14 @@ extension ChatSession {
         speechBuffer = ""
         pendingReply = .empty
         let language = spokenRuns.removeValue(forKey: runID)
+        if language != nil {
+            speakingRunID = runID
+        }
+        defer {
+            if speakingRunID == runID {
+                speakingRunID = nil
+            }
+        }
         var startedSpeech = false
         var completed = false
         var proposedSkill = false
@@ -57,7 +65,7 @@ extension ChatSession {
                         startedSpeech = true
                         speaker.stop()
                     }
-                    speak(event, language: language)
+                    speak(event, language: language, runID: runID)
                 }
             }
         } catch {

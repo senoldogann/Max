@@ -76,9 +76,13 @@ def test_chat_run_detail_dedupes_tool_names_in_order() -> None:
     assert item.approval_id is None
 
 
-def test_scheduled_run_uses_schedule_prompt_and_clock_icon() -> None:
+def test_scheduled_run_prefers_own_message_over_live_schedule_prompt() -> None:
+    """Task 773: the run's own message names it; editing the schedule
+    later cannot rename a finished run."""
     runs = [_run("s", "done", "2026-12-10T02:00:00+00:00", "sched-1")]
-    items = _items(runs, [], {"s": "stale copy"}, {"sched-1": "Check the inbox every morning"})
+    items = _items(
+        runs, [], {"s": "Check the inbox every morning"}, {"sched-1": "Edited schedule prompt"}
+    )
     assert items[0].kind == "scheduled"
     assert items[0].icon == "clock"
     assert items[0].title == "Check the inbox every morning"
@@ -86,6 +90,14 @@ def test_scheduled_run_uses_schedule_prompt_and_clock_icon() -> None:
     assert items[0].detail == ""
     assert items[0].state == "finished"
     assert items[0].approval_summary is None
+
+
+def test_scheduled_run_falls_back_to_live_schedule_prompt_when_own_message_is_gone() -> None:
+    runs = [_run("s", "done", "2026-12-10T02:00:00+00:00", "sched-1")]
+    items = _items(runs, [], {}, {"sched-1": "Check the inbox every morning"})
+    assert items[0].kind == "scheduled"
+    assert items[0].title == "Check the inbox every morning"
+    assert items[0].title_kind == "prompt"
 
 
 def test_scheduled_run_falls_back_to_the_run_message_when_schedule_is_gone() -> None:
@@ -266,18 +278,28 @@ def test_restarted_chat_run_tells_the_owner_with_the_prompt_as_detail() -> None:
     assert items[0].conversation_id == "conv-r"
 
 
-def test_restarted_scheduled_run_uses_the_schedule_prompt_as_detail() -> None:
+def test_restarted_scheduled_run_uses_its_own_message_as_detail() -> None:
+    """Task 773: a restart shows the prompt the run received, not the
+    schedule's edited prompt."""
     runs = [_run("r", "error", "2026-12-10T02:00:00+00:00", "sched-1")]
     events = [_interrupted(1, "r", INTERRUPTED_MESSAGE)]
     items = _items(
         runs,
         events,
-        {"r": "stale copy"},
-        {"sched-1": "Her sabah gelen kutusunu kontrol et"},
+        {"r": "Her sabah gelen kutusunu kontrol et"},
+        {"sched-1": "Edited next prompt"},
     )
     assert items[0].title == RESTARTED_TITLE
     assert items[0].detail == "Her sabah gelen kutusunu kontrol et"
     assert items[0].conversation_id == "conv-r"
+
+
+def test_restarted_scheduled_run_falls_back_to_schedule_prompt_as_detail() -> None:
+    runs = [_run("r", "error", "2026-12-10T02:00:00+00:00", "sched-1")]
+    events = [_interrupted(1, "r", INTERRUPTED_MESSAGE)]
+    items = _items(runs, events, {}, {"sched-1": "Her sabah gelen kutusunu kontrol et"})
+    assert items[0].title == RESTARTED_TITLE
+    assert items[0].detail == "Her sabah gelen kutusunu kontrol et"
 
 
 def test_owner_stopped_run_does_not_read_as_a_restart() -> None:
@@ -316,7 +338,7 @@ def _resolved(event_id: int, run_id: str, approval_id: str) -> RunEvent:
 def test_scheduled_run_waiting_for_an_approval_shows_the_wait() -> None:
     runs = [_run("s", "running", None, "sched-1")]
     events = [_requested(1, "s", "ap-1", 'Send: click "Send reply"')]
-    items = _items(runs, events, {"s": "stale copy"}, {"sched-1": "Check the inbox"})
+    items = _items(runs, events, {"s": "Check the inbox"}, {"sched-1": "Edited schedule prompt"})
     assert len(items) == 1
     item = items[0]
     assert (item.id, item.kind, item.icon) == ("s", "scheduled", "clock")
