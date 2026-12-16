@@ -14,10 +14,9 @@ A command runs only in a tab carrying the run's marker (a token in
 value of a password, one-time-code, masked or card field leaves the page
 (task 634 review).
 
-Refs (``s1``, ``s2``, …) live in the page's window, in a map kept under
-one property, so a ref given at a read names the same element at the next
-step, and an element that stays on the page keeps its ref. A navigation
-drops them with the page, as a new snapshot in Chrome does.
+Refs (``s1``, ``s2``, …) live in the page's window. A weak map keeps a
+live element's name stable, even while out of view. Only the latest read
+holds elements for a step; a navigation drops both maps with the page.
 
 The script follows Dot's Safari page script (item 1959 of that project);
 this is the same logic, written for Max.
@@ -26,6 +25,7 @@ this is the same logic, written for Max.
 import json
 
 from maxd.json_types import JsonObject
+from maxd.safari.page_read import PAGE_READ
 
 _SCRIPT: str = r"""
 (function (cmd) {
@@ -126,8 +126,7 @@ _SCRIPT: str = r"""
     return clean(element.getAttribute("title"), 160);
   }
 
-  function visible(element) {
-    const box = element.getBoundingClientRect();
+  function visible(element, box) {
     if (box.width <= 0 || box.height <= 0) {
       const tag = element.tagName.toLowerCase();
       const type = (element.type || "").toLowerCase();
@@ -161,14 +160,14 @@ _SCRIPT: str = r"""
     return !parent || view.getComputedStyle(parent).cursor !== "pointer";
   }
 
-  function refOf(element) {
+  function refOf(element, refs) {
     let ref = state.refOf.get(element);
-    if (!ref || state.byRef.get(ref) !== element) {
+    if (!ref || refs.has(ref) || (state.byRef.has(ref) && state.byRef.get(ref) !== element)) {
       state.n += 1;
       ref = "s" + state.n;
       state.refOf.set(element, ref);
-      state.byRef.set(ref, element);
     }
+    refs.set(ref, element);
     return ref;
   }
 
@@ -203,11 +202,11 @@ _SCRIPT: str = r"""
     return masked(element) ? (own + " password").trim() : own;
   }
 
-  function describe(element) {
+  function describe(element, refs) {
     const role = roleOf(element);
     const tag = element.tagName.toLowerCase();
     const item = {
-      ref: refOf(element), role: role, name: nameOf(element, role), tag: clean(tag, 40),
+      ref: refOf(element, refs), role: role, name: nameOf(element, role), tag: clean(tag, 40),
       mark: clean(fieldMark(element), 200)
     };
     const hidden = ["input", "textarea", "select"].includes(tag) || element.isContentEditable ? hiddenValue(element) : false;
@@ -239,24 +238,7 @@ _SCRIPT: str = r"""
     return item;
   }
 
-  function read(limit, textChars) {
-    const items = [];
-    let more = 0;
-    for (const doc of documents()) {
-      for (const element of elementsOf(doc, [])) {
-        const role = roleOf(element);
-        const wanted = role === "heading" || interactive(element, role) || pointerOnly(element);
-        if (!wanted || !visible(element)) continue;
-        if (items.length >= limit) { more += 1; continue; }
-        items.push(describe(element));
-      }
-    }
-    const body = document.body ? document.body.innerText || "" : "";
-    return {
-      url: String(location.href), title: clean(document.title, 300), ready: document.readyState,
-      elements: items, more: more, text: body.slice(0, textChars), text_chars: body.length
-    };
-  }
+__PAGE_READ__
 
   function byRef(ref) {
     const element = state.byRef.get(ref);
@@ -384,7 +366,7 @@ _SCRIPT: str = r"""
     return JSON.stringify({ ok: false, error: clean(String(error && error.message || error), 300) });
   }
 })
-"""
+""".replace("__PAGE_READ__", PAGE_READ)
 
 
 def page_command(command: JsonObject) -> str:

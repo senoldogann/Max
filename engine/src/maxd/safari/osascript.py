@@ -9,6 +9,9 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
+
+from maxd.teardown import finish_teardown, start_or_cleanup
 
 #: How long one ``osascript`` call to Safari may take.
 CALL_TIMEOUT_S = 20.0
@@ -70,14 +73,22 @@ def safari_error(stderr: str, op: str) -> SafariError:
     return SafariError("Safari refused the call.", "refused")
 
 
+async def _reap(process: asyncio.subprocess.Process) -> None:
+    """Stop only our script helper and drain its pipes so a full pipe cannot stall wait()."""
+    if process.returncode is None:
+        with suppress(ProcessLookupError):
+            process.kill()
+    await process.communicate()
+
+
 async def run_safari_script(script: str, argv: tuple[str, ...]) -> str:
-    """Run ``script`` in Swift for Automation and return its printed answer.
+    """Run ``script`` in JavaScript for Automation and return its printed answer.
 
     The script goes in on stdin, and no argument reaches a shell, so a
     page's address never stands in a process list as code.
     """
     try:
-        process = await asyncio.create_subprocess_exec(
+        starting = asyncio.create_subprocess_exec(
             "/usr/bin/osascript",
             "-l",
             "JavaScript",
@@ -87,18 +98,20 @@ async def run_safari_script(script: str, argv: tuple[str, ...]) -> str:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
+        process = await start_or_cleanup(starting, _reap)
     except OSError as error:
         raise SafariError("Max could not run osascript on this Mac.", "unavailable") from error
     try:
         out, err = await asyncio.wait_for(
             process.communicate(script.encode()), timeout=CALL_TIMEOUT_S
         )
-    except TimeoutError:
-        process.kill()
-        await process.wait()
-        raise SafariError(
-            "Safari did not answer: it may be showing a dialog. Look again.", "timeout"
-        ) from None
+    except BaseException as error:
+        await finish_teardown(_reap(process), pending=error)
+        if isinstance(error, TimeoutError):
+            raise SafariError(
+                "Safari did not answer: it may be showing a dialog. Look again.", "timeout"
+            ) from None
+        raise
     if process.returncode != 0:
         raise safari_error(err.decode(errors="replace"), argv[0])
     return out.decode(errors="replace")

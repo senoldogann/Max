@@ -234,7 +234,10 @@ which shifts its index onto a tab of the owner's, is refused as lost; a step nev
 there and still carries the marker, else into a new tab, never over a tab the owner had open. `safari_read`
 returns the tab's address, title, its interactive elements with refs (`s1`, `s2`, … kept in the page's window,
 so a ref survives from one read to the next and dies with the navigation) and the start of its visible text,
-250 elements and 6,000 characters. `safari_act` takes up to ten steps — click, fill, select, check, uncheck,
+250 elements and 6,000 characters. When more elements qualify, the read lists those intersecting the
+viewport first, then fills the remaining slots in document order. Only listed elements are held for steps;
+the weak element-to-ref map lets a control keep its number when it scrolls out of the list and back.
+`safari_act` takes up to ten steps — click, fill, select, check, uncheck,
 press — each naming a ref from the latest read, and returns the page's answer for each and where the tab
 settled. The gate judges every step on the tab's address (room `web_browsing`): an Ask asks, a Block refuses,
 and the read is a gated look, judged again on the address it read when the tab went on since. A step runs only while the tab still shows the address Max read; a tab that

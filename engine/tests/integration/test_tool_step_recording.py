@@ -35,6 +35,8 @@ from maxd.api.run_execute import (
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.diagnostics.current import set_sink, utc_now
+from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink
 from maxd.live.handoff import OwnerControl
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
@@ -54,6 +56,7 @@ from maxd.store.run_queue import MessageRun, enqueue
 from maxd.store.runs import EventPayload
 from maxd.tool_steps import ToolStepEvent, note_step_refusal
 from maxd.web.search import SearchHit
+from maxd.web.search_backend import SearchError
 from support.gates import FullAutoGate
 from support.policy_fixture import PolicyFixture
 from support.progress_fixture import make_launcher, make_settings
@@ -218,6 +221,7 @@ def test_a_web_search_records_one_step_from_the_tool_not_the_stream(tmp_path: Pa
     step = events[1].data
     assert (step["kind"], step["tool"], step["outcome"]) == ("web_search", "web_search", "ok")
     assert step["target"] is None
+    assert "error_code" not in step
     assert "secret" not in str(step)
 
 
@@ -367,3 +371,56 @@ def test_two_request_writes_drain_before_terminal(
             await launcher.close()
 
     asyncio.run(asyncio.wait_for(scenario(), HANG_GUARD_SECONDS))
+
+
+class _FailingSearchBackend:
+    def address(self, query: str) -> str:
+        return "https://search.example/?q=private"
+
+    async def search(self, query: str) -> tuple[SearchHit, ...]:
+        del query
+        raise SearchError(
+            "The search engine answered HTTP 202, so there are no results.", "bot_check"
+        )
+
+
+def test_a_failed_web_search_records_its_error_code_on_the_step_and_diagnostics(
+    tmp_path: Path,
+) -> None:
+    fixture = PolicyFixture(tmp_path, 30)
+    run = fixture.run("full_auto")
+    store = RunStore(fixture.settings.database_path)
+
+    def sink(step: ToolStepEvent) -> None:
+        store.append_event(run.run_id, step)
+
+    run.activity.step_sink = sink
+    log_dir = tmp_path / "logs"
+    set_sink(DiagnosticsSink(log_dir, utc_now))
+    registry = WebSearchTools(
+        FullAutoGate(), _FailingSearchBackend(), ignore_untrusted_content
+    ).registry()
+    query = "owner private search query"
+    try:
+        result = asyncio.run(
+            dispatch_tool(run, registry, "web_search", {"query": query}, OwnerControl())
+        )
+    finally:
+        set_sink(None)
+    assert result.is_error
+    assert result.error_code == "bot_check"
+    events = store.list_events(run.run_id, 0)
+    [event] = [item for item in events if item.type == "tool_step"]
+    step = event.data
+    assert (step["outcome"], step["reason"], step["error_code"]) == (
+        "failed",
+        "tool_error",
+        "bot_check",
+    )
+    lines = [json.loads(line) for line in (log_dir / SINK_FILE_NAME).read_text().splitlines()]
+    tool_lines = [line for line in lines if line["kind"] == "tool_step"]
+    assert [(line["tool"], line["outcome"], line["code"]) for line in tool_lines] == [
+        ("web_search", "error", "bot_check")
+    ]
+    assert query not in str(step)
+    assert query not in str(tool_lines)

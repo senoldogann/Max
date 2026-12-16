@@ -10,6 +10,7 @@ Events". Without either, a call says which and where, and nothing is changed.
 """
 
 import asyncio
+import logging
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -43,6 +44,8 @@ from maxd.safari.types import (
     StepReply,
     TabPin,
 )
+
+_LOG = logging.getLogger(__name__)
 
 #: How often a wait reads the tab, and how long a page is given to load.
 POLL_S = 0.25
@@ -309,20 +312,34 @@ class SafariDesk:
         return reply
 
     async def settle(self, run_id: str, text_chars: int, rule: PageRule) -> PlaceReply:
-        """Wait for the tab to settle after a step, at most :data:`SETTLE_S`.
+        """Give probes and pauses three seconds after a step, not a wall-clock cap on cleanup.
 
-        A page that loads is waited for; one whose address and text stay
-        as they were for two reads in a row is taken as it is.
+        Return after two matching loaded reads or the last completed read on expiry.
+        A withheld spawn can add the shared five-second acquisition grace, with its
+        handle reaped on arrival.
         """
-        ends = time.monotonic() + SETTLE_S
-        before = await self.place(run_id, text_chars, rule)
-        while time.monotonic() < ends:
-            await asyncio.sleep(POLL_S)
-            now = await self.place(run_id, text_chars, rule)
-            if now.ready == "complete" and (now.url, now.text) == (before.url, before.text):
-                return now
-            before = now
-        return before
+        before: PlaceReply | None = None
+        clock = asyncio.get_running_loop().time
+        started = clock()
+        deadline = asyncio.timeout_at(started + SETTLE_S)
+        try:
+            async with deadline:
+                before = await self.place(run_id, text_chars, rule)
+                while True:
+                    await asyncio.sleep(POLL_S)
+                    now = await self.place(run_id, text_chars, rule)
+                    if now.ready == "complete" and (now.url, now.text) == (before.url, before.text):
+                        return now
+                    before = now
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+            duration_ms = round((clock() - started) * 1000)
+            if duration_ms > SETTLE_S * 1000:
+                _LOG.warning("safari_settle_cleanup_overran", extra={"duration_ms": duration_ms})
+            if before is None:
+                raise SafariError("Safari did not answer while settling.", "timeout") from None
+            return before
 
     async def _loaded(self, run_id: str, rule: PageRule) -> None:
         """Wait until the run's tab finished loading, at most :data:`LOAD_S`."""
