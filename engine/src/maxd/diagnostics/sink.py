@@ -18,13 +18,14 @@ import logging
 import os
 import threading
 from collections.abc import Callable, Generator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from maxd.diagnostics.lines import LINES, DiagnosticsLine
+from maxd.diagnostics.lines import LINES, DiagnosticsLine, RequestAnswered
+from maxd.diagnostics.request_rollup import RequestRollup
 
 if TYPE_CHECKING:
     from maxd.diagnostics.sources import SourceFile
@@ -70,6 +71,12 @@ class DiagnosticsSink:
         # terminal writes run under ``asyncio.to_thread``), so one write at a
         # time: two writers must not both rotate a full file.
         self._lock = threading.Lock()
+        self._requests = RequestRollup(directory)
+
+    @property
+    def request_rollup(self) -> RequestRollup:
+        """The per-minute rollup of ``request_answered`` lines."""
+        return self._requests
 
     @property
     def failures(self) -> int:
@@ -105,13 +112,18 @@ class DiagnosticsSink:
         """Append ``line`` with its ``at`` and ``kind``; a failure is counted, never raised."""
         if not is_sink_line(line):
             raise TypeError("The sink writes its own line kinds only.")
-        data = self._render(line)
+        now = self._clock()
+        data = self._render(line, now)
         with self._lock:
             try:
                 self._append(data)
             except OSError as error:
                 self._count(error)
                 return
+            if isinstance(line, RequestAnswered):
+                # The request line is already written; a rollup failure must not fail it.
+                with suppress(OSError):
+                    self._requests.record(line, now)
             self._recover()
 
     def count_unwritten(self) -> None:
@@ -119,10 +131,10 @@ class DiagnosticsSink:
         with self._lock:
             self._unbuilt_lines += 1
 
-    def _render(self, line: DiagnosticsLine) -> bytes:
+    def _render(self, line: DiagnosticsLine, now: datetime) -> bytes:
         """One line: ``at``, ``kind``, then the line's own fields."""
         payload: dict[str, object] = {
-            "at": self._clock().astimezone(UTC).isoformat(),
+            "at": now.astimezone(UTC).isoformat(),
             "kind": line_kind(line),
             **asdict(line),
         }
