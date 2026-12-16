@@ -26,7 +26,7 @@ from maxd.notify.payloads import (
     failed_payload,
     finished_payload,
     payload_size,
-    soul_changed_payload,
+    standing_changed_payload,
     with_badge,
 )
 
@@ -160,7 +160,7 @@ def test_a_blocked_run_carries_the_reset_time_outside_the_body() -> None:
 
 
 def test_a_soul_change_has_a_fixed_title_and_no_file_text() -> None:
-    payload = soul_changed_payload("run-1")
+    payload = standing_changed_payload("soul", "run-1")
     assert payload == {
         "aps": {
             "alert": {"title-loc-key": "Max changed its SOUL.md"},
@@ -168,6 +168,21 @@ def test_a_soul_change_has_a_fixed_title_and_no_file_text() -> None:
             "interruption-level": "active",
         },
         "kind": "soul_changed",
+        "run_id": "run-1",
+    }
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_an_identity_change_has_a_fixed_title_and_no_file_text() -> None:
+    """Review-423: an approved IDENTITY.md write notifies like SOUL.md."""
+    payload = standing_changed_payload("identity", "run-1")
+    assert payload == {
+        "aps": {
+            "alert": {"title-loc-key": "Max changed its IDENTITY.md"},
+            "sound": "default",
+            "interruption-level": "active",
+        },
+        "kind": "identity_changed",
         "run_id": "run-1",
     }
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
@@ -299,7 +314,7 @@ def test_a_background_push_omits_the_ids_and_badge_it_has_not_got() -> None:
 
 def test_with_badge_sets_the_badge_on_a_copy_of_the_payload() -> None:
     """Task 334: the badge rides in aps and leaves the built payload alone."""
-    payload = soul_changed_payload("run-1", "conv-1")
+    payload = standing_changed_payload("soul", "run-1", "conv-1")
     badged = with_badge(payload, 3)
     assert _aps(badged)["badge"] == 3
     assert "badge" not in _aps(payload)

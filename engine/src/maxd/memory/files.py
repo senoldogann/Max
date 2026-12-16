@@ -1,10 +1,10 @@
-"""SOUL.md and MEMORY.md in the data dir: seeded from ``defaults/``, read per run.
+"""IDENTITY.md, SOUL.md and MEMORY.md in the data dir: seeded from ``defaults/``, read per run.
 
 The copies in the data dir are the source of truth and the owner may edit
 them while maxd runs, so seeding never overwrites an existing file and
 :meth:`MemoryFiles.read` goes back to disk on every run. Agent writes go
 through the same adapter and replace a file atomically, so a run never
-reads a half-written SOUL.md or MEMORY.md.
+reads a half-written identity, soul or memory file.
 """
 
 import fcntl
@@ -28,12 +28,19 @@ from maxd.private_data import PRIVATE_FILE_MODE, ensure_private_data_dir
 logger = logging.getLogger(__name__)
 
 MEMORY_BUDGET_BYTES = 16 * 1024
+#: IDENTITY.md is a few short lines read into every prompt; a larger write
+#: is refused, never trimmed (review-423).
+IDENTITY_MAX_BYTES = 8 * 1024
 
 DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "defaults"
 
-type MemoryFile = Literal["soul", "memory"]
+type MemoryFile = Literal["identity", "soul", "memory"]
 
-_FILE_NAME_BY_KEY: dict[MemoryFile, str] = {"soul": "SOUL.md", "memory": "MEMORY.md"}
+_FILE_NAME_BY_KEY: dict[MemoryFile, str] = {
+    "identity": "IDENTITY.md",
+    "soul": "SOUL.md",
+    "memory": "MEMORY.md",
+}
 _FILE_NAMES = tuple(_FILE_NAME_BY_KEY.values())
 
 #: Serializes every read-check-replace of a memory file in this process. Tool
@@ -96,11 +103,13 @@ def _keep_nothing(_replaced: bytes) -> None:
 
 @dataclass(frozen=True, slots=True)
 class MemoryContents:
-    """The current text of the owner's SOUL.md and MEMORY.md, with the
-    revision of each, so a later agent write can prove what it read."""
+    """The current text of the owner's IDENTITY.md, SOUL.md and MEMORY.md,
+    with the revision of each, so a later agent write can prove what it read."""
 
+    identity: str
     soul: str
     memory: str
+    identity_revision: str
     soul_revision: str
     memory_revision: str
 
@@ -128,7 +137,7 @@ class MemoryChangedError(Exception):
 
 
 class MemoryFiles:
-    """Adapter over the owner's SOUL.md and MEMORY.md in the data dir."""
+    """Adapter over the owner's IDENTITY.md, SOUL.md and MEMORY.md in the data dir."""
 
     def __init__(self, data_dir: Path, templates_dir: Path) -> None:
         self._data_dir = data_dir
@@ -158,25 +167,30 @@ class MemoryFiles:
                 target.chmod(PRIVATE_FILE_MODE)
 
     def read(self) -> MemoryContents:
-        """Read both files from disk, warning when MEMORY.md is over budget."""
+        """Read the three files from disk, warning when MEMORY.md or IDENTITY.md
+        is over its budget (only the prompt copy is cut)."""
+        identity_bytes = self._read_warning_over("IDENTITY.md", IDENTITY_MAX_BYTES)
         soul_bytes = (self._data_dir / "SOUL.md").read_bytes()
-        memory_path = self._data_dir / "MEMORY.md"
-        memory_bytes = memory_path.read_bytes()
-        if len(memory_bytes) > MEMORY_BUDGET_BYTES:
-            logger.warning(
-                "memory_file_over_budget",
-                extra={
-                    "path": str(memory_path),
-                    "memory_bytes": len(memory_bytes),
-                    "budget_bytes": MEMORY_BUDGET_BYTES,
-                },
-            )
+        memory_bytes = self._read_warning_over("MEMORY.md", MEMORY_BUDGET_BYTES)
         return MemoryContents(
+            identity=identity_bytes.decode("utf-8"),
             soul=soul_bytes.decode("utf-8"),
             memory=memory_bytes.decode("utf-8"),
+            identity_revision=revision_of(identity_bytes),
             soul_revision=revision_of(soul_bytes),
             memory_revision=revision_of(memory_bytes),
         )
+
+    def _read_warning_over(self, name: str, budget: int) -> bytes:
+        """One file's bytes, with ``memory_file_over_budget`` logged past ``budget``."""
+        path = self._data_dir / name
+        data = path.read_bytes()
+        if len(data) > budget:
+            logger.warning(
+                "memory_file_over_budget",
+                extra={"path": str(path), "memory_bytes": len(data), "budget_bytes": budget},
+            )
+        return data
 
     def snapshot(self, file: MemoryFile) -> MemorySnapshot:
         """Read content and modification time from one open file."""

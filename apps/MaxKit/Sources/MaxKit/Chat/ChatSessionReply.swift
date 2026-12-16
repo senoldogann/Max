@@ -63,24 +63,36 @@ extension ChatSession {
         replyTarget = nil
     }
 
-    /// "Buy with Max": replies to the card with "Buy this for me". It sends
-    /// at once when the composer is empty; with text the owner typed, or a
-    /// message under review or edit, the request goes into the composer
-    /// instead, so nothing the owner wrote is replaced. The engine's
-    /// approval gate handles any payment; the app shows no payment UI.
-    public func buyWithMax(_ card: RichCard, in list: CardList, language: String) async {
-        guard conversationID != nil, canCompose, !isReadOnly else { return }
-        replyToCard(card, in: list)
-        guard replyTarget != nil else { return }
+    /// A question choice (task 720): the label goes out as its own
+    /// message replying to the message that asked, never through the
+    /// composer. A draft, an edit in progress, a post under review and
+    /// the attachment chips are left exactly as they were, so choosing
+    /// can never revise the message being edited or send its files.
+    public func answerQuestion(
+        _ question: AskQuestion, option: QuestionOption, in message: ChatMessage
+    ) async {
+        guard let conversationID, canCompose, !isReadOnly, !question.isAnswered,
+              let current = transcript.messages.first(where: { $0.id == message.id }),
+              current.questions.contains(where: { $0.id == question.id && !$0.isAnswered })
+        else { return }
+        await sendCardAction(
+            text: option.label,
+            target: messageReplyTarget(for: current, conversationID: conversationID)
+        )
+    }
+
+    /// "Buy with Max" (task 720): its own message replying to the card,
+    /// sent at once and isolated from the composer, so a typed draft, an
+    /// edit, a post under review and ready attachment chips stay put and
+    /// no unrelated chip rides along. The engine's approval gate handles
+    /// any payment; the app shows no payment UI.
+    public func buyWithMax(_ card: RichCard, in list: CardList) async {
+        guard let conversationID, canCompose, !isReadOnly, !list.messageID.isEmpty
+        else { return }
         let request = String(localized: "Buy this for me", table: "Chat", bundle: .module)
-        switch buyWithMaxAction(
-            draft: draft, isEditing: editingMessageID != nil, isReviewingPost: retryPost != nil
-        ) {
-        case .sendNow:
-            restoreDraft(request, dictated: false)
-            await queueDraft(spoken: false, language: language, slash: nil)
-        case .putInComposer:
-            insertIntoComposer(request)
-        }
+        await sendCardAction(
+            text: request,
+            target: cardReplyTarget(for: card, in: list, conversationID: conversationID)
+        )
     }
 }

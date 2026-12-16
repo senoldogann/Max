@@ -6,6 +6,7 @@ import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 from unittest.mock import Mock
 
 import pytest
@@ -50,9 +51,9 @@ class RetryProbe(ScheduledRetry):
 class StopLauncher(RunLauncher):
     joined: asyncio.Event
 
-    async def stop(self, run_id: str) -> StopOutcome:
+    async def stop(self, run_id: str, *, reason: Literal["owner", "esc_stop"]) -> StopOutcome:
         self.joined.set()
-        return await super().stop(run_id)
+        return await super().stop(run_id, reason=reason)
 
     @property
     def armed(self) -> frozenset[str]:
@@ -97,7 +98,7 @@ class StopCase:
     async def timeout(self) -> PendingRetry:
         await self.begin_timeout()
         self.terminal.release.set()
-        assert await self.launcher.stop(self.run_id) == "stopped"
+        assert await self.launcher.stop(self.run_id, reason="owner") == "stopped"
         [claim] = pending_retries(self.settings.database_path)
         assert self.launcher.armed == {self.run_id}
         return claim
@@ -291,7 +292,7 @@ def test_failed_snapshot_arms_a_claim_committed_after_cancellation(
             assert ids == () and pending_retries(case.settings.database_path) == []
             assert case.launcher.stopping()
             allow_claim.set()
-            assert await case.launcher.stop(case.run_id) == "stopped"
+            assert await case.launcher.stop(case.run_id, reason="owner") == "stopped"
             assert case.launcher.armed == frozenset()
 
         monkeypatch.setattr(scheduled_retry, "claim_scheduled_retry", late_claim)

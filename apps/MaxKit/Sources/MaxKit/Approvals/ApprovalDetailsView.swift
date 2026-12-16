@@ -17,12 +17,6 @@ public struct ApprovalDetailsView: View {
     private let fullText: [ApprovalFullTextRow]
     private let onDecide: ((Bool) -> Void)?
     @Environment(\.locale) private var locale
-    @State private var openRow: OpenRow?
-
-    private struct OpenRow: Identifiable {
-        let index: Int
-        var id: Int { index }
-    }
 
     public init(
         approvalID: String = "", categories: [ApprovalCategory], details: [ApprovalDetail],
@@ -57,6 +51,48 @@ public struct ApprovalDetailsView: View {
             .frame(maxHeight: 180)
             .padding(12)
             .background(MaxTheme.ColorToken.surfaceMuted.color, in: RoundedRectangle(cornerRadius: 16))
+            ApprovalFullTextReader(
+                approvalID: approvalID, details: details, fullText: fullText, onDecide: onDecide
+            )
+        }
+    }
+
+    /// One Category row per category the approval covers, with the
+    /// engine's detail rows around them.
+    private var rows: [ApprovalDetailRow] {
+        approvalCardRows(categories: categories, details: details, fullText: fullText, locale: locale)
+    }
+}
+
+/// The way to read a cut full-text row whole (task 361): one "Read full
+/// text" button per cut row, the sheet it opens, and the caption saying
+/// why Allow rests while a cut row is unread. Shared by the detail rows
+/// and the compact chat card, which folds its rows but never its gate.
+public struct ApprovalFullTextReader: View {
+    private let approvalID: String
+    private let details: [ApprovalDetail]
+    private let fullText: [ApprovalFullTextRow]
+    private let onDecide: ((Bool) -> Void)?
+    @Environment(\.locale) private var locale
+    @State private var openRow: OpenRow?
+
+    private struct OpenRow: Identifiable {
+        let index: Int
+        var id: Int { index }
+    }
+
+    public init(
+        approvalID: String, details: [ApprovalDetail], fullText: [ApprovalFullTextRow],
+        onDecide: ((Bool) -> Void)?
+    ) {
+        self.approvalID = approvalID
+        self.details = details
+        self.fullText = fullText
+        self.onDecide = onDecide
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(cutRows.enumerated()), id: \.offset) { _, entry in
                 Button {
                     openRow = OpenRow(index: entry.index)
@@ -94,12 +130,6 @@ public struct ApprovalDetailsView: View {
                 row: row, details: details, fullText: fullText, onDecide: onDecide
             )
         }
-    }
-
-    /// One Category row per category the approval covers, with the
-    /// engine's detail rows around them.
-    private var rows: [ApprovalDetailRow] {
-        approvalCardRows(categories: categories, details: details, fullText: fullText, locale: locale)
     }
 
     /// The cut full-text rows, each with its index into `fullText`.

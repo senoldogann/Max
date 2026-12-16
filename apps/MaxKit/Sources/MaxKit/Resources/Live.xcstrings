@@ -391,6 +391,22 @@
         }
       }
     },
+    "Nothing live yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing live yet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz canlı bir şey yok"
+          }
+        }
+      }
+    },
     "Open full screen" : {
       "localizations" : {
         "tr" : {

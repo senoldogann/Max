@@ -26,6 +26,41 @@ final class VideoDownload {
     init(staging: URL) { self.staging = staging }
 }
 
+/// A playing view's hold on a cached clip's temporary file
+/// (task 646): while a lease lives, eviction cannot take the file
+/// under the player, and releasing the last lease deletes the
+/// file, as the spec says a video's temporary file goes with its
+/// view. The view releases it in its tear-down; dropping it
+/// without releasing does the same. Main-actor isolated like the
+/// loader that issued it.
+@MainActor
+final class VideoFileLease {
+    let url: URL
+    private let id: String
+    private weak var loader: AttachmentLoader?
+    private var released = false
+
+    init(url: URL, id: String, loader: AttachmentLoader) {
+        self.url = url
+        self.id = id
+        self.loader = loader
+    }
+
+    func release() {
+        guard !released else { return }
+        released = true
+        loader?.releaseVideoLease(id)
+    }
+
+    // Isolated, as in `AttachmentLoader`: the hold is main-actor
+    // state a nonisolated deinit may not touch.
+    isolated deinit {
+        if !released {
+            loader?.releaseVideoLease(id)
+        }
+    }
+}
+
 /// The cache entry to evict next — the oldest not in use — or nil
 /// when the cache is within both bounds or everything in it is in
 /// use (it then shrinks as uses end, never under a reader).
@@ -39,29 +74,31 @@ func videoCacheVictim(
 
 extension AttachmentLoader {
 
-    /// One video attachment's file in the session cache, or nil
-    /// while it loads, when it cannot be had, or when the engine
-    /// does not list `attachments`. The loader owns the file: the
-    /// caller plays it where it is and must not delete it (a share
-    /// or save makes its own copy first). The clip downloads once
-    /// into the cache (at most two files, about 500 MiB, oldest
-    /// not in use evicted; each hand-out makes its clip newest, so
-    /// a playing clip is the last to go); later asks return the
-    /// cached path without downloading again. Concurrent asks
-    /// share one download. Cancelling the calling task stops its
-    /// wait at once, and cancels the download itself when no
-    /// waiter remains. `forceRefresh` bypasses the failure
-    /// memory, for a tap or Try again after a failed load; a
-    /// cached clip is served either way.
+    /// One video attachment's temporary file, leased to the
+    /// calling view, or nil while it loads, when it cannot be
+    /// had, or when the engine does not list `attachments`. The
+    /// lease is a use reservation: later downloads cannot evict
+    /// the file under a playing clip, and releasing the last
+    /// lease deletes it, as the spec says (task 646) — a share or
+    /// save makes its own copy first. While a lease lives, asks
+    /// for the same clip share the cached file (at most two
+    /// files, about 500 MiB, oldest not in use evicted).
+    /// Concurrent asks share one download. Cancelling the calling
+    /// task stops its wait at once, and cancels the download
+    /// itself when no waiter remains. `forceRefresh` bypasses
+    /// the failure memory, for a tap or Try again after a failed
+    /// load; a cached clip is served either way.
     func videoFile(
         id: String, name: String, forceRefresh: Bool = false
-    ) async -> URL? {
+    ) async -> VideoFileLease? {
         pruneExpiredFailures()
         guard !Task.isCancelled else { return nil }
         if forceRefresh { videoFailedAt[id] = nil }
         if let cached = cachedVideoEntry(id) {
+            videoCacheUses[id, default: 0] += 1
+            videoCacheDeleteWhenUnused.remove(id)
             touchVideoCache(id)
-            return cached.url
+            return VideoFileLease(url: cached.url, id: id, loader: self)
         }
         if !forceRefresh, recentlyFailed(videoFailedAt[id]) { return nil }
         guard isAvailable, let download = startVideoDownload(id: id, name: name)
@@ -84,15 +121,25 @@ extension AttachmentLoader {
         guard cached else { return nil }
         // The finished download reserved one cache use for this
         // waiter, so pruning could not evict the clip before it
-        // was handed out; the hand-out itself is the touch that
-        // keeps a playing clip newest.
+        // was handed out; that reservation becomes the lease's
+        // hold for as long as the view plays it (task 646).
         let entry = cachedVideoEntry(id)
-        // No prune on this release: the clip is about to be played,
-        // and the next download or poster prunes instead.
-        releaseVideoCacheUse(id, prune: false)
-        guard !Task.isCancelled, let entry else { return nil }
+        guard !Task.isCancelled, let entry else {
+            releaseVideoLease(id)
+            return nil
+        }
+        videoCacheDeleteWhenUnused.remove(id)
         touchVideoCache(id)
-        return entry.url
+        return VideoFileLease(url: entry.url, id: id, loader: self)
+    }
+
+    /// A playing view went: its hold ends, and the temporary file
+    /// is deleted once no use remains — a poster still drawing
+    /// from it finishes first, and a newer lease cancels the
+    /// deletion by taking the file over.
+    func releaseVideoLease(_ id: String) {
+        videoCacheDeleteWhenUnused.insert(id)
+        releaseVideoCacheUse(id)
     }
 
     /// One video attachment's poster frame, drawn only from a clip
@@ -255,6 +302,7 @@ extension AttachmentLoader {
 
     private func removeCachedVideo(_ id: String) {
         videoCacheOrder.removeAll { $0 == id }
+        videoCacheDeleteWhenUnused.remove(id)
         guard let cached = videoCache.removeValue(forKey: id) else { return }
         videoCacheByteCount -= cached.byteSize
         try? FileManager.default.removeItem(at: cached.url)
@@ -262,8 +310,9 @@ extension AttachmentLoader {
 
     /// Evicts oldest-not-in-use until the cache is within its file
     /// and byte bounds; a cache whose files are all in use stays
-    /// over until a use ends and prunes again.
-    private func pruneVideoCache() {
+    /// over until a use ends and prunes again. Internal so the
+    /// lease tests can drive an eviction without a download.
+    func pruneVideoCache() {
         while let victim = videoCacheVictim(
             order: videoCacheOrder, uses: videoCacheUses,
             fileCount: videoCache.count, byteCount: videoCacheByteCount,
@@ -273,9 +322,19 @@ extension AttachmentLoader {
         }
     }
 
-    private func releaseVideoCacheUse(_ id: String, prune: Bool = true) {
+    /// One use ended: a file whose last view went is deleted now
+    /// that nothing holds it, and the cache prunes back within
+    /// its bounds. Internal for the lease tests, as the prune is.
+    func releaseVideoCacheUse(_ id: String, prune: Bool = true) {
         let uses = (videoCacheUses[id] ?? 1) - 1
-        if uses <= 0 { videoCacheUses[id] = nil } else { videoCacheUses[id] = uses }
+        if uses <= 0 {
+            videoCacheUses[id] = nil
+            if videoCacheDeleteWhenUnused.contains(id) {
+                removeCachedVideo(id)
+            }
+        } else {
+            videoCacheUses[id] = uses
+        }
         if prune { pruneVideoCache() }
     }
 
