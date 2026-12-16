@@ -122,9 +122,5 @@
   {
     "route": "PUT /v1/runs/{run_id}/live-activity-token",
     "capability": "live_activity"
-  },
-  {
-    "route": "DELETE /v1/policy/site-rules/{scheme}/{host}",
-    "capability": "always_allow_site"
   }
 ]
