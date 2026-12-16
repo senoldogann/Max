@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ — full text" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ — full text"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ — tam metin"
+          }
+        }
+      }
+    },
     "Act" : {
       "localizations" : {
         "en" : {
@@ -1025,6 +1041,22 @@
         }
       }
     },
+    "End of the full text. Allow is available." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End of the full text. Allow is available."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam metnin sonu. İzin verilebilir."
+          }
+        }
+      }
+    },
     "File" : {
       "localizations" : {
         "en" : {
@@ -1291,6 +1323,22 @@
         }
       }
     },
+    "Read full text · %lld lines" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read full text · %lld lines"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam metni oku · %lld satır"
+          }
+        }
+      }
+    },
     "Read goals" : {
       "localizations" : {
         "en" : {
@@ -1335,6 +1383,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zamanlamaları okuma"
+          }
+        }
+      }
+    },
+    "Read the full text to allow." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read the full text to allow."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin vermek için tam metni oku."
           }
         }
       }

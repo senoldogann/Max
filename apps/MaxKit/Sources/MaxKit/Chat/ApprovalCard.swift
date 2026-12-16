@@ -95,6 +95,11 @@ public struct ApprovalCard: View {
             if isExpanded {
                 expandedRows
             }
+            ApprovalFullTextReader(
+                approvalID: approval.id, details: approval.details,
+                fullText: approval.fullText,
+                onDecide: { allow in onDecide(allow, allow && approval.scopeOffered ? .once : nil) }
+            )
             if !offersAllow {
                 MaxTheme.text(
                     localized("Max asks about an action this app does not know yet; update this app to allow it.", table: "Chat"),
@@ -150,7 +155,7 @@ public struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(
                 Array(
-                    approvalExpandedRows(details: approval.details, locale: locale)
+                    approvalExpandedRows(details: approval.details, fullText: approval.fullText, locale: locale)
                         .enumerated()
                 ),
                 id: \.offset
@@ -178,6 +183,11 @@ public struct ApprovalCard: View {
         approvalOffersAllow(approval)
     }
 
+    /// Whether every cut full-text row was read whole (task 361).
+    private var fullTextGateOpen: Bool {
+        approvalFullTextGateOpen(approvalID: approval.id, details: approval.details, fullText: approval.fullText)
+    }
+
     private var buttons: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -194,7 +204,11 @@ public struct ApprovalCard: View {
                 ChatCardButton(title: localized("Allow", table: "Shared"), fill: .link, ink: nil) {
                     onDecide(.allow)
                 }
-                .disabled(approval.isDeciding || !offersAllow)
+                .disabled(approval.isDeciding || !offersAllow || !fullTextGateOpen)
+                .accessibilityHint(
+                    fullTextGateOpen
+                        ? Text(verbatim: "") : Text(localized("Read the full text to allow.", table: "Approvals"))
+                )
                 .accessibilityIdentifier("approval-card-allow")
             }
             // The run grant (task 392): only where the engine offered it,
@@ -204,7 +218,7 @@ public struct ApprovalCard: View {
                     title: localized("Allow for this run", table: "Chat"),
                     fill: .surfaceMuted, ink: .textPrimary
                 ) { onDecide(.allowForRun) }
-                .disabled(approval.isDeciding || !offersAllow)
+                .disabled(approval.isDeciding || !offersAllow || !fullTextGateOpen)
                 .accessibilityIdentifier("approval-card-allow-run")
                 MaxTheme.text(
                     localized("Mac control only, until this run ends. Sending, deleting and payments still ask.", table: "Chat"),
@@ -216,7 +230,7 @@ public struct ApprovalCard: View {
                     title: localized("Always allow \(site)", table: "Chat"),
                     fill: .surfaceMuted, ink: .textPrimary
                 ) { onDecide(.alwaysAllowSite) }
-                .disabled(approval.isDeciding)
+                .disabled(approval.isDeciding || !offersAllow || !fullTextGateOpen)
                 .accessibilityIdentifier("approval-card-always-allow-site")
                 MaxTheme.text(
                     localized(
