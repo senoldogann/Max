@@ -131,6 +131,138 @@
         "input_tokens": 1,
         "output_tokens": 2
       }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
+    ],
+    [
+      {
+        "type": "text",
+        "text": "E2E yanıtı: scripted provider çalışıyor."
+      },
+      {
+        "type": "usage",
+        "input_tokens": 1,
+        "output_tokens": 2
+      }
     ]
   ]
 }

@@ -633,6 +633,11 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Asking for Calendar or Reminders access from Mac setup:
     /// `POST /v1/permissions/request`, on the Mac listener only (task 440).
     case permissionRequest = "permission_request"
+    /// Asking for every other grant (Accessibility, Screen Recording,
+    /// Input Monitoring, Contacts, Automation) through the same route:
+    /// an engine before it accepts only Calendar and Reminders there, so
+    /// the Mac app opens System Settings instead of asking (task 870).
+    case permissionRequestAll = "permission_request_all"
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"

@@ -9,7 +9,7 @@ Part of [Max design language](../design.md).
   the segment below, never in the header);
   the avatar level with the close and share circles in the top row (on Schedules the right circle is the
   plus that adds a schedule, mirroring the close circle), the name and connection status
-  under it, then a 44 pt glass capsule segmented bar with 5 icon segments, every glyph in `textPrimary` and the
+  under it, then a 44 pt glass capsule segmented bar with 6 icon segments, every glyph in `textPrimary` and the
   selected one on a 36 pt `surfaceMuted` capsule inside the glass. Each segment starts 16 pt under the bar. Activity: rows
   under "Today", "Yesterday" and date headers (`rowTitle`), each a bare monochrome glyph in the 40 pt
   column with its status dot (none for a chat, blue for scheduled work, destructive for failed), a
