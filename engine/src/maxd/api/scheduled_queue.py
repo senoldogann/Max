@@ -13,6 +13,7 @@ from typing import Literal
 from uuid import uuid4
 
 from maxd.schedules.due import DueSlot
+from maxd.store.scheduled_resumes import QueuedManualResume, ScheduledQueueRows
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ class RunNowCall:
         return f"run_now:{self.key}"
 
 
-type QueueItem = DueSlot | HookCall | RunNowCall
+type QueueItem = DueSlot | HookCall | RunNowCall | QueuedManualResume
 
 
 class ScheduledQueue:
@@ -136,6 +137,25 @@ class ScheduledQueue:
             return
         self._start(item)
 
+    def offer_resume(self, resume: QueuedManualResume) -> None:
+        """Queue a durable resume until a place is available, once per id."""
+        if resume.run_id not in self._running:
+            self._waiting = self._wait_in_line(resume)
+            self.drain()
+
+    def restore(self, rows: ScheduledQueueRows, held: frozenset[str]) -> None:
+        """Recover older scheduled reservations before admitting manual resumes."""
+        resumes, reserved = rows
+        for run_id, schedule_id in reserved:
+            self.track(run_id, schedule_id=schedule_id)
+        for resume in resumes:
+            if resume.conversation_id not in held:
+                self.offer_resume(resume)
+
+    def reservations(self) -> tuple[str, ...]:
+        """Snapshot scheduled run ids on-loop before sending a claim to a worker."""
+        return tuple(self._running)
+
     def track(
         self, run_id: str, due: DueSlot | None = None, schedule_id: str | None = None
     ) -> None:
@@ -160,6 +180,11 @@ class ScheduledQueue:
     def ended(self, run_id: str) -> None:
         """Free the run's place, if it held one, and start the next waiting item."""
         self._due_by_run.pop(run_id, None)
+        self._waiting = tuple(
+            item
+            for item in self._waiting
+            if not isinstance(item, QueuedManualResume) or item.run_id != run_id
+        )
         if self._running.pop(run_id, "absent") != "absent":
             self.drain()
 
@@ -193,9 +218,11 @@ class ScheduledQueue:
         the resume after it start them. A waiting hook call claims no
         slot, so there is nothing to record: it is dropped instead.
         """
-        waiting, self._waiting = self._waiting, ()
+        waiting = self._waiting
+        # These already have run ids. The normal Stop snapshot owns them.
+        self._waiting = tuple(item for item in waiting if isinstance(item, QueuedManualResume))
         for item in waiting:
-            if not isinstance(item, DueSlot):
+            if isinstance(item, (HookCall, RunNowCall)):
                 item.outcome = "dropped"
         return tuple(item for item in waiting if isinstance(item, DueSlot))
 

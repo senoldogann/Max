@@ -259,7 +259,11 @@ def message_id_taken(path: Path, message_id: str | None) -> bool:
 
 
 def claim_next_chat_message(
-    path: Path, conversation_id: str, *, include_scheduled: bool = True
+    path: Path,
+    conversation_id: str,
+    *,
+    include_scheduled: bool = True,
+    reserved_schedules: tuple[str, ...] = (),
 ) -> Run | None:
     """Claim the oldest eligible record, or return an ended stale retry.
 
@@ -278,6 +282,8 @@ def claim_next_chat_message(
         if include_scheduled
         else " AND schedule_id IS NULL"
     )
+    # Only manual scheduled resumes need a prior queue reservation (task 771).
+    reserved = ", ".join("?" for _ in reserved_schedules) or "NULL"
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = cast(
@@ -291,12 +297,14 @@ def claim_next_chat_message(
                 " WHERE id = runs.conversation_id) END"
                 " WHERE rowid = (SELECT rowid FROM runs WHERE conversation_id = ?"
                 f" AND status = 'queued' AND {_QUEUE_OWNER}{scheduled_filter}"
+                f" AND (schedule_id IS NULL OR id IN ({reserved}) OR NOT EXISTS"
+                " (SELECT 1 FROM run_resumes WHERE new_run_id = runs.id AND kind = 'manual'))"
                 " ORDER BY rowid LIMIT 1)"
                 " AND NOT EXISTS (SELECT 1 FROM runs AS running"
                 " WHERE running.conversation_id = runs.conversation_id"
                 " AND running.status = 'running')"
                 f" RETURNING {_RUN_FIELDS}",
-                (conversation_id,),
+                (conversation_id, *reserved_schedules),
             ).fetchone(),
         )
         run = run_from_row(row) if row is not None else None
