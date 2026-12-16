@@ -24,13 +24,22 @@ struct IOSRootSheets: ViewModifier {
     /// A sheet finished dismissing, so a waiting report can present.
     let onSheetDismissed: () -> Void
 
+    /// The profile sheet's item: one identity for every segment, so a
+    /// tab switch changes the content and never re-presents the sheet.
+    private var profileItem: Binding<ProfileSheetItem<ProfileSegmentedBar.Segment>?> {
+        Binding(
+            get: { profileSheetSegment.map { ProfileSheetItem(segment: $0) } },
+            set: { profileSheetSegment = $0?.segment }
+        )
+    }
+
     func body(content: Content) -> some View {
         content
-            .sheet(item: $profileSheetSegment, onDismiss: {
+            .sheet(item: profileItem, onDismiss: {
                 profileSoulFile = nil
                 profileReportSelection = nil
                 onSheetDismissed()
-            }) { segment in
+            }) { item in
                 ProfileSheet(
                     connection: connection,
                     chatSession: chatSession,
@@ -40,7 +49,7 @@ struct IOSRootSheets: ViewModifier {
                     // (task 433, slice 3). The captured item is only
                     // the fallback while the sheet dismisses.
                     segment: Binding(
-                        get: { profileSheetSegment ?? segment },
+                        get: { profileSheetSegment ?? item.segment },
                         set: { profileSheetSegment = $0 }
                     ),
                     initialSoulFile: profileSoulFile,
