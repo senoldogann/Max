@@ -164,7 +164,10 @@ final class ShareDrainCoordinatorTests: XCTestCase {
         await coordinator.drain()
         XCTAssertEqual(inbox.pending(), [])
         log = await fake.log
-        XCTAssertEqual(log.map(\.messageID), [next.id])
+        // A new-chat share logs its chat create before the send; only
+        // the next pairing's own send may appear, never the cleared ones.
+        XCTAssertEqual(log.map(\.kind), ["create", "send"])
+        XCTAssertEqual(log.compactMap(\.messageID), [next.id])
     }
 
     /// Task 673, the erase path mid-drain: the clear cancels
