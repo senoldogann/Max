@@ -505,6 +505,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         engineBuild = try container.decodeIfPresent(String.self, forKey: .engineBuild)
         chatQueue = try container.decodeIfPresent(Bool.self, forKey: .chatQueue)
         pushAvailable = try container.decodeIfPresent(Bool.self, forKey: .pushAvailable)
+        identityFile = try container.decodeIfPresent(Bool.self, forKey: .identityFile)
         features = try container.decodeIfPresent([String].self, forKey: .features)
         attachmentLimits = try? container.decodeIfPresent(
             AttachmentLimitsOut.self, forKey: .attachmentLimits
