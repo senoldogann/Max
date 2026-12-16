@@ -43,6 +43,7 @@ from uuid import uuid4
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
+from maxd.store.transcript_order import Link, interleave
 
 logger = logging.getLogger(__name__)
 
@@ -187,7 +188,10 @@ def _cut(
         raise NotRevisable("a scheduled message cannot be edited or asked again")
     if text is not None and role != "user":
         raise NotRevisable("only your own message can be edited")
-    transcript = _transcript_ids(db, conversation_id)
+    notices = _mail_notices(db, conversation_id)
+    if message_id in notices:
+        raise NotRevisable("there is no message to ask again")
+    transcript = [id_ for id_ in _transcript_ids(db, conversation_id) if id_ not in notices]
     if role == "user":
         _refuse_scheduled_owner(db, conversation_id, message_id)
         return message_id, tuple(transcript[transcript.index(message_id) + 1 :]), None
@@ -196,6 +200,22 @@ def _cut(
         raise NotRevisable("there is no message to ask again")
     _refuse_scheduled_owner(db, conversation_id, owner)
     return owner, tuple(transcript[transcript.index(message_id) :]), run_id
+
+
+def _mail_notices(db: sqlite3.Connection, conversation_id: str) -> set[str]:
+    """The chat's routed Mail reply notices, which no cut removes: a reply
+    is delivered once, and it now places after the turn that drafted it
+    (task 735), where it used to sit above every turn and escape the cut."""
+    rows = cast(
+        "list[tuple[str]]",
+        db.execute(
+            "SELECT m.id FROM messages m WHERE m.conversation_id = ? AND m.run_id IS NULL"
+            " AND m.role = 'assistant' AND json_valid(m.items_json) AND EXISTS (SELECT 1"
+            " FROM json_each(m.items_json) j WHERE json_extract(j.value, '$.type') = 'mail_reply')",
+            (conversation_id,),
+        ).fetchall(),
+    )
+    return {row[0] for row in rows}
 
 
 def _refuse_scheduled_owner(db: sqlite3.Connection, conversation_id: str, owner_id: str) -> None:
@@ -274,8 +294,8 @@ def _transcript_ids(db: sqlite3.Connection, conversation_id: str) -> list[str]:
     """The chat's message ids in transcript order.
 
     The placement ``ConversationStore.list_messages`` shows the owner:
-    unlinked messages first in creation order, then each linked turn
-    by its owner message's row, a steered message between the turn it
+    each linked turn by its owner message's row, unlinked messages
+    among them by creation time (task 735), a steered message between the turn it
     joined and that turn's reply. The cut follows this order, so a
     turn inserted early but placed late is cut with the later turns.
     """
@@ -290,15 +310,17 @@ def _transcript_ids(db: sqlite3.Connection, conversation_id: str) -> list[str]:
     )
     owner_row = {row[4]: row[0] for row in rows if row[2] == "user" and row[4] is not None}
 
-    def placement(row: _TranscriptRow) -> tuple[int, str, str, int, int]:
+    def placement(row: _TranscriptRow) -> Link:
         if row[5] is not None and row[5] in owner_row:
-            return (1, "", "", owner_row[row[5]], 1)
+            return (owner_row[row[5]], 1)
         owner = owner_row.get(row[4]) if row[4] is not None else None
         if owner is None:
-            return (0, row[3], row[1], 0, 0)
-        return (1, "", "", owner, 2 if row[2] != "user" else 0)
+            return None
+        return (owner, 2 if row[2] != "user" else 0)
 
-    return [row[1] for row in sorted(rows, key=placement)]
+    owner_stamps = {row[0]: (row[3], row[1]) for row in rows if row[2] == "user"}
+    ordered = interleave(rows, placement, lambda row: (row[3], row[1]), owner_stamps)
+    return [row[1] for row in ordered]
 
 
 def _delete(db: sqlite3.Connection, message_ids: tuple[str, ...]) -> list[str]:
