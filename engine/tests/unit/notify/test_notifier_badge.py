@@ -6,8 +6,12 @@ a push after nothing waits carries 0.
 """
 
 import asyncio
+import sqlite3
+import threading
 from pathlib import Path
 from typing import cast
+
+import pytest
 
 from maxd.approvals.types import ApprovalRequest
 from maxd.json_types import JsonObject
@@ -98,6 +102,34 @@ def test_a_push_carries_the_count_of_everything_that_waits(tmp_path: Path) -> No
     payload = _push(settings, notifier, sender)
     assert _badge(payload) == 2
     assert read_needs_you(settings.database_path).count == 2
+
+
+def test_a_push_reads_its_store_state_off_the_loop_and_in_one_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, notifier, sender = _notifier(tmp_path)
+    for _ in range(20):
+        _a_blocked_run(settings)
+    threads: list[int] = []
+    real_connect = sqlite3.connect
+
+    def counting(*args: object, **kwargs: object) -> sqlite3.Connection:
+        threads.append(threading.get_ident())
+        return real_connect(*args, **kwargs)  # type: ignore[arg-type]
+
+    async def scenario() -> int:
+        loop_thread = threading.get_ident()
+        monkeypatch.setattr(sqlite3, "connect", counting)
+        notifier.soul_changed("run-1", "conv-1")
+        await notifier.wait_idle()
+        assert len(sender.sent) == 1
+        return loop_thread
+
+    loop_thread = asyncio.run(scenario())
+    assert _badge(sender.sent[0][3]) == 20
+    assert threads
+    assert loop_thread not in threads
+    assert len(threads) <= 5
 
 
 def test_an_approval_push_carries_the_badge_and_it_drops_after_the_decision(tmp_path: Path) -> None:
