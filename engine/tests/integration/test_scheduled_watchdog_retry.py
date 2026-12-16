@@ -111,7 +111,9 @@ def test_scheduled_timeout_retries_once_after_the_terminal_write(
             assert run is not None and run.schedule_id is not None
             chat = run.require_conversation_id()
             due = clock.now() + timedelta(seconds=15)
-            assert pending_retries(settings.database_path) == [PendingRetry(run_id, chat, due)]
+            assert pending_retries(settings.database_path) == [
+                PendingRetry(run_id, chat, run.schedule_id, due)
+            ]
             assert provider.prompts == [_PROMPT]
 
             provider.release(_PROMPT)
