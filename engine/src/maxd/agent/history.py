@@ -19,11 +19,14 @@ The summary is a record of earlier turns, not new instructions; the system
 prompt says so, as it does for the tool record inside an assistant turn.
 """
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from maxd.attachments.records import PromptAttachment
 from maxd.attachments.render import EARLIER, stub_section
+from maxd.json_types import JsonValue
 from maxd.providers.base import ChatMessage
 
 #: Characters of history one run receives, summary and digests included.
@@ -110,6 +113,40 @@ def _collapse(text: str, limit: int) -> str:
 #: Tools whose arguments and results are other people's words or a code.
 _PRIVATE_DIGEST_TOOLS = frozenset({"messages_read", "messages_send", "one_time_code"})
 
+#: The file tools (task 322): their arguments carry file text (content,
+#: old, new) and a read's result is the file itself, fenced. The record
+#: keeps only the path and the text lengths, never the text, so a later
+#: turn cannot replay it and no cut can drop the closing fence
+#: (task 322 security review).
+_FILE_DIGEST_TOOLS = frozenset(
+    {"file_read", "file_list", "file_write", "file_edit", "file_trash", "file_undo"}
+)
+
+
+def _file_digest(use: ToolUse) -> str:
+    """One file tool's record line: name, path, text lengths, outcome."""
+    path = ""
+    lengths: list[str] = []
+    try:
+        parsed = cast(JsonValue, json.loads(use.arguments_json or ""))
+    except json.JSONDecodeError:
+        parsed = None
+    if isinstance(parsed, dict):
+        raw_path = parsed.get("path")
+        if isinstance(raw_path, str):
+            path = _collapse(raw_path, _DIGEST_ARGUMENTS_CHARS)
+        for field in ("content", "old", "new"):
+            value = parsed.get(field)
+            length = parsed.get(f"{field}_length")
+            if isinstance(value, str):
+                lengths.append(f"{field}_length={len(value)}")
+            elif isinstance(length, int):
+                lengths.append(f"{field}_length={length}")
+    call = f"{use.name}({path})" if path else use.name
+    if lengths:
+        call += " " + ", ".join(lengths)
+    return f"- {call} -> {'error' if use.is_error else 'done'}"
+
 
 def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
     """A short record of a run's tool calls, or ``None`` when it made none.
@@ -126,6 +163,9 @@ def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
     for use in uses[:_DIGEST_MAX_ENTRIES]:
         if (fixed := _FIXED_DIGESTS.get(use.name)) is not None:
             lines.append(f"- {use.name} -> {'error' if use.is_error else fixed}")
+            continue
+        if use.name in _FILE_DIGEST_TOOLS:
+            lines.append(_file_digest(use))
             continue
         if use.name in _PRIVATE_DIGEST_TOOLS:
             # Chat text, a recipient or a code never enters the stored and
