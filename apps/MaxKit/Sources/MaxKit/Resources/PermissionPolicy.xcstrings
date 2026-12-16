@@ -369,6 +369,22 @@
         }
       }
     },
+    "Never ask: checking" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never ask: checking"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiç sorma: kontrol ediliyor"
+          }
+        }
+      }
+    },
     "Open System Settings" : {
       "localizations" : {
         "en" : {

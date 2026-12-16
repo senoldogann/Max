@@ -233,7 +233,14 @@ discover it in the diff.
   the app becomes active, plus a throttled refetch from the
   connection watch's poll (every 15 s at most), so toggling on one
   device reaches the other's pill within that bound; a
-  `policy_changed` live event would tighten it but is not built. An older app shows the
+  `policy_changed` live event would tighten it but is not built. A
+  toggle on the same device moves the pill at once through shared
+  indicator state keyed by policy revision, so a stale answer never
+  overwrites a newer one (task 933). The pill is absent only on a
+  verified off (or an engine known not to have the mode): unknown at
+  launch, a failed read, or a verification older than 30 s shows a
+  quiet "Never ask: checking" pill instead, so a mode that may be on
+  is never silent absence. An older app shows the
   stored rows with no pill and a false effective policy; that is the
   accepted mixed-version cost, and its category edits still work under
   the mode. The while-on row lock is presentation only: the engine

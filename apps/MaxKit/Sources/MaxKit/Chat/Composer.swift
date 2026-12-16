@@ -25,10 +25,9 @@ import SwiftUI
 /// leave the accessibility tree one by one and the field gives up the
 /// keyboard, so VoiceOver stays in the drawer (tasks 301 and 656).
 ///
-/// While the Never ask mode is on, its pill stands inside the capsule
-/// at the field's left, after the plus (task 830): the one
-/// always-visible sign that approval cards are off, on iPhone and Mac
-/// alike. It is a state, not a control.
+/// The Never ask pill (on, or checking while unverified) stands
+/// inside the capsule at the field's left (tasks 830, 933): the
+/// always-visible sign approval cards are off, iPhone and Mac.
 public struct Composer: View {
     /// The Mac field's text size, scaling with Dynamic Type from
     /// `macChatBody`'s 16 pt base; on iOS the field keeps the `body`
@@ -75,9 +74,8 @@ public struct Composer: View {
     /// text rule (ready attachments, blocking chips); nil keeps the
     /// text-only rule.
     private let canSend: Bool?
-    /// Whether the Never ask pill shows inside the capsule: the
-    /// policy's mode is known to be on (task 830).
-    private let neverAskOn: Bool
+    /// The Never ask indicator the capsule shows (task 933).
+    private let neverAsk: NeverAskIndicator
     @FocusState private var fieldFocused: Bool
 
     /// - Parameters:
@@ -100,7 +98,7 @@ public struct Composer: View {
     ///   - onRemoveAttachment: Runs for a chip's remove button.
     ///   - onRetryAttachment: Runs for a failed chip's "Try again".
     ///   - canSend: Whether send is offered; nil applies the text-only rule.
-    ///   - neverAskOn: Whether the Never ask pill shows in the capsule.
+    ///   - neverAsk: The Never ask indicator the capsule shows.
     public init(
         text: Binding<String>,
         placeholder: LocalizedStringResource,
@@ -119,7 +117,7 @@ public struct Composer: View {
         onRemoveAttachment: ((UUID) -> Void)? = nil,
         onRetryAttachment: ((UUID) -> Void)? = nil,
         canSend: Bool? = nil,
-        neverAskOn: Bool = false
+        neverAsk: NeverAskIndicator = .hidden
     ) {
         _text = text
         self.placeholder = placeholder
@@ -138,7 +136,7 @@ public struct Composer: View {
         self.onRemoveAttachment = onRemoveAttachment
         self.onRetryAttachment = onRetryAttachment
         self.canSend = canSend
-        self.neverAskOn = neverAskOn
+        self.neverAsk = neverAsk
     }
 
     public var body: some View {
@@ -160,10 +158,10 @@ public struct Composer: View {
                 if showsAttach, let onAttach {
                     attachMenu(onAttach)
                 }
-                if neverAskOn {
+                if neverAsk != .hidden {
                     // Hidden with the field while the drawer covers
                     // the composer, like every control in it.
-                    NeverAskPill()
+                    NeverAskPill(indicator: neverAsk)
                         .accessibilityHidden(isCovered)
                 }
                 focusedField
