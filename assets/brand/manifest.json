@@ -115,5 +115,22 @@
       "accent_token": "destructive",
       "when_to_use": "One-shot alert when a run fails or blocks (locked screen, missing grant, error)."
     }
+  },
+  "companion": {
+    "composer_peek": {
+      "clip": "animations/composer_peek/composer_peek-alpha.mov",
+      "loop": true,
+      "when_to_use": "Miniature plush elf peeking over the composer top edge while the owner types or while paused on patrol."
+    },
+    "composer_walk": {
+      "clip": "animations/composer_walk/composer_walk-alpha.mov",
+      "loop": true,
+      "when_to_use": "Miniature plush elf patrolling left-to-right along the composer top edge while a run is active."
+    },
+    "empty_wonder": {
+      "clip": "animations/empty_wonder/empty_wonder-alpha.mov",
+      "loop": true,
+      "when_to_use": "Calm plush elf cradling a shimmering frosted-glass star on empty states across iPhone and Mac."
+    }
   }
 }

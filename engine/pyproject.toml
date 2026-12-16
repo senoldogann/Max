@@ -98,6 +98,7 @@ pythonpath = ["tests"]
 addopts = ["-m", "not perf and not live"]
 markers = [
     "mac: macOS-only tests",
+    "mac_tcc: macOS tests that need interactive GUI focus or Automation/TCC grants unavailable on headless CI runners",
     "live: calls a real model provider; skipped when it is not set up",
     "perf: speed budget with a real-time bound; deselected unless run with -m perf on a quiet machine",
 ]

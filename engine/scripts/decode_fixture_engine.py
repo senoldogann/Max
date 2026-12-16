@@ -110,11 +110,13 @@ def capture_provider_script(work: Path) -> Path:
             {"type": "text", "text": "Fixture reply before the stop."},
             {"type": "wait", "milliseconds": 30000},
         ],
-        # The revision runs come last so a baseline engine without the
-        # edit routes never consumes them out of order.
+        # Only plain replies after the stop: optional routes must never
+        # consume the approval or ideas turn when a feature is present.
         [{"type": "text", "text": "Fixture revision reply."}],
         [{"type": "text", "text": "Fixture edited reply."}],
         [{"type": "text", "text": "Fixture regenerated reply."}],
+        [{"type": "text", "text": "Fixture located reply."}],
+        [{"type": "text", "text": "Fixture feed reply."}],
     ]
     path = work / "script.json"
     path.write_text(json.dumps(script))

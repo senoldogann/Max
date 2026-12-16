@@ -68,7 +68,8 @@ struct MacFeedScreen: View {
             MaxStateView(
                 icon: .feed, title: "Nothing finished yet",
                 message: "When a schedule runs, its result shows up here.",
-                action: MaxStateAction(title: "Go to Schedules", isRunning: false, perform: onOpenSchedules)
+                action: MaxStateAction(title: "Go to Schedules", isRunning: false, perform: onOpenSchedules),
+                hero: .emptyWonder
             )
             .accessibilityIdentifier("feed-empty")
         } else {

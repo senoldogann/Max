@@ -54,7 +54,8 @@ struct IdeasScreen: View {
                 message: "Max suggests ideas from your goals. Tap New ideas to get some now.",
                 action: MaxStateAction(title: "New ideas", isRunning: session.isRefreshing) {
                     refresh()
-                }
+                },
+                hero: .emptyWonder
             )
             .accessibilityIdentifier("ideas-empty")
         } else {
