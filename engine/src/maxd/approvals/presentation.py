@@ -17,6 +17,7 @@ form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
 """
 
 from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.calendar_card import calendar_write
 from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
 from maxd.approvals.card_rows import category_row as _category
 from maxd.approvals.card_rows import row as _row
@@ -37,7 +38,6 @@ from maxd.approvals.types import (
     ApprovalTitleArgs,
     ApprovalTitleKey,
 )
-from maxd.calendar.logic import MAX_TEXT_CHARS
 from maxd.json_types import JsonObject
 from maxd.memory.diff import LineCounts, change_counts
 
@@ -258,31 +258,6 @@ def _goal(
     )
 
 
-def _calendar_write(
-    category: ApprovalCategory, target: ToolTarget, event: bool
-) -> ApprovalPresentation:
-    """Adding one event or reminder: its title, when, and where it lands.
-
-    The headline names the item so the owner recognizes the request; the
-    When row is built by the engine from the resolved instants, never from
-    the model's words, and the calendar or list row appears only when the
-    owner named one (the default is the Mac's own). A Location row shows
-    where the event happens when one was given (review-429).
-    """
-    return ApprovalPresentation(
-        "calendar_create_event" if event else "calendar_create_reminder",
-        # The whole title the tool accepts, never a cut one (review-429).
-        ApprovalTitleArgs(control=clean_label(target.name, MAX_TEXT_CHARS)),
-        "calendar",
-        _rows(
-            _row("When", clean_label(target.when, 80)),
-            _row("Location", clean_label(target.location, MAX_TEXT_CHARS)),
-            _row("Calendar" if event else "List", clean_label(target.place, MAX_TEXT_CHARS)),
-            _category(category),
-        ),
-    )
-
-
 def _generic(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
     return ApprovalPresentation(
         "generic",
@@ -351,9 +326,9 @@ def approval_presentation(
         case "goal_create" | "goal_update_progress":
             return _goal(category, target, "goal_update")
         case "calendar_create_event":
-            return _calendar_write(category, target, event=True)
+            return calendar_write(category, target, event=True)
         case "reminders_create":
-            return _calendar_write(category, target, event=False)
+            return calendar_write(category, target, event=False)
         case "shell_run":
             return _shell(category, target)
         case "schedule_create" | "schedule_delete":

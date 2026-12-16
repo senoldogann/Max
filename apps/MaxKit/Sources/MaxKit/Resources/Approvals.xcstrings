@@ -833,22 +833,6 @@
         }
       }
     },
-    "Calendar" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Calendar"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Takvim"
-          }
-        }
-      }
-    },
     "Changing settings in %@" : {
       "localizations" : {
         "en" : {

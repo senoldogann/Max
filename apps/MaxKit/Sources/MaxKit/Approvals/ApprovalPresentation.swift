@@ -242,7 +242,8 @@ public func approvalNotificationOffersAllow(_ titleKey: ApprovalTitleKey?) -> Bo
     case .browserOpenSite, .browserReadSite, .browserUseControl, .browserSubmitForm,
         .desktopReadApp, .desktopControlApp, .settingsChange, .goalRead:
         return true
-    case .memoryAppend, .memoryEdit, .goalUpdate, .generic, .unknown, nil:
+    case .memoryAppend, .memoryEdit, .goalUpdate, .calendarCreateEvent, .calendarCreateReminder,
+        .generic, .unknown, nil:
         return false
     }
 }
@@ -310,7 +311,6 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     case "Progress note": key = "Progress note"
     case "When": key = "When"
     case "Location": key = "Location"
-    case "Calendar": key = "Calendar"
     case "List": key = "List"
     case "Timezone": key = "Timezone"
     case "Goal category": key = "Goal category"
@@ -320,6 +320,9 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
         return String(localized: LocalizedStringResource("Risky actions", table: "Schedules", locale: locale, bundle: .module))
     case "Category":
         return String(localized: LocalizedStringResource("Category", table: "Shared", locale: locale, bundle: .module))
+    case "Calendar":
+        // The Permissions table already owns this word (one key, one table per bundle).
+        return String(localized: LocalizedStringResource("Calendar", table: "Permissions", locale: locale, bundle: .module))
     default: key = nil
     }
     guard let key else { return label }
