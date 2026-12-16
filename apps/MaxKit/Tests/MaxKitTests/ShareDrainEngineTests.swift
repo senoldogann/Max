@@ -158,7 +158,8 @@ actor FakeDrainCalls {
     nonisolated var calls: ShareDrainCalls {
         ShareDrainCalls(
             createConversation: { await self.create() },
-            upload: { id, conversationID, _, _ in try await self.upload(id: id, conversationID: conversationID) },
+            upload: { id, conversationID, _, _ in
+                try await self.upload(id: id, conversationID: conversationID) },
             send: { try await self.send(conversationID: $0, text: $1,
                                          messageID: $2, attachmentIDs: $3) })
     }
