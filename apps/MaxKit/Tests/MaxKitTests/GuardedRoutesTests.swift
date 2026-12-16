@@ -230,9 +230,15 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.generateFeedPost(engine: engine)
             }
+        case "GET /v1/message-drafts/{draft_id}":
+            return GuardedCall(request: "GET /v1/message-drafts/draft-1") { client, engine in
+                _ = try await client.messageDraft(id: "draft-1", engine: engine)
+            }
         case "POST /v1/message-drafts/{draft_id}/send":
             return GuardedCall(request: "POST /v1/message-drafts/draft-1/send") { client, engine in
-                _ = try await client.sendMessageDraft(id: "draft-1", engine: engine)
+                _ = try await client.sendMessageDraft(
+                    id: "draft-1", revision: "rev-1", engine: engine
+                )
             }
         case "PUT /v1/message-drafts/{draft_id}":
             return GuardedCall(request: "PUT /v1/message-drafts/draft-1") { client, engine in

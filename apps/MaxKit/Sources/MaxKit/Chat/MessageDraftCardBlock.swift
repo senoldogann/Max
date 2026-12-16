@@ -6,10 +6,7 @@ public struct MessageDraftCardBlock: View {
     private let card: MessageDraftCard
     private let canAct: Bool
     private let onAction: ((MessageDraftAction) async throws -> MessageDraftOut)?
-    @State private var status: MessageDraftStatus = .pending
-    @State private var text: String
-    @State private var editText: String
-    @State private var isEditing = false
+    @State private var review: MessageDraftReviewState
     @State private var isWorking = false
     @State private var errorText: String?
     @FocusState private var editFocused: Bool
@@ -22,15 +19,14 @@ public struct MessageDraftCardBlock: View {
         self.card = card
         self.canAct = canAct
         self.onAction = onAction
-        _text = State(initialValue: card.preview)
-        _editText = State(initialValue: card.preview)
+        _review = State(initialValue: MessageDraftReviewState(card: card))
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             recipientRow
-            if isPending && isEditing {
+            if isPending && review.isEditing {
                 editor
                 editingActions
             } else {
@@ -42,17 +38,18 @@ public struct MessageDraftCardBlock: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("message-draft-error")
             }
-            if status == .sent || status == .discarded { confirmation }
+            if review.status == .sent || review.status == .discarded { confirmation }
         }
         .padding(12)
         .frame(maxWidth: maxWidth, alignment: .leading)
         .chatCardSurface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("message-draft-card")
+        .task(id: "\(card.id):\(canAct)") { await load() }
     }
 
     private var isPending: Bool {
-        if case .pending = status { return true }
+        if case .pending = review.status { return true }
         return false
     }
 
@@ -81,7 +78,7 @@ public struct MessageDraftCardBlock: View {
             .accessibilityIdentifier("message-draft-status")
     }
     private var statusLabel: Text {
-        switch status {
+        switch review.status {
         case .pending:
             return MaxTheme.text(localized("Draft", table: "Chat"), style: .caption, color: .textSecondary)
         case .sent:
@@ -97,7 +94,7 @@ public struct MessageDraftCardBlock: View {
     private var recipientRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             MaxTheme.text(localized("To", table: "Chat"), style: .caption, color: .textSecondary)
-            MaxTheme.verbatim(card.recipient.isEmpty ? "—" : card.recipient, style: .body)
+            MaxTheme.verbatim(review.recipient.isEmpty ? "—" : review.recipient, style: .body)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
@@ -105,14 +102,14 @@ public struct MessageDraftCardBlock: View {
         .accessibilityIdentifier("message-draft-to")
     }
     private var preview: some View {
-        MaxTheme.verbatim(text, style: .body, color: .textPrimary)
-            .lineLimit(6)
+        MaxTheme.verbatim(review.text, style: .body, color: .textPrimary)
+            .lineLimit(review.isLoaded ? nil : 6)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
             .accessibilityIdentifier("message-draft-preview")
     }
     private var editor: some View {
-        TextEditor(text: $editText)
+        TextEditor(text: $review.editText)
             .font(MaxTheme.TextStyle.body.font)
             .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
             .scrollContentBackground(.hidden)
@@ -131,12 +128,20 @@ public struct MessageDraftCardBlock: View {
         HStack(spacing: 8) {
             actionButton(
                 accentText(localized("Send", table: "Shared")),
-                fill: Color(pair: tokens.accent), identifier: "message-draft-send"
-            ) { perform(.send) }
+                fill: Color(pair: tokens.accent), identifier: "message-draft-send",
+                disabled: review.sendRevision == nil
+            ) {
+                guard let revision = review.sendRevision else { return }
+                perform(.send(revision: revision))
+            }
             actionButton(
                 softText(localized("Edit", table: "Shared")),
-                fill: MaxTheme.ColorToken.surfaceMuted.color, identifier: "message-draft-edit"
-            ) { editText = text; errorText = nil; isEditing = true }
+                fill: MaxTheme.ColorToken.surfaceMuted.color, identifier: "message-draft-edit",
+                disabled: !review.isLoaded
+            ) {
+                review.beginEdit()
+                errorText = nil
+            }
             actionButton(
                 softText(localized("Discard", table: "Chat")),
                 fill: MaxTheme.ColorToken.surfaceMuted.color, identifier: "message-draft-discard"
@@ -148,17 +153,17 @@ public struct MessageDraftCardBlock: View {
             actionButton(
                 accentText(localized("Save", table: "Shared")),
                 fill: Color(pair: tokens.accent), identifier: "message-draft-save",
-                disabled: editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ) { perform(.edit(editText)) }
+                disabled: review.editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ) { perform(.edit(review.editText)) }
             actionButton(
                 softText(localized("Cancel", table: "Shared")),
                 fill: MaxTheme.ColorToken.surfaceMuted.color, identifier: "message-draft-cancel"
-            ) { editText = text; errorText = nil; isEditing = false }
+            ) { review.editText = review.text; errorText = nil; review.isEditing = false }
         }
     }
     private var confirmation: some View {
         MaxTheme.text(
-            status == .sent
+            review.status == .sent
                 ? localized("Message sent", table: "Chat")
                 : localized("Draft discarded", table: "Chat"),
             style: .caption, color: .textSecondary
@@ -190,6 +195,15 @@ public struct MessageDraftCardBlock: View {
         .opacity(disabled ? 0.5 : 1)
         .accessibilityIdentifier(identifier)
     }
+    private func load() async {
+        guard canAct, let onAction else { return }
+        do {
+            review.apply(try await onAction(.load))
+            errorText = nil
+        } catch {
+            errorText = ownerFacingErrorText(for: error)
+        }
+    }
     private func perform(_ action: MessageDraftAction) {
         guard !isWorking, let onAction else { return }
         isWorking = true
@@ -197,13 +211,15 @@ public struct MessageDraftCardBlock: View {
         Task {
             defer { isWorking = false }
             do {
-                let updated = try await onAction(action)
-                status = updated.status
-                text = updated.text
-                editText = updated.text
-                isEditing = false
+                review.apply(try await onAction(action))
             } catch {
                 errorText = ownerFacingErrorText(for: error)
+                guard isDraftChanged(error) else { return }
+                do {
+                    review.apply(try await onAction(.load))
+                } catch {
+                    errorText = ownerFacingErrorText(for: error)
+                }
             }
         }
     }

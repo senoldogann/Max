@@ -556,7 +556,9 @@ def _capture_message_drafts(capture: Capture) -> None:
         "to": "+15551234567",
         "text": "Fixture message.",
         "status": "sent",
+        "revision": "a" * 64,
     }
+    capture.synthesise_body("message-draft", {**base, "status": "pending"})
     capture.synthesise_body("message-draft-send", base)
     capture.synthesise_body("message-draft-edit", {**base, "status": "pending"})
     capture.synthesise_body("message-draft-discard", {**base, "status": "discarded"})

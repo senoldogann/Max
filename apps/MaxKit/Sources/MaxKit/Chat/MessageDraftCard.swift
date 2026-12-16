@@ -32,8 +32,48 @@ func messageDraftCards(from message: MessageOut) -> [MessageDraftCard] {
 }
 
 /// What one tap on a message draft card asks the engine to do.
-public enum MessageDraftAction: Sendable {
-    case send
+public enum MessageDraftAction: Sendable, Equatable {
+    case load
+    case send(revision: String)
     case edit(String)
     case discard
+}
+
+/// The card's reviewed draft: preview only until GET loads the full text and
+/// the revision Send must carry. Edit always starts from the loaded full text.
+struct MessageDraftReviewState {
+    var status: MessageDraftStatus = .pending
+    var recipient: String
+    var text: String
+    var editText: String
+    var revision: String?
+    var isLoaded = false
+    var isEditing = false
+
+    init(card: MessageDraftCard) {
+        recipient = card.recipient
+        text = card.preview
+        editText = card.preview
+    }
+
+    var sendRevision: String? {
+        guard isLoaded, let revision, !revision.isEmpty else { return nil }
+        return revision
+    }
+
+    mutating func apply(_ updated: MessageDraftOut) {
+        status = updated.status
+        recipient = updated.to
+        text = updated.text
+        editText = updated.text
+        revision = updated.revision
+        isLoaded = true
+        isEditing = false
+    }
+
+    mutating func beginEdit() {
+        guard isLoaded else { return }
+        editText = text
+        isEditing = true
+    }
 }

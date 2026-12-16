@@ -346,6 +346,7 @@ final class DecodeFixturesTests: XCTestCase {
         let to: String
         let text: String
         let status: String
+        let revision: String?
     }
 
     private struct RunStepsMirror: Decodable {

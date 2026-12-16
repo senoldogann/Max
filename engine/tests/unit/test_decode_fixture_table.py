@@ -190,6 +190,7 @@ _ALIASES = {
     "policy-site-rule": "policy",
     "memory-write": "memory",
     "message-send-queued": "message-send",
+    "message-draft": "message-draft-send",
     "message-draft-edit": "message-draft-send",
     "message-draft-discard": "message-draft-send",
     "secret-save": "secret-requests",

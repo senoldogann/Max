@@ -62,4 +62,75 @@ final class MessageDraftCardTests: XCTestCase {
         XCTAssertTrue(future.isUnknown)
         XCTAssertEqual(future.rawValue, "scheduled")
     }
+
+    func testALoadedDraftGivesEditAllTwoThousandCharacters() {
+        let full = String(repeating: "a", count: 2000)
+        let card = MessageDraftCard(
+            id: "draft-1", recipient: "+15551234567",
+            preview: String(full.prefix(280)), fallback: fallback
+        )
+        var review = MessageDraftReviewState(card: card)
+        XCTAssertFalse(review.isLoaded)
+        XCTAssertNil(review.sendRevision)
+        review.apply(
+            MessageDraftOut(
+                id: "draft-1", to: "+15551234567", text: full, status: .pending,
+                revision: "rev-1"
+            )
+        )
+        review.beginEdit()
+        XCTAssertTrue(review.isEditing)
+        XCTAssertEqual(review.editText, full)
+        XCTAssertEqual(review.editText.count, 2000)
+        XCTAssertEqual(review.sendRevision, "rev-1")
+    }
+
+    func testChangedDraftRefusalIsTypedAndReloadChangesTheSendRevision() {
+        var review = MessageDraftReviewState(
+            card: MessageDraftCard(
+                id: "draft-1", recipient: "+1", preview: "short", fallback: fallback
+            )
+        )
+        review.apply(
+            MessageDraftOut(
+                id: "draft-1", to: "+1", text: "short", status: .pending, revision: "rev-1"
+            )
+        )
+        XCTAssertEqual(review.sendRevision, "rev-1")
+        let changed = MaxClientError.http(
+            statusCode: 409, body: #"{"detail":{"code":"draft_changed"}}"#
+        )
+        XCTAssertTrue(isDraftChanged(changed))
+        let stale = MaxClientError.http(
+            statusCode: 409, body: #"{"detail":{"code":"draft_stale"}}"#
+        )
+        XCTAssertFalse(isDraftChanged(stale))
+        review.apply(
+            MessageDraftOut(
+                id: "draft-1", to: "+1", text: "server edit", status: .pending,
+                revision: "rev-2"
+            )
+        )
+        XCTAssertEqual(review.sendRevision, "rev-2")
+        XCTAssertEqual(review.text, "server edit")
+    }
+
+    func testRevisionWireDecodesOldAndNewAndSendBodyCarriesIt() throws {
+        let old = #"{"id":"d","to":"+1","text":"Hi","status":"pending"}"#
+        let new = #"{"id":"d","to":"+1","text":"Hi","status":"sent","revision":"rev-1"}"#
+        let oldOut = try JSONDecoder().decode(MessageDraftOut.self, from: Data(old.utf8))
+        XCTAssertNil(oldOut.revision)
+        let newOut = try JSONDecoder().decode(MessageDraftOut.self, from: Data(new.utf8))
+        XCTAssertEqual(newOut.revision, "rev-1")
+        struct OldReader: Decodable {
+            let id: String
+            let to: String
+            let text: String
+            let status: String
+        }
+        let readByOld = try JSONDecoder().decode(OldReader.self, from: Data(new.utf8))
+        XCTAssertEqual(readByOld.id, "d")
+        let encoded = try JSONEncoder().encode(MessageDraftSendBody(revision: "rev-1"))
+        XCTAssertEqual(String(decoding: encoded, as: UTF8.self), #"{"revision":"rev-1"}"#)
+    }
 }

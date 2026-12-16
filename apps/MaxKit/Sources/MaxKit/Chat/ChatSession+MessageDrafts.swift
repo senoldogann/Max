@@ -11,8 +11,12 @@ extension ChatSession {
             throw EngineCapabilityMissing(capability: EngineFeature.messageDrafts.rawValue)
         }
         switch action {
-        case .send:
-            return try await client.sendMessageDraft(id: card.id, engine: engine)
+        case .load:
+            return try await client.messageDraft(id: card.id, engine: engine)
+        case .send(let revision):
+            return try await client.sendMessageDraft(
+                id: card.id, revision: revision, engine: engine
+            )
         case .edit(let text):
             return try await client.editMessageDraft(id: card.id, text: text, engine: engine)
         case .discard:
