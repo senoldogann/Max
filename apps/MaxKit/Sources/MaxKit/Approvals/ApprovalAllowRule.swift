@@ -16,6 +16,25 @@ public func approvalCategoriesOfferAllow(
     !category.isUnknown && !categories.contains(where: \.isUnknown)
 }
 
+/// How far an allow reaches (task 392), mirroring the engine's
+/// `ApprovalScope`: this step only, or Mac control for the whole run.
+public enum ApprovalScope: String, Codable, Equatable, Sendable {
+    case once
+    case run
+}
+
+/// The scope a decision sends, or nil to leave the field out (task 392).
+/// Scope rides only an allow on a card the engine offered it on: an
+/// older engine never offers it, so the body stays byte-identical to
+/// before the field existed, and a deny never carries one. An offered
+/// allow with no scope named is this step only.
+public func approvalDecisionScope(
+    offered: Bool, allow: Bool, requested: ApprovalScope?
+) -> ApprovalScope? {
+    guard offered, allow else { return nil }
+    return requested ?? .once
+}
+
 /// Whether one approval from the approval routes may be allowed from this
 /// build. Its `categories` is never empty (an empty or missing array reads
 /// as `[category]`), so the primary category always counts.

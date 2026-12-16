@@ -187,7 +187,11 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
                 return row.id == "schedule-1" && row.kind == .cron && row.enabled
             }
-        case "GET /v1/conversations response 200[].tainted",
+        case "GET /v1/conversations response 200[].pinned",
+            "POST /v1/conversations response 201.pinned",
+            "GET /v1/conversations/{conversation_id} response 200.pinned",
+            "PATCH /v1/conversations/{conversation_id} response 200.pinned",
+            "GET /v1/conversations response 200[].tainted",
             "POST /v1/conversations response 201.tainted",
             "GET /v1/conversations/{conversation_id} response 200.tainted",
             "PATCH /v1/conversations/{conversation_id} response 200.tainted":
@@ -201,7 +205,7 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     + #""preview":null,"approval_mode":"full_auto","origin":"chat","#
                     + #""title_kind":"literal"}"#
                 let row = try JSONDecoder().decode(ConversationOut.self, from: Data(json.utf8))
-                return row.id == "c1" && row.origin == .chat && row.titleKind == .literal
+                return row.id == "c1" && row.origin == .chat && row.titleKind == .literal && row.pinned == nil
             }
         case "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<cards>.cards[].original_price":
             // CardOut decodes original_price as optional (task 641), so a

@@ -172,6 +172,11 @@ struct MacSettingsView: View {
                 MacClaudeSettingsPane(client: client)
                     .id(token)
             }
+        case .notifications:
+            connected { client, token in
+                MacPushPreferencesPane(client: client)
+                    .id(token)
+            }
         case .about:
             AboutScreen(
                 appVersion: readAppVersion(in: .main),

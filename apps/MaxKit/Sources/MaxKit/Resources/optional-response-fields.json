@@ -1,5 +1,21 @@
 [
   {
+    "field": "GET /v1/conversations response 200[].pinned",
+    "type": "ConversationOut.pinned"
+  },
+  {
+    "field": "POST /v1/conversations response 201.pinned",
+    "type": "ConversationOut.pinned"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id} response 200.pinned",
+    "type": "ConversationOut.pinned"
+  },
+  {
+    "field": "PATCH /v1/conversations/{conversation_id} response 200.pinned",
+    "type": "ConversationOut.pinned"
+  },
+  {
     "field": "GET /v1/approvals response 200[].details[].kind",
     "type": "ApprovalDetail.kind"
   },
