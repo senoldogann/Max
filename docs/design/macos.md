@@ -33,7 +33,7 @@ Live view, Soul and Memory) at the right.
   while the panel is open, and the middle of an empty chat while it is
   closed; a chat with messages shows no large mascot.
 - **Inspector:** the 420 pt panel of `docs/mac-design.md` step 4 — header (avatar, name,
-  connection state, a glass close circle), then Activity, Approvals, Live view and Soul and Memory as a
+  connection state, a plain close icon), then Activity, Approvals, Live view and Soul and Memory as a
   glass icon capsule bar on `background`, the choice remembered per window. Wide windows push the
   column; below ~900 pt it overlays with a scrim; a close `x` sits top-right and `Esc`
   closes it. One floating toggle (`panel-right`) at the trailing edge of the chat column

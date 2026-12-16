@@ -26,6 +26,7 @@ struct QuickAskSettingsPane: View {
                                 controller.start()
                             }
                         }
+                        .maxPointerCursor()
                         .accessibilityIdentifier("quick-ask-shortcut-change")
                     }
                 } label: {
@@ -46,6 +47,7 @@ struct QuickAskSettingsPane: View {
                     controller.store.reset()
                     controller.start()
                 }
+                .maxPointerCursor()
                 .disabled(controller.shortcut == .standard)
             } footer: {
                 MaxTheme.text(

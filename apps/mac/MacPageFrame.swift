@@ -62,24 +62,20 @@ struct MacPageFrame<Trailing: View, MenuContent: View, Content: View>: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// The page's actions behind the round ellipsis button, drawn like
-    /// the schedules plus circle so the title row's controls match.
+    /// The page actions share the schedule button’s plain chrome.
     private var ellipsisMenu: some View {
         Menu {
             menu
         } label: {
             MaxIcon.more.view(size: 20)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .frame(width: 32, height: 32)
-                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
                 .frame(
                     width: MaxTheme.Spacing.minTouchTarget,
                     height: MaxTheme.Spacing.minTouchTarget
                 )
-                .contentShape(Circle())
         }
+        .menuStyle(.button)
         .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.chrome)
         .accessibilityLabel(Text("Page actions"))
         .accessibilityIdentifier("\(identifier)-menu")
     }

@@ -130,7 +130,7 @@ struct VideoViewerRequest: Identifiable {
     }
 #endif
 
-/// The play or pause glyph in its dark circle, as the bubble and
+/// The play or pause glyph over the picture, as the bubble and
 /// the viewer draw it. There is no pause icon asset, so the pause
 /// bars are drawn.
 struct VideoPlayPauseCircle: View {
@@ -151,14 +151,14 @@ struct VideoPlayPauseCircle: View {
         }
         .foregroundStyle(MaxTheme.ColorToken.cardText.color)
         .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
-        .background(Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle())
+        .shadow(color: .black, radius: 1)
     }
 }
 
 /// One video attachment in a bubble: a placeholder at the image
 /// card's size and radius — the cached poster when the loader has
 /// one, otherwise the video glyph, name and size — with a play
-/// circle over it. Appearing never downloads. The tap downloads
+/// icon over it. Appearing never downloads. The tap downloads
 /// through the loader and plays inline; expand opens the
 /// full-screen player, which leases the same file. A video that
 /// cannot be had keeps the placeholder, and the next tap retries
@@ -214,7 +214,7 @@ struct MessageVideoAttachment: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .accessibilityLabel(Text(verbatim: spokenLabel))
             .accessibilityIdentifier("chat-message-video-player")
             .onReceive(
@@ -229,16 +229,16 @@ struct MessageVideoAttachment: View {
             }
         } else {
             Button { playAttempt += 1 } label: { placeholderSurface }
-            .buttonStyle(.plain)
+            .buttonStyle(.maxPlain)
             .disabled(isLoadingFile)
             .accessibilityLabel(Text(verbatim: spokenLabel))
             .accessibilityIdentifier("chat-message-video")
         }
     }
 
-    /// The cached poster under a play circle, or the placeholder:
+    /// The cached poster under a play icon, or the placeholder:
     /// video glyph, name and size on `surfaceMuted`, as an image
-    /// that cannot be had draws. Loading swaps the play circle
+    /// that cannot be had draws. Loading swaps the play icon
     /// for a spinner.
     private var placeholderSurface: some View {
         RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous)

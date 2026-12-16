@@ -66,6 +66,7 @@ private struct SkillProposalReview: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Text(localized("Close", table: "Shared")) }
+                        .maxPointerCursor()
                         .disabled(busy)
                 }
             }

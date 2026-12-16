@@ -41,6 +41,7 @@ public struct OwnerNotesFields: View {
                         Text(localized("How should I address you?", table: "Memory"))
                     }
                     .pickerStyle(.segmented)
+                    .maxPointerCursor()
                     .labelsHidden()
                 }
             }

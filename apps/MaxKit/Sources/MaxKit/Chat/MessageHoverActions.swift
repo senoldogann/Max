@@ -1,8 +1,11 @@
 import SwiftUI
 
-/// The Mac hover actions beside a bubble (`docs/mac-design.md`,
-/// "Chat"): reply, copy, and the `ellipsis` menu. Built only on the
-/// Mac, so iOS bubbles never draw them.
+/// The message actions (task 796, `docs/design/chat.md`): reply,
+/// copy, and the `ellipsis` menu. A reply's row is reserved under
+/// its text and revealed on the Mac by hover or keyboard focus, on
+/// the iPhone by a tap; the owner's overlay beside the bubble on
+/// the Mac, reserving nothing. The long-press and right-click
+/// menus hold the same actions.
 public struct MessageHoverActions {
     /// Replies to the message (task 275); nil hides the button.
     public let reply: (() -> Void)?

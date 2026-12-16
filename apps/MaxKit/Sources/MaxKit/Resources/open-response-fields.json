@@ -226,5 +226,13 @@
   {
     "field": "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].reason",
     "type": "ToolStepReason"
+  },
+  {
+    "field": "POST /v1/schedules/{schedule_id}/run response 202.state",
+    "type": "String"
+  },
+  {
+    "field": "GET /v1/schedules/{schedule_id}/runs response 200[].status",
+    "type": "String"
   }
 ]
