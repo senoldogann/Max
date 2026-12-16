@@ -13,6 +13,8 @@ from upgrade_json import Json, JsonObject, as_object, field, objects, parse, tex
 
 HISTORY_SECTIONS = ("runs", "events", "replay", "activity")
 type RunHistory = dict[str, list[JsonObject]]
+#: The keyed migration that marks stored runs that started (task 723).
+STARTED_RUN_BACKFILL = "m20261216165408_started_run_context"
 
 
 def history_to_json(history: RunHistory) -> JsonObject:
@@ -26,6 +28,44 @@ def history_from_json(value: Json) -> RunHistory:
 
 def empty_history() -> RunHistory:
     return {name: [] for name in HISTORY_SECTIONS}
+
+
+def backfilled_history(history: RunHistory, assistant_run_ids: set[str]) -> RunHistory:
+    """The run history as the started-run backfill leaves it (task 723).
+
+    Migration m20261216165408 sets ``chat_started = 1`` on a run that
+    shows it started: status ``done`` or ``running``, or an assistant
+    reply. A seeded OLD engine before that migration stores such runs
+    with 0, so the upgraded value 1 is the documented backfill, not lost
+    data. Any other run, and every other field, must stay as seeded.
+    """
+    return {
+        **history,
+        "runs": [_backfilled_run(row, assistant_run_ids) for row in history["runs"]],
+    }
+
+
+def _backfilled_run(row: JsonObject, assistant_run_ids: set[str]) -> JsonObject:
+    started = row.get("status") in ("done", "running") or row.get("id") in assistant_run_ids
+    if row.get("chat_started") == 0 and started:
+        return {**row, "chat_started": 1}
+    return row
+
+
+def applied_migrations(data_dir: Path) -> frozenset[str]:
+    """The keyed migration ids the scratch store records as applied."""
+    database = (data_dir / "maxd.sqlite3").absolute().as_uri() + "?mode=ro"
+    try:
+        with closing(sqlite3.connect(database, uri=True)) as conn:
+            table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'keyed_migrations'"
+            ).fetchone()
+            if table is None:
+                return frozenset()
+            rows: list[tuple[str]] = conn.execute("SELECT id FROM keyed_migrations").fetchall()
+    except sqlite3.Error as error:
+        raise ApiError(f"reading the scratch migration ledger: {error}") from error
+    return frozenset(row[0] for row in rows)
 
 
 def _stored(data_dir: Path) -> tuple[list[JsonObject], list[JsonObject]]:

@@ -6,14 +6,14 @@ everything that changed, with no cap hiding the important one (task
 364 re-check N4).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from upgrade_client import build_matches
 from upgrade_data import POLICY_CHOICES
 from upgrade_ideas import is_starter
 from upgrade_json import JsonObject, optional_text
 from upgrade_manifest import Manifest, row_differences, row_id
-from upgrade_runs import RunHistory
+from upgrade_runs import STARTED_RUN_BACKFILL, RunHistory, backfilled_history
 
 #: STARTER_IDEA_CRON (upgrade_ideas) names the morning summary starter
 #: by its slot: stable-20261211 has no such idea and the new engine
@@ -197,6 +197,25 @@ def run_history_checks(before: RunHistory, now: RunHistory) -> list[Check]:
             f"{section} unchanged", before.get(section, []), now.get(section, [])
         )
     ]
+
+
+def expected_manifest(before: Manifest, applied_migrations: frozenset[str]) -> Manifest:
+    """The seeded manifest as the store's applied migrations should leave it.
+
+    Only a migration the verified store records as applied changes the
+    expectation: after a rollback restores OLD's database the seeded
+    rows must come back exactly as they were.
+    """
+    if STARTED_RUN_BACKFILL not in applied_migrations:
+        return before
+    assistant_runs = {
+        run_id
+        for item in before.conversations
+        for message in item.messages
+        if message.get("role") == "assistant"
+        and (run_id := optional_text(message, "run_id")) is not None
+    }
+    return replace(before, run_history=backfilled_history(before.run_history, assistant_runs))
 
 
 def manifest_checks(before: Manifest, now: Manifest) -> list[Check]:

@@ -8,6 +8,7 @@ gate, naming what fits. Outside the workspace the owner's card shows the
 requested content as text, never a binary diff.
 """
 
+import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from secrets import token_hex
@@ -36,6 +37,8 @@ type Change = Callable[
     ],
     Awaitable[ToolResult],
 ]
+
+_LOG = logging.getLogger(__name__)
 
 #: Which content field each suffix's create and append take.
 _CONTENT = {".docx": "word", ".xlsx": "excel", ".pptx": "powerpoint"}
@@ -157,6 +160,17 @@ def _done(suffix: str, make: Callable[[bytes | None], bytes]) -> Transform:
     return transform
 
 
+def _check_resolved(place: Place) -> None:
+    """The resolved place must still be an office file (task 887).
+
+    A link or alias can land on a path whose suffix is not docx/xlsx/pptx;
+    that is refused before any write, so a committed write can never turn
+    into a failure when its result item is built afterwards.
+    """
+    if place.path.suffix.lower() not in office.OFFICE_SUFFIXES:
+        raise OfficeError(f"{place.path} is not a .docx, .xlsx or .pptx file.")
+
+
 async def office_file(
     change: Change, journal: UndoJournal, run: RunContext, arguments: JsonObject
 ) -> ToolResult:
@@ -173,45 +187,62 @@ async def office_file(
     except OfficeError as error:
         return ToolResult(str(error), True)
     suffix = Path(request.path).suffix.lower()
-    done: list[tuple[Path, str, int | None]] = []
+    done: list[tuple[Path, str]] = []
+    written: list[int] = []
 
-    def work(place: Place, marks: CallMarks, preview: Preview | None) -> Callable[[CallGuard], str]:
-        expected = preview.expected if preview is not None else None
+    def sized(data: bytes | None) -> tuple[bytes, str]:
+        made, summary = transform(data)
+        written.append(len(made))
+        return made, summary
 
-        def change(guard: CallGuard) -> str:
-            summary = transform_file(place.path, transform, create, journal, guard, marks, expected)
-            try:
-                size: int | None = place.path.stat().st_size
-            except OSError:
-                size = None
-            done.append((place.path, summary, size))
+    def preview(place: Place) -> Callable[[], Preview]:
+        def run_preview() -> Preview:
+            _check_resolved(place)
+            return preview_transform(
+                place.path,
+                sized,
+                create,
+                review_text,
+                lambda data: office.describe_office(suffix, data),
+            )
+
+        return run_preview
+
+    def work(
+        place: Place, marks: CallMarks, previewed: Preview | None
+    ) -> Callable[[CallGuard], str]:
+        expected = previewed.expected if previewed is not None else None
+
+        def change_file(guard: CallGuard) -> str:
+            _check_resolved(place)
+            summary = transform_file(place.path, sized, create, journal, guard, marks, expected)
+            done.append((place.path, summary))
             return (
                 f"{verb} {place.path}: {summary}. file_undo puts it back for 24 hours."
                 if not create
                 else f"{verb} {place.path}: {summary}."
             )
 
-        return change
+        return change_file
 
-    result = await change(
-        run,
-        "office_file",
-        request.path,
-        lambda place: (
-            lambda: preview_transform(
-                place.path,
-                transform,
-                create,
-                review_text,
-                lambda data: office.describe_office(suffix, data),
-            )
-        ),
-        work,
-    )
+    result = await change(run, "office_file", request.path, preview, work)
     if not result.is_error and done:
         action: OfficeAction = (
             "created" if verb == "Created" else "appended" if verb == "Appended to" else "edited"
         )
-        path, summary, size = done[-1]
-        run.activity.add(office_file_item(f"call_{token_hex(8)}", path, action, summary, size))
+        path, summary = done[-1]
+        # The size is the serialized output's byte count, not a stat of
+        # the path after the write (task 887).
+        size = written[-1] if written else None
+        try:
+            item = office_file_item(f"call_{token_hex(8)}", path, action, summary, size)
+        except ValidationError as error:
+            # The write is committed; a card that cannot be built must
+            # never turn it into a failure.
+            _LOG.warning(
+                "office_file result item not presented",
+                extra={"path": str(path), "action": action, "error": str(error)},
+            )
+        else:
+            run.activity.add(item)
     return result

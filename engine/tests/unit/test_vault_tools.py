@@ -69,10 +69,12 @@ class _FakeSession:
         field_tokens: frozenset[str] | None = None,
         allow_processor_frame: bool = False,
         approved_frame_host: str | None = None,
+        approved_amount: str | None = None,
     ) -> FillSecretResult:
         self.fills.append((ref, host, len(secret)))
         self.allow_processor.append(allow_processor_frame)
         self.approved_frame_hosts.append(approved_frame_host)
+        assert approved_amount == self.amount
         self.fill_tokens.append(field_tokens)
         self.received_url = expected_url
         self.received_live = live
@@ -122,6 +124,7 @@ class _FakeService:
         field_tokens: frozenset[str] | None = None,
         allow_processor_frame: bool = False,
         approved_frame_host: str | None = None,
+        approved_amount: str | None = None,
     ) -> FillSecretResult:
         assert self._session is not None
         return await self._session.fill_secret(
@@ -135,6 +138,7 @@ class _FakeService:
             field_tokens,
             allow_processor_frame,
             approved_frame_host,
+            approved_amount,
         )
 
     async def card_field_facts(
@@ -268,6 +272,7 @@ class _EraseDuringFillSession(_FakeSession):
         field_tokens: frozenset[str] | None = None,
         allow_processor_frame: bool = False,
         approved_frame_host: str | None = None,
+        approved_amount: str | None = None,
     ) -> FillSecretResult:
         _ = ERASE_GENERATION.advance()
         if not live():
@@ -298,6 +303,7 @@ class _ErasingFillService(_FakeService):
         field_tokens: frozenset[str] | None = None,
         allow_processor_frame: bool = False,
         approved_frame_host: str | None = None,
+        approved_amount: str | None = None,
     ) -> FillSecretResult:
         raise BrowserErasing("Max is erasing its data")
 
@@ -421,6 +427,7 @@ def test_fill_secret_refuses_unknown_and_fills_a_card(tmp_path: Path) -> None:
         service = cast(BrowserService, _FakeService(session, _password_view()))
         card_tools = VaultTools(store, service, runs, gate)
         session.autocomplete = "cc-number"
+        session.amount = "€12.00"
         session.outcome = FillSecretResult(True, None, 19)
         filled = await card_tools.fill_secret(run_context, {"ref": card.id, "field": "e5"})
         assert json.loads(filled.text) == {"filled": True, "kind": "card", "host": _HOST}
@@ -430,7 +437,7 @@ def test_fill_secret_refuses_unknown_and_fills_a_card(tmp_path: Path) -> None:
             "visa",
             "4242",
         )
-        assert target.fill_entry_ref == card.id and target.fill_amount is None
+        assert target.fill_entry_ref == card.id and target.fill_amount == "€12.00"
         assert session.allow_processor == [False]
         assert session.approved_frame_hosts == [None]
         # Canary: no card value in the result, list, gate target or trail.
