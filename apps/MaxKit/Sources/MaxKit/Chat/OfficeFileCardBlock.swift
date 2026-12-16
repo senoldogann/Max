@@ -80,7 +80,7 @@ public struct OfficeFileCardBlock: View {
                 .disabled(card.fileURL == nil)
                 .accessibilityIdentifier("office-file-card-open")
                 ChatCardButton(
-                    title: localized("Show in Finder", table: "Chat"),
+                    title: localized("Show in Finder", table: "Shared"),
                     fill: .surfaceMuted, ink: .textPrimary
                 ) {
                     if let url = card.fileURL {

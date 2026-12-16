@@ -34,7 +34,7 @@ from maxd.secret_requests.types import SecretRequested, SecretResolved
 from maxd.secret_requests.types import kind_of as secret_kind_of
 from maxd.secret_requests.types import resolution_of as secret_resolution_of
 from maxd.step_refused import StepRefused, step_refused_from_dict, step_refused_to_dict
-from maxd.tool_steps import ToolStepEvent, tool_step_from_dict, tool_step_to_dict
+from maxd.tool_steps import ToolStepEvent, replay_tool_step, tool_step_to_dict
 
 
 def _vault_fill_dict(event: VaultFill) -> JsonObject:
@@ -394,7 +394,7 @@ def event_from_dict(data: JsonObject) -> RunEvent:
                 _require_string(data, "approval_id"), resolution_of(data.get("status"))
             )
         case "tool_step":
-            return tool_step_from_dict(data)
+            return replay_tool_step(data)
         case "step_refused":
             return step_refused_from_dict(data)
         case "recovery_step":

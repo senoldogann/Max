@@ -66,7 +66,8 @@ func cardReplyTarget(for card: RichCard, in list: CardList, conversationID: Stri
         quote: ChatReplyQuote(
             isOwnerAuthor: false, snippet: "", itemTitle: card.title,
             itemPrice: card.price.isEmpty ? nil : card.price,
-            imageID: card.imageID, initial: card.initial,
+            imageID: card.imageID,
+            initial: (card.subtitle.isEmpty ? card.title : card.subtitle).first.map { String($0).uppercased() } ?? "?",
             targetID: try? uuid(fromHex: list.messageID)
         )
     )
