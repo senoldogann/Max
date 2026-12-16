@@ -8,7 +8,7 @@ extension MaxTheme.Spacing {
     public static let railWidth: CGFloat = 84
     /// A rail glyph; the shared row icon size.
     public static let railIconSize: CGFloat = rowIconSize
-    /// The selected rail icon's soft circle.
+    /// The hit area for each rail icon.
     public static let railSelectionSize: CGFloat = 44
     /// The Mac avatar in the rail, capped whatever Appearance asks for.
     public static let railAvatarSize: CGFloat = 56
@@ -16,8 +16,6 @@ extension MaxTheme.Spacing {
     public static let chatColumnWidth: CGFloat = 720
     /// The centered Mac content-page column.
     public static let pageColumnWidth: CGFloat = 900
-    /// The Mac inspector panel.
-    public static let inspectorWidth: CGFloat = 420
     /// The Mac composer's floating pill.
     public static let composerHeight: CGFloat = 64
     /// The chat list panel the "Chats" pill opens.

@@ -87,7 +87,7 @@ extension PermissionPolicyScreen {
             grantText(row)
             Spacer(minLength: 12)
             grantStatus(row)
-            if row.status != .granted, let url = row.pane.settingsURL {
+            if row.showsSettingsButton, let url = row.pane.settingsURL {
                 Button(policySentence("Open System Settings", locale: locale)) {
                     openURL(url)
                 }
@@ -99,9 +99,11 @@ extension PermissionPolicyScreen {
                         row.pane.label
                     )
                 )
+                .accessibilityIdentifier("permission-row-\(row.id)-grant")
             }
         }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("permission-row-\(row.id)")
     }
     #endif
 
@@ -212,6 +214,7 @@ extension PermissionPolicyScreen {
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("permission-row-\(row.id)")
     }
 
     private func phoneHeader(_ title: String) -> some View {

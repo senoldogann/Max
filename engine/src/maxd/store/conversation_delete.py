@@ -43,6 +43,7 @@ _DELETES: tuple[str, ...] = (
     " (SELECT id FROM mail_drafts WHERE conversation_id = ?)",
     "DELETE FROM mail_drafts WHERE conversation_id = ?",
     "DELETE FROM messages WHERE conversation_id = ?",
+    "DELETE FROM live_activities WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM runs WHERE conversation_id = ?",
     "DELETE FROM conversations WHERE id = ?",
 )

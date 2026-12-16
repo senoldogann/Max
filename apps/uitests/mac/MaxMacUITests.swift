@@ -209,6 +209,9 @@ final class MaxMacUITests: XCTestCase {
             XCTWaiter.wait(for: [expectation], timeout: 10), .completed,
             "rail icon '\(destination)' did not take the selection"
         )
+        // Task 794: removing the plate must not shrink the button to its glyph.
+        XCTAssertGreaterThanOrEqual(icon.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(icon.frame.height, 44)
     }
 
     /// Activity reloads on reappear: open Etkinlik, go back to Sohbet,
