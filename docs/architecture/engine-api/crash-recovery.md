@@ -16,7 +16,11 @@ Part of [Max architecture: engine and API](../engine-api.md).
   the once-only record for both that manual resume and the automatic scheduled retry (see Schedules); a
   resumed run stores no owner message, and its reply takes the cut-off failure's place in the chat. It
   answers the original owner message: that message's files travel as content, and if the resume is cut
-  off too, its own failure (with its own `can_resume`) replaces the earlier one on that message. Under
+  off too, its own failure (with its own `can_resume`) replaces the earlier one on that message.
+  In chat history the owner message keeps its id, text and files, but `run_id` and `run_state` follow
+  the latest attempt, including while it runs and after it succeeds. Only that attempt can offer Resume.
+  Replaying the original send still identifies the original run. Scheduled event rows keep their slot's
+  run id for feed and notification links. Under
   OpenCode Go, which sends only the message a run answers, nothing is resumable: `can_resume` is false
   and the route answers 409 without spending the once-only claim. `web_fetch` and `browser_check`
   count as outward (a GET can commit; the check presses a button).
