@@ -13,9 +13,10 @@ import Observation
 /// placeholder. Raw bytes and thumbnails are each cached under a
 /// byte cap, oldest first out, and thumbnails decode from those
 /// bytes off the main actor. A video is never held in memory: it
-/// downloads once to a session file cache (see
-/// `AttachmentLoaderVideo.swift`) whose path callers play in
-/// place; its poster frame caches like a thumbnail and is only ever
+/// downloads to a temporary file (see
+/// `AttachmentLoaderVideo.swift`) leased to the view playing it
+/// and deleted when the last such view goes; its poster frame
+/// caches like a thumbnail and is only ever
 /// drawn from a clip already on disk. A failure is remembered
 /// briefly, so a missing file is not re-asked on every scroll, and
 /// never shows as an error in the bubble.
@@ -50,6 +51,10 @@ public final class AttachmentLoader {
     /// finished download's waiters are owed; eviction never takes
     /// a file in use.
     var videoCacheUses: [String: Int] = [:]
+    /// Cached ids whose last playing view went: the file is deleted
+    /// as soon as its uses reach zero, as the spec says a video's
+    /// temporary file goes with its view (task 646).
+    var videoCacheDeleteWhenUnused: Set<String> = []
     var videoDownloads: [String: VideoDownload] = [:]
     var videoFailedAt: [String: Date] = [:]
     var posterTasks: [String: Task<CGImage?, Never>] = [:]

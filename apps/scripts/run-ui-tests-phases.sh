@@ -416,7 +416,7 @@ run_mac_phases() {
 # The iOS phases, in order. They need the iOS build and the booted
 # simulator. The boot is waited for here, not in a phase's subshell: only
 # the shell that started it can wait for it.
-IOS_PHASE_COUNT=10
+IOS_PHASE_COUNT=11
 run_ios_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" ios-build build_ios

@@ -179,7 +179,7 @@ private struct Probe {
         var sawDone = false
         for try await event in client.events(runID: runID) {
             switch event {
-            case .textDelta(let delta):
+            case .textDelta(let delta, _):
                 text += delta
             case .done:
                 sawDone = true

@@ -22,6 +22,7 @@ struct MacStartingScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MaxTheme.ColorToken.background.color)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("engine-starting")
     }
 }
 
@@ -39,6 +40,7 @@ struct MacUpdateScreen: View {
                 isRetrying: isRetrying, onTryAgain: onTryAgain
             )
         }
+        .accessibilityIdentifier("engine-needs-update")
     }
 
     private var title: LocalizedStringResource {
@@ -62,6 +64,9 @@ struct MacUpdateScreen: View {
 }
 
 /// Max did not answer on this Mac, with what the owner can do about it.
+/// The one avatar state: the sleeping mascot over the title, because Max
+/// itself is asleep here; the other connection screens keep their icon
+/// (task 665). "Try again" is the filled accent pill, the one way back.
 struct MacNotRunningScreen: View {
     let problem: LocalEngineProblem
     let isRetrying: Bool

@@ -78,7 +78,7 @@ def _a_waiting_approval(settings: Settings) -> str:
 
 def _push(settings: Settings, notifier: PushNotifier, sender: RecordingSender) -> JsonObject:
     async def scenario() -> JsonObject:
-        notifier.soul_changed("run-1", "conv-1")
+        notifier.standing_changed("soul", "run-1", "conv-1")
         await notifier.wait_idle()
         assert len(sender.sent) == 1
         return sender.sent[0][3]
@@ -120,7 +120,7 @@ def test_a_push_reads_its_store_state_off_the_loop_and_in_one_batch(
     async def scenario() -> int:
         loop_thread = threading.get_ident()
         monkeypatch.setattr(sqlite3, "connect", counting)
-        notifier.soul_changed("run-1", "conv-1")
+        notifier.standing_changed("soul", "run-1", "conv-1")
         await notifier.wait_idle()
         assert len(sender.sent) == 1
         return loop_thread
@@ -142,7 +142,7 @@ def test_an_approval_push_carries_the_badge_and_it_drops_after_the_decision(tmp_
         assert len(alerts(sender.sent)) == 1
         approval_badge = _badge(alerts(sender.sent)[0][3])
         ApprovalStore(settings.database_path).expire(approval_id)
-        notifier.soul_changed("run-2", "conv-2")
+        notifier.standing_changed("soul", "run-2", "conv-2")
         await notifier.wait_idle()
         assert len(alerts(sender.sent)) == 2
         return approval_badge, _badge(alerts(sender.sent)[1][3])

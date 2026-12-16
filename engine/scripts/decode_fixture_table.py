@@ -132,6 +132,13 @@ ROUTES: tuple[Route, ...] = (
     _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
     _route("chrome-history", "GET", "/v1/privacy/chrome-history", "ChromeHistoryStatus", "json"),
     _route(
+        "chrome-history-delete",
+        "DELETE",
+        "/v1/privacy/chrome-history",
+        "ChromeHistoryStatus",
+        "json",
+    ),
+    _route(
         "chrome-history-consent",
         "PUT",
         "/v1/privacy/chrome-history/consent",
@@ -179,6 +186,27 @@ ROUTES: tuple[Route, ...] = (
     _route("device-revoke", "DELETE", "/v1/devices/{device_id}", "Void", "void"),
     _route("device-rename", "PATCH", "/v1/devices/{device_id}", "Void", "void"),
     _route("push-token", "PUT", "/v1/devices/me/push-token", "Void", "void"),
+    _route(
+        "live-activity-start-token",
+        "PUT",
+        "/v1/devices/me/live-activity-start-token",
+        "Void",
+        "void",
+    ),
+    _route(
+        "live-activity-start-token-clear",
+        "DELETE",
+        "/v1/devices/me/live-activity-start-token",
+        "Void",
+        "void",
+    ),
+    _route(
+        "live-activity-run-token",
+        "PUT",
+        "/v1/runs/{run_id}/live-activity-token",
+        "Void",
+        "void",
+    ),
     _route("report", "PUT", "/v1/reports/{id}", "Void", "void"),
     _route("secret-requests", "GET", "/v1/secret-requests", "[SecretRequest]", "json"),
     _route(
@@ -203,6 +231,14 @@ ROUTES: tuple[Route, ...] = (
     ),
     _route("browser-teach-save", "POST", "/v1/browser-teach/save", "BrowserTeachState", "json"),
     _route("settings", "GET", "/v1/settings", "EngineSettingsOut", "json"),
+    _route(
+        "daily-idea-setting",
+        "GET",
+        "/v1/settings/daily-ideas",
+        "DailyIdeaNotificationSettings",
+        "json",
+    ),
+    _route("daily-idea-setting-save", "PUT", "/v1/settings/daily-ideas", "Void", "void"),
     _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
     _route(
@@ -233,6 +269,7 @@ ROUTES: tuple[Route, ...] = (
 #: a route MaxKit starts calling must move into ROUTES, and the
 #: table test fails until it does.
 NOT_CALLED: dict[tuple[str, str], str] = {
+    ("GET", "/v1/memory-changes"): "no MaxKit call site reads recent changes yet (task 545)",
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
@@ -264,6 +301,12 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
     ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
     ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
+    ("POST", "/v1/schedules/{schedule_id}/run"): (
+        "no MaxKit call site runs a schedule now yet (task 541)"
+    ),
+    ("GET", "/v1/schedules/{schedule_id}/runs"): (
+        "no MaxKit call site reads a schedule's run history yet (task 541)"
+    ),
     ("GET", "/v1/browser/profiles"): "no MaxKit call site lists browser profiles yet",
     ("POST", "/v1/browser/profiles"): "no MaxKit call site adds a browser profile yet",
     ("PUT", "/v1/browser/profiles/in-use"): (
@@ -332,6 +375,24 @@ _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
 _TEXT_KINDS = ("ideas_prompt", "ideas_ready", "memory_tidy_prompt")
 _EFFORTS = ("default", "low", "medium", "high")
+#: The approval card's title kinds; a refused step carries the same ones.
+_TITLE_KEYS = (
+    "browser_open_site",
+    "browser_read_site",
+    "browser_use_control",
+    "browser_submit_form",
+    "desktop_read_app",
+    "desktop_control_app",
+    "settings_change",
+    "memory_append",
+    "memory_edit",
+    "goal_read",
+    "goal_update",
+    "calendar_create_event",
+    "calendar_create_reminder",
+    "schedule_create",
+    "generic",
+)
 
 #: A run step's kinds and reasons (task 539), as ``maxd.tool_steps``
 #: names them.
@@ -383,25 +444,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "unshowable",
         ),
     ),
-    _slot(
-        "activity",
-        "[].refusal.title_key",
-        (
-            "browser_open_site",
-            "browser_read_site",
-            "browser_use_control",
-            "browser_submit_form",
-            "desktop_read_app",
-            "desktop_control_app",
-            "settings_change",
-            "memory_append",
-            "memory_edit",
-            "goal_read",
-            "goal_update",
-            "schedule_create",
-            "generic",
-        ),
-    ),
+    _slot("activity", "[].refusal.title_key", _TITLE_KEYS),
     _slot("approvals", "[].category", _CATEGORIES),
     _slot("approvals", "[].categories[]", _CATEGORIES),
     _slot("approvals", "[].status", ("pending", "allowed", "denied", "expired")),
@@ -413,6 +456,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "browser",
             "desktop",
             "mail",
+            "calendar",
             "github",
             "memory",
             "goal",
@@ -420,25 +464,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "generic",
         ),
     ),
-    _slot(
-        "approvals",
-        "[].title_key",
-        (
-            "browser_open_site",
-            "browser_read_site",
-            "browser_use_control",
-            "browser_submit_form",
-            "desktop_read_app",
-            "desktop_control_app",
-            "settings_change",
-            "memory_append",
-            "memory_edit",
-            "goal_read",
-            "goal_update",
-            "schedule_create",
-            "generic",
-        ),
-    ),
+    _slot("approvals", "[].title_key", _TITLE_KEYS),
     _slot("approvals", "[].decided_credential_kind", ("bearer", "device_proof")),
     _slot("conversations", "[].origin", ("chat", "scheduled")),
     _slot("conversations", "[].title_kind", ("literal", "ideas", "memory_tidy")),
@@ -461,7 +487,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("goals", "[].status", ("tracking", "active", "done")),
     _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),
-    _slot("memory", ".file", ("soul", "memory")),
+    _slot("memory", ".file", ("soul", "memory", "identity")),
     _slot("browser-teach", ".phase", ("recording", "review", "unsupported")),
     _slot(
         "browser-teach",
@@ -492,6 +518,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
     _slot("permissions", ".full_disk_access", ("granted", "denied")),
+    _slot("permissions", ".esc_stop", ("ready", "needs_input_monitoring", "unavailable")),
     _slot("permissions", ".automation[].status", ("granted", "denied", "not_asked")),
     _slot("policy", ".categories[].id", _CATEGORIES),
     _slot("policy", ".categories[].choice", ("inherit", "allow", "ask", "block")),

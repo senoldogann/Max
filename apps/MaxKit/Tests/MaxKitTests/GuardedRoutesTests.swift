@@ -32,6 +32,14 @@ final class GuardedRoutesTests: XCTestCase {
     /// The client call per listed route. A new entry adds its case here.
     private static func call(for route: String) -> GuardedCall? {
         switch route {
+        case "GET /v1/settings/daily-ideas":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.dailyIdeaNotifications(engine: engine)
+            }
+        case "PUT /v1/settings/daily-ideas":
+            return GuardedCall(request: route) { client, engine in
+                try await client.setDailyIdeaNotifications(true, engine: engine)
+            }
         case "GET /v1/schedules/hold":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.schedulerHold(engine: engine)
@@ -89,6 +97,20 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.eraseAllData(confirm: "erase", proof: nil, engine: engine)
             }
+        case "PUT /v1/devices/me/live-activity-start-token":
+            return GuardedCall(request: route) { client, engine in
+                try await client.registerLiveActivityStartToken(
+                    hexToken: "ab", environment: .sandbox, engine: engine)
+            }
+        case "DELETE /v1/devices/me/live-activity-start-token":
+            return GuardedCall(request: route) { client, engine in
+                try await client.clearLiveActivityStartToken(engine: engine)
+            }
+        case "PUT /v1/runs/{run_id}/live-activity-token":
+            return GuardedCall(request: "PUT /v1/runs/run-old/live-activity-token") { client, engine in
+                try await client.registerLiveActivityToken(
+                    runID: "run-old", hexToken: "ab", environment: .sandbox, engine: engine)
+            }
         case "GET /v1/runs/{run_id}/steps":
             return GuardedCall(request: "GET /v1/runs/run-old/steps") { client, engine in
                 _ = try await client.listRunSteps(runID: "run-old", engine: engine)
@@ -96,6 +118,10 @@ final class GuardedRoutesTests: XCTestCase {
         case "GET /v1/privacy/chrome-history":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.chromeHistoryStatus(engine: engine)
+            }
+        case "DELETE /v1/privacy/chrome-history":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.deleteChromeHistory(engine: engine)
             }
         case "PUT /v1/privacy/chrome-history/consent":
             return GuardedCall(request: route) { client, engine in

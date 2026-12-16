@@ -32,7 +32,7 @@ final class ScheduleIntegrationTests: XCTestCase {
                 approvalMode: .askRisky, provider: .claudeSubscription,
                 enabled: true
             ),
-            proof: nil
+            proof: nil, intent: UUID()
         )
         // Removes the schedule when an assertion stops the test before its
         // own delete.

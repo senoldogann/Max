@@ -54,6 +54,13 @@ def line_category(tool: str, target: ToolTarget, tainted: bool) -> CategoryId | 
     return categories[0] if categories else None
 
 
+#: The tools that add to the owner's Mac calendar or reminders. They change
+#: the owner's own data through an OS framework, outside a web page or an
+#: app window, so they are System settings (docs/architecture/calendar.md);
+#: reading the calendar stays uncategorised.
+CALENDAR_WRITES = frozenset({"calendar_create_event", "reminders_create"})
+
+
 def tool_category(tool: str, tainted: bool, target: ToolTarget | None = None) -> CategoryId | None:
     """The tool's own category; goal and schedule tools have none of
     their own (risk only), except a tainted write, which is Memory, and a
@@ -69,6 +76,8 @@ def tool_category(tool: str, tainted: bool, target: ToolTarget | None = None) ->
     browsing too. A file tool's category comes from the action its path's
     class set (``maxd.files.categories``, task 322), so it needs the target.
     """
+    if tool in CALENDAR_WRITES:
+        return "system_settings"
     if is_file_tool(tool):
         return file_category(target.action) if target is not None else None
     if tool.startswith(("browser_", "safari_")) or tool in {
@@ -204,8 +213,8 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
         # ("delete-me.txt") say nothing about the act, and its category
         # is its own (task 322).
         return None
-    if tool == "memory_write" and target.name == "soul":
-        # A SOUL.md write changes standing behavior: system settings on top
+    if tool == "memory_write" and target.name in ("identity", "soul"):
+        # An IDENTITY.md or SOUL.md write changes standing behavior: system settings on top
         # of memory, so a Block on either refuses it.
         return "system_settings"
     if tool == "shell_run":
@@ -288,7 +297,7 @@ def refuses_instead_of_asking(tool: str) -> bool:
 
 
 def always_asks(tool: str, target: ToolTarget) -> bool:
-    """A SOUL.md write asks in every mode, Full Auto included (owner
+    """An IDENTITY.md or SOUL.md write asks in every mode, Full Auto included (owner
     decision 2026-12-11). A Block still refuses it; an Allow or the mode
     cannot relax it below Ask. So does giving a page a file the run did
     not download itself (task 327): the upload happens after the run read
@@ -302,7 +311,7 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     until taint lands (``asks_until_taint``), and so does a desktop look,
     search or act aimed at the Mail or Messages app
     (``_SCREEN_MAIL_BUNDLES``), which shows the same strangers' words."""
-    if tool == "memory_write" and target.name == "soul":
+    if tool == "memory_write" and target.name in ("identity", "soul"):
         return True
     if tool == "fill_secret" and target.fill_first_for_host:
         return True  # first address/personal_info fill per host asks (376)
@@ -323,6 +332,11 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     # Task 326: no taint yet (task 319), so every chat counts as tainted.
     if tool in ("schedule_create", "schedule_delete"):
         return True
+    if tool in CALENDAR_WRITES:
+        # A calendar write after the chat read untrusted text asks in every
+        # mode, Full Auto included (lead decision on review-429): the words
+        # asking for it may be someone else's. A Block still refuses it.
+        return target.tainted
     if tool == "shell_run":
         # osascript always asks; taint goes through the Run commands policy.
         return "always_ask" in target.shell_kinds
