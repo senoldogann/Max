@@ -95,6 +95,10 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     served = {spec.name for spec in served_tools()}
     assert served >= CORE_TOOLS
     assert served - CORE_TOOLS == {
+        # Task 324: apple_script stays deferred like shell_run and
+        # calendar_events; the prompt rule naming it sends the model
+        # to ToolSearch before its first call.
+        "apple_script",
         # Task 634: the owner's Safari and a made login are rare. No prompt
         # line names them; the model finds them through ToolSearch by their
         # descriptions, and neither loads upfront beside the browser tools.
@@ -105,6 +109,8 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "browser_action_save",
         "browser_action_run",
         "desktop_apps",
+        "desktop_clipboard_read",
+        "desktop_clipboard_write",
         "goal_list",
         "goal_create",
         "goal_update_progress",
@@ -119,10 +125,13 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "mail_search",
         "mail_read",
         "mail_draft",
+        "contacts_lookup",
         "web_fetch",
         # Task 616: the flight search is asked for on demand, so it waits
         # behind the ToolSearch lookup like web_fetch.
         "flight_search",
+        # Task 679: imported history is searched on request, like Mail.
+        "history_search",
         # Task 619: help is looked up only when the model needs it.
         "find_help",
         # Task 321: the shell tools are deferred like the goal tools;

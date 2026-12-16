@@ -237,10 +237,10 @@ final class MaxMacUITests: XCTestCase {
 
     /// A waiting scheduled run's activity row opens the Onaylar panel.
     ///
-    /// Guarded by `MAX_E2E_WAITING_APPROVAL=1`: seeding a scheduled run
-    /// that is waiting on an approval needs engine support that does not
-    /// exist yet, so the runner sets the flag only when it has arranged
-    /// that state itself. Without the flag this test skips.
+    /// Guarded by `MAX_E2E_WAITING_APPROVAL=1`: the waiting-approval
+    /// phase seeds a one-off ask_risky schedule on the scripted provider
+    /// and waits for its run to pend on an approval before setting the
+    /// flag. Without the flag this test skips.
     @MainActor
     func testWaitingScheduledRunRowOpensApprovals() throws {
         let flag = ProcessInfo.processInfo.environment["MAX_E2E_WAITING_APPROVAL"] ?? ""
@@ -276,16 +276,17 @@ final class MaxMacUITests: XCTestCase {
 
     // MARK: - Rail and activity helpers
 
-    /// Activity has loaded when its refresh button is up and the column
+    /// Activity has loaded when its page frame is up and the column
     /// shows the empty state or at least one row. A failed load shows an
     /// error line instead of either, so this fails rather than passing on
-    /// the toolbar alone. Every row carries an `activity-row` identifier,
+    /// the frame alone. Every row carries an `activity-row` identifier,
     /// so a row counts whatever its words say.
     @MainActor
     private func assertActivityLoaded(in app: XCUIApplication) {
         XCTAssertTrue(
-            app.buttons[E2EHarness.ID.activityRefresh].waitForExistence(timeout: 15),
-            "Activity toolbar refresh button did not appear"
+            E2EHarness.element("activity-page-title", in: app)
+                .waitForExistence(timeout: 15),
+            "Activity page frame did not appear"
         )
         let predicate = NSPredicate(
             format: "identifier IN %@",

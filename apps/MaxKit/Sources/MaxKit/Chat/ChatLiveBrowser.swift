@@ -143,7 +143,7 @@ public struct ChatStatusLine: Equatable, Sendable {
 public func chatStatusLine(
     for transcript: ChatTranscript, pendingCardVisible: Bool, locale: Locale
 ) -> ChatStatusLine? {
-    if !pendingCardVisible, transcript.hasPendingSecretRequest {
+    if !pendingCardVisible, transcript.hasPendingSecretRequest || transcript.hasPendingHelp {
         return ChatStatusLine(
             text: String(
                 localized: LocalizedStringResource(
