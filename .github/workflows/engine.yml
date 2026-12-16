@@ -87,10 +87,13 @@ jobs:
       # Only the darwin-marked tests: the Linux job already runs the rest.
       # MAX_RUN_DESKTOP_LIVE stays unset, so the opt-in live capture tests skip;
       # the Accessibility test skips itself when the runner has no grant.
+      # mac_tcc tests need interactive GUI focus or Automation/TCC grants a
+      # headless runner cannot give (they hang on approval dialogs), so CI
+      # deselects them; a real Mac still runs them with -m mac (task 874).
       - name: Run macOS engine tests without live capture
         env:
           MAX_SHELL_HELPER_PATH: ${{ runner.temp }}/MaxShellHelper
-        run: uv run pytest -m "mac and not live" -rs
+        run: uv run pytest -m "mac and not live and not mac_tcc" -rs
 
   wheel:
     name: wheel build and start smoke

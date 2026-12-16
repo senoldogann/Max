@@ -26,6 +26,7 @@ public struct MaxStateAction {
 public enum MaxStateHero: Sendable {
     case icon
     case avatar(AvatarState)
+    case emptyWonder
 }
 
 /// How a state's action is dressed: the muted capsule of an empty or
@@ -121,6 +122,9 @@ public struct MaxStateView: View {
                 background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
             ) { _ in }
             .accessibilityIdentifier("state-avatar")
+        case .emptyWonder:
+            AvatarCompanionClipView(clip: .emptyWonder, size: MaxStateMetrics.avatarSize, scale: 1.55)
+                .accessibilityIdentifier("state-empty-mascot")
         }
     }
 

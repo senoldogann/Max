@@ -1,4 +1,4 @@
--- user_version 64
+-- user_version 65
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -262,7 +262,7 @@ CREATE TABLE "approvals" (
         decided_at TEXT,
         decided_by_device INTEGER REFERENCES devices(id),
         decided_credential_kind TEXT
-            CHECK (decided_credential_kind IN ('bearer', 'device_proof'))
+            CHECK (decided_credential_kind IN ('bearer', 'device_proof', 'never_ask'))
     );
 
 -- table attachment_admissions on attachment_admissions
@@ -545,7 +545,8 @@ CREATE TABLE permission_policy (
         "system_settings" TEXT NOT NULL
             CHECK ("system_settings" IN ('inherit', 'allow', 'ask', 'block'))
     , "run_commands" TEXT NOT NULL DEFAULT 'inherit'
-        CHECK ("run_commands" IN ('inherit', 'allow', 'ask', 'block')));
+        CHECK ("run_commands" IN ('inherit', 'allow', 'ask', 'block')), never_ask INTEGER NOT NULL DEFAULT 0
+        CHECK (never_ask IN (0, 1)));
 
 -- table permission_site_rules on permission_site_rules
 CREATE TABLE permission_site_rules (

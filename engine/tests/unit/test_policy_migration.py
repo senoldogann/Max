@@ -230,3 +230,28 @@ def test_migration_13_on_a_populated_v12_store(
                 " 'run-allowed', 'desktop_act', 'desktop_control', '[]',"
                 " 'Summary', '{}', 'allowed', '2026-12-11T04:00:00')"
             )
+
+
+def test_never_ask_migration_defaults_off_and_widens_decided_kind(tmp_path: Path) -> None:
+    """Task 830: the mode starts off and approvals accept its marker."""
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    assert PolicyStore(path).read().never_ask is False
+    with sqlite3.connect(path) as connection:
+        sql = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'approvals'"
+        ).fetchone()[0]
+        assert "'never_ask'" in sql
+        policy_sql = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'permission_policy'"
+        ).fetchone()[0]
+        assert "never_ask" in policy_sql
+
+
+def test_corrupt_never_ask_value_fails_closed() -> None:
+    """Task 830: a stored mode outside {0, 1} can never read as on."""
+    from maxd.store.policy import policy_from_row
+
+    row = (1, *["inherit"] * len(CATEGORIES), 2)
+    with pytest.raises(PolicyCorruptError):
+        policy_from_row(row)
