@@ -1,33 +1,25 @@
 import XCTest
 @testable import MaxKit
 
-/// The drawer row's swipe to delete: the axis lock that keeps the drawer's
-/// scroll a scroll, and where the row settles when the finger lifts.
+/// The drawer row's swipe to delete: the begin decision that keeps the
+/// drawer's scroll a scroll, and where the row settles when the finger lifts.
 final class DrawerSwipeTests: XCTestCase {
 
-    func testAMostlyVerticalFirstMoveIsTheScroll() {
-        XCTAssertEqual(
-            DrawerSwipe.axis(locked: .undecided, translationWidth: -14, translationHeight: 12),
-            .vertical
-        )
+    /// Found on the owner's iPhone (2026-12-16): a drag on scroll content
+    /// held up the scroll; a mostly vertical pan must fail the swipe at once.
+    func testAMostlyVerticalPanStaysTheScroll() {
+        XCTAssertFalse(DrawerSwipe.beginsSwipe(velocity: CGSize(width: -140, height: 120)))
+        XCTAssertFalse(DrawerSwipe.beginsSwipe(velocity: CGSize(width: 0, height: 0)))
     }
 
-    func testAClearlyHorizontalFirstMoveIsASwipe() {
-        XCTAssertEqual(
-            DrawerSwipe.axis(locked: .undecided, translationWidth: -20, translationHeight: 4),
-            .horizontal
-        )
+    func testAClearlySidewaysPanIsASwipeEitherWay() {
+        XCTAssertTrue(DrawerSwipe.beginsSwipe(velocity: CGSize(width: -200, height: 40)))
+        XCTAssertTrue(DrawerSwipe.beginsSwipe(velocity: CGSize(width: 200, height: -40)))
     }
 
-    func testTheLockedAxisNeverChangesMidDrag() {
-        XCTAssertEqual(
-            DrawerSwipe.axis(locked: .vertical, translationWidth: -200, translationHeight: 1),
-            .vertical
-        )
-        XCTAssertEqual(
-            DrawerSwipe.axis(locked: .horizontal, translationWidth: -1, translationHeight: 200),
-            .horizontal
-        )
+    func testAFlickProjectsPastWhereTheFingerStopped() {
+        XCTAssertEqual(DrawerSwipe.projectedWidth(width: -30, velocity: 0), -30)
+        XCTAssertEqual(DrawerSwipe.projectedWidth(width: -30, velocity: -100), -79.9, accuracy: 0.01)
     }
 
     func testTheActionGrowsOnlyLeftAndNoFurtherThanItsWidth() {

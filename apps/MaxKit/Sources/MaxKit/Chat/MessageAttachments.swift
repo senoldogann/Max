@@ -55,12 +55,19 @@ struct MessageAttachments: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(attachments) { attachment in
-                if attachment.kind == .image {
-                    MessageImageAttachment(attachment: attachment, loader: loader) {
-                        viewingImage = attachment
+            // Photos are small and wrap side by side (task 791).
+            let photos = attachments.filter { $0.kind == .image }
+            if !photos.isEmpty {
+                ChatPictureFlow(spacing: 6) {
+                    ForEach(photos) { attachment in
+                        MessageImageAttachment(attachment: attachment, loader: loader) {
+                            viewingImage = attachment
+                        }
                     }
-                } else if attachment.kind == .video {
+                }
+            }
+            ForEach(attachments.filter { $0.kind != .image }) { attachment in
+                if attachment.kind == .video {
                     MessageVideoAttachment(
                         attachment: attachment, loader: loader,
                         isExpanded: viewingVideo?.attachment.id == attachment.id
@@ -195,8 +202,9 @@ struct MessageAttachments: View {
     }
 #endif
 
-/// One image attachment in a bubble: a thumbnail at the design's
-/// width, keeping the picture's aspect, placeholder while loading.
+/// One image attachment in a bubble: a small thumbnail keeping the
+/// picture's aspect, placeholder while loading. Its corners match the
+/// stored picture it becomes once the chat syncs.
 private struct MessageImageAttachment: View {
     let attachment: ChatAttachment
     let loader: AttachmentLoader?
@@ -207,15 +215,15 @@ private struct MessageImageAttachment: View {
 
     var body: some View {
         Button(action: onTap) {
-            RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(MaxTheme.ColorToken.surfaceMuted.color)
                 .overlay { overlay }
-                .frame(width: width, height: height)
+                .frame(width: size.width, height: size.height)
                 .clipShape(
-                    RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
                 .contentShape(
-                    RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
         }
         .buttonStyle(.plain)
@@ -251,25 +259,12 @@ private struct MessageImageAttachment: View {
         }
     }
 
-    private var width: CGFloat {
-        #if os(macOS)
-            240
-        #else
-            160
-        #endif
-    }
-
-    /// The picture's aspect from the wire, clamped; 4:3 until it says.
-    private var height: CGFloat {
-        let aspect: CGFloat
-        if let pixelWidth = attachment.width, let pixelHeight = attachment.height,
-            pixelWidth > 0, pixelHeight > 0
-        {
-            aspect = min(max(CGFloat(pixelWidth) / CGFloat(pixelHeight), 0.6), 2.4)
-        } else {
-            aspect = 4 / 3
-        }
-        return width / aspect
+    /// The photo's own shape fitted in the `sentPhotoSide` square, as its
+    /// stored picture draws once the chat syncs (task 791).
+    private var size: (width: Double, height: Double) {
+        sentPhotoSize(
+            pixelWidth: attachment.width, pixelHeight: attachment.height, box: sentPhotoSide
+        )
     }
 
     private var spokenLabel: String {
@@ -289,7 +284,7 @@ private struct MessageImageAttachment: View {
             finishedLoading = true
             return
         }
-        // 512 px covers the widest thumbnail at every display scale.
+        // 512 px covers the thumbnail at every display scale.
         picture = await loader.thumbnail(id: attachment.id, maxPixelSize: 512)
         finishedLoading = true
     }

@@ -86,6 +86,23 @@ package func chatPictureSize(
     return (width, width / ratio)
 }
 
+/// How a photo the owner sent sits in their bubble (task 791): its own
+/// shape fitted inside a `box` by `box` square, never stretched past one
+/// point per pixel, so a tiny picture keeps its size. A photo with no
+/// usable size takes the whole square until its bytes say otherwise.
+/// Pure, so the sizing is tested without a view.
+package func sentPhotoSize(
+    pixelWidth: Int?, pixelHeight: Int?, box: Double
+) -> (width: Double, height: Double) {
+    guard let pixelWidth, let pixelHeight, pixelWidth > 0, pixelHeight > 0 else {
+        return (box, box)
+    }
+    let width = Double(pixelWidth)
+    let height = Double(pixelHeight)
+    let scale = min(1, box / width, box / height)
+    return (width * scale, height * scale)
+}
+
 /// The longest side, in pixels, a bubble picture decodes to: the box
 /// it draws in at `scale` pixels per point. With a known shape that is
 /// the fitted box's longest side; without one the picture may turn out

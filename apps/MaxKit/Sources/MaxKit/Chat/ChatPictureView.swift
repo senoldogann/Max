@@ -26,6 +26,7 @@ public struct ChatPictureView: View {
     private let position: Int
     private let count: Int
     private let loader: ChatPictureLoader?
+    private let box: ChatPictureBox
 
     @Environment(\.displayScale) private var displayScale
     @State private var image: CGImage?
@@ -35,32 +36,21 @@ public struct ChatPictureView: View {
 
     /// `position` is the picture's place among the message's
     /// `count` pictures, from 0, so VoiceOver can tell them apart.
+    /// `box` bounds it: `.reply` in Max's reply, `.sentPhoto` in the
+    /// owner's bubble.
     public init(
-        picture: ChatPicture, position: Int = 0, count: Int = 1, loader: ChatPictureLoader?
+        picture: ChatPicture, position: Int, count: Int, loader: ChatPictureLoader?,
+        box: ChatPictureBox
     ) {
         self.picture = picture
         self.position = position
         self.count = count
         self.loader = loader
+        self.box = box
     }
 
-    /// The widest a picture draws in its bubble: the reply's content
-    /// on the iPhone, a step larger in the Mac's reading column.
-    private var maxWidth: Double {
-        #if os(macOS)
-            return 360
-        #else
-            return 280
-        #endif
-    }
-
-    private var maxHeight: Double {
-        #if os(macOS)
-            return 420
-        #else
-            return 340
-        #endif
-    }
+    private var maxWidth: Double { box.maxWidth }
+    private var maxHeight: Double { box.maxHeight }
 
     /// "Picture", or "Picture 2 of 3" when the message has several.
     private var spokenLabel: LocalizedStringResource {

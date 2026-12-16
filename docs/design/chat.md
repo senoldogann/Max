@@ -16,7 +16,8 @@ Part of [Max design language](../design.md).
   ask-again. The reply under it is the run's answer. A picture a message carries — one Max drew for its
   reply, or an image the owner sent — sits under its text (a reply with no text is its
   picture alone), at most 280 pt wide on the iPhone and 360 pt in the Mac column, 14 pt corners and a
-  hairline edge; its placeholder keeps the picture's shape while the bytes load, and a picture that
+  hairline edge. The owner's photos are small: each keeps its shape inside a 120 pt square on the iPhone
+  (160 pt on the Mac), never stretched past its pixels, and several wrap side by side; its placeholder keeps the picture's shape while the bytes load, and a picture that
   cannot load says so with a retry. Placeholder and picture take the same box, narrowed to the column on a
   narrow iPhone, and only a thumbnail sized for that box is decoded. A tap opens it large on black with close
   and share circles (full screen on the iPhone; a window-sized sheet on the Mac that `Esc` closes); sharing
@@ -57,7 +58,8 @@ Part of [Max design language](../design.md).
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
-  the waiting turn. Mac and iPhone use the same timeline and send behavior. Swiping a message right on the phone replies to it: the chip above the composer names who it
+  the waiting turn. Mac and iPhone use the same timeline and send behavior. Swiping a message right on the phone replies to it (a pan that starts mostly vertical stays the
+  scroll and never waits on the swipe): the chip above the composer names who it
   answers with the quoted snippet, and the sent bubble draws the quote inset above its text, a tap on
   which scrolls to the original ("Original message was deleted" when it is gone). A long press on the
   phone and a right click on the Mac open the message menu: "Reply" first, then "Edit" and "Ask again"
@@ -82,7 +84,7 @@ Part of [Max design language](../design.md).
   when the run ends, and Reduce Motion stills its animations.
 - **Attachments:** the composer's `plus` opens the attach menu and picked files wait as chips above the field
   (`docs/composer-attachments.md`); a stored image draws once, as the picture above, and a photo just sent
-  shows at the image-card radius (160 pt on iOS, up to 240 pt wide on the Mac) until the chat syncs; a video
+  shows at that same small size and 14 pt corners until the chat syncs; a video
   shows as a placeholder at that size — its cached poster when
   it has one, else glyph, name and size — with a play circle and a `pictureControl` expand circle, and
   a file as a glyph, name and size row; appearing downloads nothing, the tap downloads the video and

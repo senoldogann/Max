@@ -42,6 +42,35 @@ final class ChatPictureLogicTests: XCTestCase {
         XCTAssertEqual(size.height, 280, accuracy: 0.001)
     }
 
+    /// Found on the owner's iPhone (2026-12-16, task 791): a portrait
+    /// photo they sent filled most of the screen. It now fits a small
+    /// square, keeps its shape, and is never stretched past its pixels.
+    func testASentPhotoFitsItsSquareWithoutUpscaling() {
+        var size = sentPhotoSize(pixelWidth: 3024, pixelHeight: 4032, box: 120)
+        XCTAssertEqual(size.width, 90, accuracy: 0.001)
+        XCTAssertEqual(size.height, 120, accuracy: 0.001)
+
+        size = sentPhotoSize(pixelWidth: 4032, pixelHeight: 3024, box: 120)
+        XCTAssertEqual(size.width, 120, accuracy: 0.001)
+        XCTAssertEqual(size.height, 90, accuracy: 0.001)
+
+        size = sentPhotoSize(pixelWidth: 1000, pixelHeight: 1000, box: 160)
+        XCTAssertEqual(size.width, 160, accuracy: 0.001)
+        XCTAssertEqual(size.height, 160, accuracy: 0.001)
+
+        // A tiny picture keeps its own size.
+        size = sentPhotoSize(pixelWidth: 40, pixelHeight: 30, box: 120)
+        XCTAssertEqual(size.width, 40, accuracy: 0.001)
+        XCTAssertEqual(size.height, 30, accuracy: 0.001)
+
+        // No usable size: the whole square until the bytes say otherwise.
+        for (width, height) in [(nil, nil), (0, 50), (50, -1)] as [(Int?, Int?)] {
+            size = sentPhotoSize(pixelWidth: width, pixelHeight: height, box: 120)
+            XCTAssertEqual(size.width, 120)
+            XCTAssertEqual(size.height, 120)
+        }
+    }
+
     /// Found in the review of PR #561: a 2048 px picture decoded at
     /// full size to draw a 280 pt thumbnail. The bound is the box the
     /// picture draws in, at the screen's scale.

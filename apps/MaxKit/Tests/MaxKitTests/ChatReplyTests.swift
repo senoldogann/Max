@@ -13,6 +13,19 @@ final class ChatReplyTests: XCTestCase {
         XCTAssertEqual(replySwipePull(startX: 100, width: -80, height: 0), 0)
     }
 
+    /// Found on the owner's iPhone (2026-12-16, task 790): the swipe held
+    /// up the transcript's scroll. Only a clearly rightward, mostly
+    /// horizontal pan away from the edge strip may begin it.
+    func testOnlyARightwardHorizontalPanBeginsTheSwipe() {
+        XCTAssertTrue(replySwipeBegins(startX: 100, velocity: CGSize(width: 300, height: 40)))
+        // Vertical, steep, leftward, still, and from the back edge strip.
+        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: CGSize(width: 0, height: 500)))
+        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: CGSize(width: 140, height: -120)))
+        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: CGSize(width: -300, height: 0)))
+        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: .zero))
+        XCTAssertFalse(replySwipeBegins(startX: 20, velocity: CGSize(width: 300, height: 0)))
+    }
+
     func testTheSwipeArmsPast44PointsOfTravelAndRubberBands() {
         XCTAssertFalse(replySwipeArmed(replySwipePull(startX: 100, width: 43, height: 0)))
         XCTAssertTrue(replySwipeArmed(replySwipePull(startX: 100, width: 44, height: 0)))

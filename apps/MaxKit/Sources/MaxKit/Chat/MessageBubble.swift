@@ -190,6 +190,19 @@ public struct MessageBubble: View {
         onPopped()
     }
 
+    /// The message's pictures, each in the box `box` gives it.
+    private func pictureViews(box: @escaping (ChatPicture) -> ChatPictureBox) -> some View {
+        ForEach(Array(message.pictures.enumerated()), id: \.element.id) { position, picture in
+            ChatPictureView(
+                picture: picture,
+                position: position,
+                count: message.pictures.count,
+                loader: pictureLoader,
+                box: box(picture)
+            )
+        }
+    }
+
     /// One part of the message: the owner's bubble, or the assistant's
     /// plain text. Pictures, cards and questions ride in the last
     /// part; a reply with no text is its pictures alone.
@@ -210,13 +223,12 @@ public struct MessageBubble: View {
                 content(part)
             }
             if isLast {
-                ForEach(Array(message.pictures.enumerated()), id: \.element.id) { position, picture in
-                    ChatPictureView(
-                        picture: picture,
-                        position: position,
-                        count: message.pictures.count,
-                        loader: pictureLoader
-                    )
+                // The owner's photos are small and wrap side by side
+                // (task 791); Max's pictures stack at reply width.
+                if message.role.isOwner {
+                    ChatPictureFlow(spacing: 6) { pictureViews(box: ChatPictureBox.sentPhoto) }
+                } else {
+                    pictureViews { _ in .reply }
                 }
                 // The other attachments ride in the last part with the
                 // cards, the owner's and Max's alike; an attachment-only

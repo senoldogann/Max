@@ -1,25 +1,16 @@
 import CoreGraphics
 import Foundation
 
-/// The axis a drag on a drawer row was read as. Decided once, on the drag's
-/// first reported movement, and kept until the finger lifts: a drag that
-/// starts as the drawer's vertical scroll never turns into a swipe halfway.
-public enum DrawerSwipeAxis: Equatable, Sendable {
-    case undecided
-    case horizontal
-    case vertical
-}
-
 /// The swipe-to-delete rules of a drawer side chat row, pure so the
-/// direction lock and the reveal threshold are tested without a screen.
+/// begin decision and the reveal threshold are tested without a screen.
 public enum DrawerSwipe {
 
     /// The Delete action's width behind the row, and so the most the row
     /// gives up to it.
     public static let deleteButtonWidth: CGFloat = 88
 
-    /// How many times wider than tall the first movement must be to count
-    /// as a swipe; anything steeper (about 34° or more) is the scroll.
+    /// How many times faster sideways than up or down a pan must start to
+    /// count as a swipe; anything steeper (about 34° or more) is the scroll.
     public static let horizontalBias: CGFloat = 1.5
 
     /// How long after a swipe ends the row's tap stays ignored. The row is a
@@ -27,15 +18,19 @@ public enum DrawerSwipe {
     /// the chat and close the drawer before Delete can be tapped.
     public static let tapSuppressionAfterSwipe: TimeInterval = 0.4
 
-    /// Locks the axis on the first movement and keeps it afterwards.
-    public static func axis(
-        locked: DrawerSwipeAxis,
-        translationWidth: CGFloat,
-        translationHeight: CGFloat
-    ) -> DrawerSwipeAxis {
-        guard locked == .undecided else { return locked }
-        return abs(translationWidth) > abs(translationHeight) * horizontalBias
-            ? .horizontal : .vertical
+    /// Whether a pan on a row becomes the swipe, decided once from its
+    /// velocity as the finger first moves (task 790): mostly sideways,
+    /// either way. A steeper pan fails at once and stays the scroll.
+    public static func beginsSwipe(velocity: CGSize) -> Bool {
+        velocity.width != 0 && abs(velocity.width) > abs(velocity.height) * horizontalBias
+    }
+
+    /// Where a sideways flick would carry the row: its width plus the
+    /// distance UIKit's normal deceleration (0.998 per ms) adds to its
+    /// velocity, so a quick flick settles as far as it was thrown.
+    public static func projectedWidth(width: CGFloat, velocity: CGFloat) -> CGFloat {
+        let rate: CGFloat = 0.998
+        return width + velocity / 1000 * rate / (1 - rate)
     }
 
     /// How much of the Delete action is revealed while dragging: from its

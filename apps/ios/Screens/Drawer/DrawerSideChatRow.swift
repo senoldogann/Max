@@ -7,10 +7,10 @@ import MaxKit
 /// view, not a list, so the swipe reveals the action behind the row by
 /// taking width from the row's trailing end instead of `swipeActions`.
 ///
-/// The drag runs alongside the scroll view's own pan. Its axis is locked on
-/// the first movement (`DrawerSwipe.axis`): a mostly vertical drag stays
-/// the scroll and never moves the row, and a swipe never turns into a
-/// scroll halfway. The drawer has no drag of its own to close (the scrim
+/// The swipe is a UIKit pan (`HorizontalPan`) beside the scroll view's own
+/// pan. It begins only when the finger first moves mostly sideways
+/// (`DrawerSwipe.beginsSwipe`); a mostly vertical pan fails it at once and
+/// stays the scroll, never held up by the row (task 790). The drawer has no drag of its own to close (the scrim
 /// tap closes it), so there is no second horizontal gesture to fight.
 /// VoiceOver reaches Delete through the row's "Delete chat" action.
 struct DrawerSideChatRow: View {
@@ -21,13 +21,9 @@ struct DrawerSideChatRow: View {
 
     /// Whether Delete rests revealed beside the row.
     @State private var isDeleteRevealed = false
-    /// The drag in flight: its locked axis, width, and predicted end width.
-    @State private var swipeAxis = DrawerSwipeAxis.undecided
+    /// The swipe in flight: its width and where a flick would carry it.
     @State private var dragWidth: CGFloat = 0
     @State private var predictedWidth: CGFloat = 0
-    /// True while a drag is in flight; its reset also covers a drag the
-    /// scroll view cancelled, which never reports an end.
-    @GestureState private var isDragging = false
     /// Until when the row's tap is ignored: far in the future while a swipe
     /// is in flight, then `DrawerSwipe.tapSuppressionAfterSwipe` past its
     /// end, so the swipe's own touch-up never opens the chat.
@@ -46,10 +42,7 @@ struct DrawerSideChatRow: View {
                 deleteButton(width: revealed)
             }
         }
-        .simultaneousGesture(swipeGesture)
-        .onChange(of: isDragging) { _, dragging in
-            if !dragging { settleSwipe() }
-        }
+        .gesture(swipeGesture)
     }
 
     /// The action beside the row: a red capsule as tall as the row, so it
@@ -77,36 +70,30 @@ struct DrawerSideChatRow: View {
         .accessibilityHidden(!isDeleteRevealed)
     }
 
-    private var swipeGesture: some Gesture {
-        DragGesture(minimumDistance: 12)
-            .updating($isDragging) { _, dragging, _ in dragging = true }
-            .onChanged { value in
-                swipeAxis = DrawerSwipe.axis(
-                    locked: swipeAxis,
-                    translationWidth: value.translation.width,
-                    translationHeight: value.translation.height
-                )
-                guard swipeAxis == .horizontal else { return }
+    private var swipeGesture: HorizontalPan {
+        HorizontalPan(
+            begins: { _, velocity in DrawerSwipe.beginsSwipe(velocity: velocity) },
+            onChange: { pan in
                 tapSuppressedUntil = .distantFuture
-                dragWidth = value.translation.width
-                predictedWidth = value.predictedEndTranslation.width
-            }
+                dragWidth = pan.translation.width
+                predictedWidth = DrawerSwipe.projectedWidth(
+                    width: pan.translation.width, velocity: pan.velocity.width
+                )
+            },
+            onEnd: { _ in settleSwipe() }
+        )
     }
 
-    /// Runs when the finger lifts or the drag is cancelled: a horizontal
-    /// drag settles revealed or hidden, anything else leaves the row alone.
+    /// Runs when the finger lifts or the swipe is cancelled: the row
+    /// settles revealed or hidden.
     private func settleSwipe() {
-        let wasSwipe = swipeAxis == .horizontal
         let reveals = DrawerSwipe.revealsDelete(
             isRevealed: isDeleteRevealed, predictedWidth: predictedWidth
         )
-        swipeAxis = .undecided
-        if wasSwipe {
-            tapSuppressedUntil = Date().addingTimeInterval(DrawerSwipe.tapSuppressionAfterSwipe)
-        }
+        tapSuppressedUntil = Date().addingTimeInterval(DrawerSwipe.tapSuppressionAfterSwipe)
         withAnimation(.snappy(duration: 0.2)) {
             dragWidth = 0
-            if wasSwipe { isDeleteRevealed = reveals }
+            isDeleteRevealed = reveals
         }
         predictedWidth = 0
     }
