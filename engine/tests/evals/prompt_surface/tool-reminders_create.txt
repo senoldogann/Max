@@ -1,0 +1,32 @@
+{
+  "name": "reminders_create",
+  "description": "Add one reminder to the owner's Mac Reminders. title, and due as an ISO date or datetime when the owner named one (2026-12-18, 2026-12-18T09:00; a bare date is local midnight). list is optional and picks the reminder list; without it the default list is used. The owner may be asked to approve it first. You cannot change or delete a reminder.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "title": {
+        "maxLength": 200,
+        "minLength": 1,
+        "title": "Title",
+        "type": "string"
+      },
+      "due": {
+        "default": "",
+        "maxLength": 64,
+        "title": "Due",
+        "type": "string"
+      },
+      "list": {
+        "default": "",
+        "maxLength": 200,
+        "title": "List",
+        "type": "string"
+      }
+    },
+    "required": [
+      "title"
+    ],
+    "title": "_NewReminder",
+    "type": "object"
+  }
+}

@@ -81,8 +81,9 @@ enum E2EHarness {
         static func menuBarStatus(_ state: String) -> String { "menu-bar-status-\(state)" }
         /// The report row only the open menu bar panel holds (Mac `MaxMenuBar`).
         static let menuBarReportProblem = "menu-bar-report-problem"
-        /// Activity toolbar refresh, empty state and rows (MaxKit `ActivityScreen`).
-        static let activityRefresh = "activity-refresh"
+        /// Activity page ellipsis refresh, empty state and rows
+        /// (Mac `MacActivityPage`, MaxKit `ActivityScreen`).
+        static let activityRefresh = "activity-page-refresh"
         static let activityEmpty = "activity-empty"
         static let activityRow = "activity-row"
         static let activityApprovalRow = "activity-row-approval"
@@ -121,11 +122,14 @@ enum E2EHarness {
         static let ideaRow = "idea-row"
         /// The ask-first switch, on the Mac inspector and the iOS profile.
         static let askFirstSwitch = "ask-first-switch"
-        /// Mac large-mascot places (`ChatMascotPlacement`): the inspector
-        /// header while it is open, the empty chat's middle while closed.
-        /// The rail's smaller mascot stays in both states.
+        /// Mac mascot places (`ChatMascotPlacement`): the inspector
+        /// header while it is open; while closed, the empty chat's
+        /// middle or the top centre of a chat with messages. The
+        /// rail's smaller mascot shows only on a page with the panel
+        /// closed, so it is absent throughout these chat tests.
         static let mascotInspector = "mascot-inspector"
         static let mascotChatEmpty = "mascot-chat-empty"
+        static let mascotChatHeader = "mascot-chat-header"
         static let railAvatar = "rail-avatar"
     }
 

@@ -21,6 +21,7 @@ from typing import Protocol
 
 from maxd.desktop import cua, cua_check, native_input
 from maxd.desktop.ax import AX
+from maxd.desktop.escape_stop import silence_escape
 from maxd.desktop.focus import bring_forward_needed, choose_input_path
 from maxd.desktop.front import control_window_frame, same_frame, system_focus
 from maxd.desktop.input import Step
@@ -169,7 +170,7 @@ class InputPaths:
     def dispatch(self, ctx: StepInput) -> str:
         """Send one step; returns its path note for the batch result."""
         action = ctx.step.action
-        if action in {"click", "type"}:
+        if action in {"click", "type", "paste"}:
             return self._ax_first(ctx)
         if action == "press":
             native_input.require_focused(ctx.ax, ctx.root, ctx.element)
@@ -194,7 +195,9 @@ class InputPaths:
             assert ctx.node is not None and ctx.step.text is not None
             native_input.require_text_field(ctx.node)
             _require_live(ctx)
-            handled = native_input.attempt_ax_type(ctx.ax, ctx.element, ctx.step.text)
+            handled = native_input.attempt_ax_type(
+                ctx.ax, ctx.element, ctx.step.text, direct=ctx.step.action == "paste"
+            )
         return AX_NOTE if handled else self._event_step(ctx, state)
 
     def _brought(self, ctx: StepInput) -> StepInput:
@@ -273,7 +276,13 @@ class InputPaths:
             assert step.key is not None
             key, modifiers = cua.cua_key(step.key) or ("", ())
             _require_live(ctx)
-            driver.call("press_key", cua.key_args(ctx.pid, window_id, key, modifiers))
+            args = cua.key_args(ctx.pid, window_id, key, modifiers)
+            if key == "escape" and not modifiers:
+                with silence_escape():
+                    _require_live(ctx)
+                    driver.call("press_key", args)
+            else:
+                driver.call("press_key", args)
         return CUA_NOTE
 
     def _pixel(self, driver: cua.BackgroundDriver, ctx: StepInput, window_id: int,

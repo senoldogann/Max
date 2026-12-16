@@ -33,7 +33,13 @@ let outboxLogger = Logger(
 /// The roots flush on launch and when the root connection becomes
 /// usable. A retry that is backing off also schedules its own next
 /// flush, so a report written while maxd was down still leaves once
-/// maxd is back, without waiting for the next launch.
+/// maxd is back, without waiting for the next launch. The scheduled
+/// retry re-reads the usable client when it fires (see
+/// `ReportRetryClientBox`): after the connection is lost it sends
+/// nothing and stops, instead of keeping the lost connection's
+/// client. A send is reported delivered only on a receipt, the
+/// engine's 2xx for that write of the report; an entry that is
+/// missing or unreadable after the flush is queued, never delivered.
 public actor ReportOutbox {
     let directory: URL
     let remover: any OutboxFileRemover
@@ -42,6 +48,23 @@ public actor ReportOutbox {
     private var runningFlush: Task<Void, Never>?
     private var pendingFlush: PendingFlush?
     private var scheduledRetry: Task<Void, Never>?
+    /// Ids the engine answered 2xx for in this run. Writing a report
+    /// again clears its id, so a receipt never covers a newer write
+    /// of the same report.
+    private var deliveredReceipts: Set<UUID> = []
+    /// The newest write generation per report id in this run. It
+    /// only grows, so a rewrite after a delete still fences out a
+    /// pass holding the earlier write.
+    private var writeGenerations: [UUID: Int] = [:]
+    /// The last counts and entries read successfully, shown while
+    /// the directory cannot be read instead of a false empty outbox.
+    private var lastCounts = ReportOutboxCounts(waiting: 0, failed: 0)
+    private var lastEntries: [ReportOutboxEntrySummary] = []
+    /// The usable connection's client, as `ReportDelivery` keeps it,
+    /// for the scheduled retry to re-read when it fires. Nonisolated
+    /// so the delivery can update it synchronously, in the order the
+    /// root reports the connection usable and lost.
+    nonisolated let retryClientBox = ReportRetryClientBox()
 
     private struct PendingFlush {
         let client: MaxClient
@@ -89,12 +112,13 @@ public actor ReportOutbox {
 
     /// Queues one report and, with a client whose API version matches
     /// the engine's, tries to deliver it at once. The files are
-    /// written before any network call; a write failure throws and
-    /// nothing is queued. Without a client, or while the versions
-    /// differ, the report simply waits for the next flush. A flush
-    /// already running carries this report in its next pass, and the
-    /// state is read back only after that pass, so a report the pass
-    /// delivers is reported as delivered.
+    /// written before any network call, the report JSON last; a write
+    /// failure throws and nothing is queued. Without a client, or
+    /// while the versions differ, the report simply waits for the
+    /// next flush. A flush already running carries this report in its
+    /// next pass. Delivered is reported only on the engine's receipt
+    /// for this write: an entry missing or unreadable after the pass
+    /// is queued, never delivered by absence.
     public func send(
         _ report: ProblemReport,
         client: MaxClient?,
@@ -106,8 +130,15 @@ public actor ReportOutbox {
             return .queued(.waiting)
         }
         _ = await flush(client: client, versionsMatch: versionsMatch, now: now)
-        guard let entry = loadEntries().first(where: { $0.id == report.id }) else {
+        if deliveredReceipts.contains(report.id) {
             return .delivered
+        }
+        guard let entry = loadEntries()?.first(where: { $0.id == report.id })
+        else {
+            outboxLogger.warning(
+                "Report entry \(report.id.uuidString, privacy: .public) has no receipt and is not on disk; it is reported queued, not delivered"
+            )
+            return .queued(.waiting)
         }
         return .queued(entry.state)
     }
@@ -160,11 +191,14 @@ public actor ReportOutbox {
         scheduleRetry(client: current.client, passNow: current.now)
     }
 
-    /// The waiting and failed counts, read from disk.
+    /// The waiting and failed counts, read from disk. While the
+    /// directory cannot be read, the last counts read successfully
+    /// stand, rather than a false empty outbox.
     public func counts() -> ReportOutboxCounts {
+        guard let entries = loadEntries() else { return lastCounts }
         var waiting = 0
         var failed = 0
-        for entry in loadEntries() {
+        for entry in entries {
             switch entry.state {
             case .waiting, .waitingForRepair, .needsMacUpdate, .storeFull:
                 waiting += 1
@@ -172,23 +206,42 @@ public actor ReportOutbox {
                 failed += 1
             }
         }
-        return ReportOutboxCounts(waiting: waiting, failed: failed)
+        lastCounts = ReportOutboxCounts(waiting: waiting, failed: failed)
+        return lastCounts
     }
 
-    /// Every queued entry, oldest first, for Settings to list.
+    /// Every queued entry, oldest first, for Settings to list. While
+    /// the directory cannot be read, the last list read successfully
+    /// stands.
     public func entries() -> [ReportOutboxEntrySummary] {
-        loadEntries().map {
+        guard let entries = loadEntries() else { return lastEntries }
+        lastEntries = entries.map {
             ReportOutboxEntrySummary(
                 id: $0.id, createdAt: $0.report?.createdAt, state: $0.state
             )
         }
+        return lastEntries
+    }
+
+    /// The next write generation for one report id. Taking it clears
+    /// any receipt an earlier write of the id earned.
+    func nextGeneration(for id: UUID) -> Int {
+        deliveredReceipts.remove(id)
+        let generation = (writeGenerations[id] ?? 0) + 1
+        writeGenerations[id] = generation
+        return generation
     }
 
     // MARK: - One flush pass
 
     private func flushPass(client: MaxClient, now: Date) async {
         sweepLeftovers()
-        for entry in loadEntries() {
+        guard let entries = loadEntries() else {
+            // Unreadable is not empty: nothing is sent, deleted or
+            // counted delivered on a directory that cannot be read.
+            return
+        }
+        for entry in entries {
             guard let report = entry.report, isDue(entry, now: now) else {
                 continue
             }
@@ -239,8 +292,21 @@ public actor ReportOutbox {
     }
 
     private func apply(_ action: ReportOutboxAction, to entry: LoadedEntry, now: Date) {
+        guard isCurrentGeneration(entry) else {
+            // A newer write of this report superseded the one this
+            // pass sent. Its own flush decides its fate; this outcome
+            // must not delete it or overwrite its state.
+            outboxLogger.warning(
+                "Report entry \(entry.id.uuidString, privacy: .public) was rewritten during its flush; the older outcome is dropped"
+            )
+            return
+        }
         switch action {
         case .deleteEntry:
+            // The receipt: the engine holds this write of the report.
+            // It stands even if removing the files stops partway; the
+            // entry then replays to a 200 on the next pass.
+            deliveredReceipts.insert(entry.id)
             delete(entry.id)
         case .retryWithBackoff:
             let attempts = entry.attempts + 1
@@ -248,7 +314,8 @@ public actor ReportOutbox {
             saveMeta(
                 EntryMeta(
                     state: .waiting, attempts: attempts,
-                    nextAttemptAt: now.addingTimeInterval(delay.timeInterval)
+                    nextAttemptAt: now.addingTimeInterval(delay.timeInterval),
+                    generation: entry.generation
                 ),
                 for: entry.id
             )
@@ -256,7 +323,7 @@ public actor ReportOutbox {
             saveMeta(
                 EntryMeta(
                     state: .waitingForRepair, attempts: entry.attempts,
-                    nextAttemptAt: nil
+                    nextAttemptAt: nil, generation: entry.generation
                 ),
                 for: entry.id
             )
@@ -264,7 +331,7 @@ public actor ReportOutbox {
             saveMeta(
                 EntryMeta(
                     state: .needsMacUpdate, attempts: entry.attempts,
-                    nextAttemptAt: nil
+                    nextAttemptAt: nil, generation: entry.generation
                 ),
                 for: entry.id
             )
@@ -272,7 +339,7 @@ public actor ReportOutbox {
             saveMeta(
                 EntryMeta(
                     state: .storeFull, attempts: entry.attempts,
-                    nextAttemptAt: nil
+                    nextAttemptAt: nil, generation: entry.generation
                 ),
                 for: entry.id
             )
@@ -280,20 +347,23 @@ public actor ReportOutbox {
             saveMeta(
                 EntryMeta(
                     state: .failed(status: status), attempts: entry.attempts,
-                    nextAttemptAt: nil
+                    nextAttemptAt: nil, generation: entry.generation
                 ),
                 for: entry.id
             )
         }
     }
 
-    /// Schedules one flush at the earliest backing-off entry's time,
-    /// with the client of the flush that just ran. An entry that came
+    /// Schedules one flush at the earliest backing-off entry's time.
+    /// The client is not captured for the firing: the retry re-reads
+    /// the usable connection's client then, so a connection lost in
+    /// between is not retried with its old client. An entry that came
     /// due during a long pass is flushed at once; one already due at
     /// the pass's own `now` was tried in that pass, so it is not
     /// scheduled again here.
     private func scheduleRetry(client: MaxClient, passNow: Date) {
-        let due = loadEntries()
+        guard let entries = loadEntries() else { return }
+        let due = entries
             .filter { $0.state == .waiting }
             .compactMap(\.nextAttemptAt)
             .min()
@@ -311,7 +381,14 @@ public actor ReportOutbox {
             // request it makes would be cancelled with it.
             await self.clearScheduledRetry()
             guard !Task.isCancelled else { return }
-            _ = await self.flush(client: client, versionsMatch: true, now: .now)
+            guard let current = await self.retryClient(captured: client)
+            else {
+                // The connection was lost while the retry slept. It
+                // stops here; the flush that follows the next usable
+                // connection carries the entry.
+                return
+            }
+            _ = await self.flush(client: current, versionsMatch: true, now: .now)
         }
     }
 

@@ -183,7 +183,7 @@ def test_a_dense_look_returns_a_skeleton_that_expands_to_actable_refs() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             looked = await tools.call(_RUN, "desktop_look", {})
             assert not looked.is_error
             assert "# dense window" in looked.text
@@ -212,7 +212,7 @@ def test_a_repeat_look_in_the_same_run_returns_a_diff() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             driver.status = "Inbox (3)"
             looked = await tools.call(_RUN, "desktop_look", {})
@@ -241,7 +241,7 @@ def test_expand_is_refused_without_a_skeleton_from_the_same_run() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             # No look yet in this run.
             refused = await tools.call(_RUN, "desktop_look", {"expand": "a1"})
             assert refused.is_error
@@ -272,7 +272,7 @@ def test_a_ref_can_only_be_used_by_the_run_it_was_issued_to() -> None:
         driver = DenseDriver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             other = RunContext(
                 "other-run", "full_auto", None, "fixture-chat", ConversationTaint(False)
             )

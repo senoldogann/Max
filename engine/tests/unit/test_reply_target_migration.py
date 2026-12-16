@@ -59,11 +59,28 @@ def test_result_item_requires_a_source_message(statement: str) -> None:
 
 
 def test_upgrade_keeps_replies_including_a_deleted_target() -> None:
+    """Columns compared by name since task 783 adds messages.source."""
     with closing(sqlite3.connect(":memory:")) as connection:
         _seed_previous_schema(connection)
-        before = connection.execute("SELECT * FROM messages ORDER BY id").fetchall()
+        old_columns = [row[1] for row in connection.execute("PRAGMA table_info(messages)")]
+        selected = ", ".join(old_columns)
+        before = connection.execute(f"SELECT {selected} FROM messages ORDER BY id").fetchall()
         db.migrate(connection)
-        assert connection.execute("SELECT * FROM messages ORDER BY id").fetchall() == before
+        assert (
+            connection.execute(f"SELECT {selected} FROM messages ORDER BY id").fetchall() == before
+        )
+        # A later migration may add a column (tasks 460 and 691 add location_json and source); the
+        # upgrade leaves it empty on every existing row.
+        added = [
+            row[1]
+            for row in connection.execute("PRAGMA table_info(messages)")
+            if row[1] not in old_columns
+        ]
+        for column in added:
+            assert connection.execute(
+                f"SELECT COUNT(*) FROM messages WHERE {column} IS NOT NULL"
+            ).fetchone() == (0,)
+        assert connection.execute("SELECT COUNT(*) FROM messages").fetchone() == (len(before),)
         assert connection.execute(
             "SELECT message_id FROM attachments WHERE id = 'attachment'"
         ).fetchone() == ("original",)
