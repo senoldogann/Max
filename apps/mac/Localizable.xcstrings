@@ -620,7 +620,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Her şeyin durduğu doğrulanamadı. %@"
+            "value" : "Durdurma doğrulanamadı. %@"
           }
         }
       }
