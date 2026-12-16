@@ -76,8 +76,7 @@ public struct OfficeFileCardBlock: View {
                 }
             #endif
         }
-        .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 9)
-        .frame(minHeight: rowHeight)
+        .padding(.leading, 12).padding(.trailing, 8)
         .background(
             (hovered && isActionable
                 ? MaxTheme.ColorToken.surfaceMuted : MaxTheme.ColorToken.surface).color,
@@ -97,7 +96,11 @@ public struct OfficeFileCardBlock: View {
         .accessibilityIdentifier("office-file-card")
     }
 
-    private var primaryButton: some View {
+    // Task 925: the label itself carries the row height (56 pt on
+    // iPhone, 50 pt on Mac) and its content shape, so the primary
+    // tap target is the full row, not just the two text lines.
+    // Internal so the frame-height test can measure the button.
+    var primaryButton: some View {
         Button { primaryAction() } label: {
             HStack(spacing: 10) {
                 kindIcon.view(size: glyphSize)
@@ -118,6 +121,7 @@ public struct OfficeFileCardBlock: View {
                     }
                 #endif
             }
+            .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.maxPlain)
@@ -125,9 +129,7 @@ public struct OfficeFileCardBlock: View {
         .accessibilityLabel(Text(verbatim: spokenLabel))
         .accessibilityHint(Text(verbatim: spokenHint))
         .accessibilityActions { customActions }
-        #if os(macOS)
-            .accessibilityIdentifier("office-file-card-open")
-        #endif
+        .accessibilityIdentifier("office-file-card-open")
     }
 
     private var nameLine: some View {
