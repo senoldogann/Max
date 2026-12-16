@@ -25,6 +25,7 @@ from maxd.approvals.types import Approval
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.model_choice import ModelChoice
+from maxd.notify.live_activity_plan import RunOrigin
 from maxd.notify.notifier import PushNotifier
 from maxd.providers.base import (
     ChatMessage,
@@ -225,6 +226,9 @@ class _RecordingNotifier:
     ) -> None:
         assert isinstance(event, Error)
         self.ended.append((event.code, schedule_failures))
+
+    def live_activity_spawned(self, run: Run, kind: RunOrigin, owner_visible: bool) -> None:
+        """The launcher registers every spawn; this fake has no live activity."""
 
 
 def test_an_unreadable_taint_flag_counts_and_pushes_for_a_schedule(
