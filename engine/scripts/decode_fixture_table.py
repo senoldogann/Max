@@ -161,6 +161,21 @@ ROUTES: tuple[Route, ...] = (
     _route("feed-prompt", "GET", "/v1/feed/prompt", "FeedPrompt", "json"),
     _route("feed-prompt-save", "PUT", "/v1/feed/prompt", "FeedPrompt", "json"),
     _route("feed-generate", "POST", "/v1/feed/generate", "CreatedRun", "json"),
+    _route(
+        "message-draft-send",
+        "POST",
+        "/v1/message-drafts/{draft_id}/send",
+        "MessageDraftOut",
+        "json",
+    ),
+    _route("message-draft-edit", "PUT", "/v1/message-drafts/{draft_id}", "MessageDraftOut", "json"),
+    _route(
+        "message-draft-discard",
+        "DELETE",
+        "/v1/message-drafts/{draft_id}",
+        "MessageDraftOut",
+        "json",
+    ),
     _route("library", "GET", "/v1/library", "[LibraryItem]", "json"),
     _route("push-preferences", "GET", "/v1/push-preferences", "PushPreferences", "json"),
     _route(
@@ -355,15 +370,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("DELETE", "/v1/browser/profiles/{name}"): (
         "no MaxKit call site deletes a browser profile yet"
     ),
-    ("POST", "/v1/message-drafts/{draft_id}/send"): (
-        "the iPhone/Mac message draft card actions land in the next slice"
-    ),
-    ("PUT", "/v1/message-drafts/{draft_id}"): (
-        "the iPhone/Mac message draft card actions land in the next slice"
-    ),
-    ("DELETE", "/v1/message-drafts/{draft_id}"): (
-        "the iPhone/Mac message draft card actions land in the next slice"
-    ),
 }
 
 
@@ -532,6 +538,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("feed", "[].title_kind", ("prompt", "scheduled")),
     _slot("feed", "[].error_detail.kind", _DETAIL_KINDS),
     _slot("feed-generate", ".run_state", _RUN_STATES),
+    _slot("message-draft-send", ".status", ("pending", "sent", "discarded")),
     _slot("library", "[].kind", ("file", "media")),
     _slot("library", "[].source", ("you", "max", "web")),
     _slot("push-preferences", ".kinds[].kind", ("approval", "finished", "blocked", "question")),

@@ -226,6 +226,18 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.generateFeedPost(engine: engine)
             }
+        case "POST /v1/message-drafts/{draft_id}/send":
+            return GuardedCall(request: "POST /v1/message-drafts/draft-1/send") { client, engine in
+                _ = try await client.sendMessageDraft(id: "draft-1", engine: engine)
+            }
+        case "PUT /v1/message-drafts/{draft_id}":
+            return GuardedCall(request: "PUT /v1/message-drafts/draft-1") { client, engine in
+                _ = try await client.editMessageDraft(id: "draft-1", text: "Hi", engine: engine)
+            }
+        case "DELETE /v1/message-drafts/{draft_id}":
+            return GuardedCall(request: "DELETE /v1/message-drafts/draft-1") { client, engine in
+                _ = try await client.discardMessageDraft(id: "draft-1", engine: engine)
+            }
         default:
             return nil
         }

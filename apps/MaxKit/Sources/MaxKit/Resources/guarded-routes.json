@@ -174,5 +174,17 @@
   {
     "route": "PUT /v1/settings/claude-choice",
     "capability": "claude_choice_phone"
+  },
+  {
+    "route": "POST /v1/message-drafts/{draft_id}/send",
+    "capability": "message_drafts"
+  },
+  {
+    "route": "PUT /v1/message-drafts/{draft_id}",
+    "capability": "message_drafts"
+  },
+  {
+    "route": "DELETE /v1/message-drafts/{draft_id}",
+    "capability": "message_drafts"
   }
 ]
