@@ -516,6 +516,8 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("messages", "[].failure.error_detail.kind", _DETAIL_KINDS),
     _slot("messages", "[].reply_to.author", ("owner", "max", "schedule", "idea")),
     _slot("messages", "[].reply_to.item.type", ("card", "question", "page")),
+    _slot("messages", "[].items[].action", ("created", "edited", "appended")),
+    _slot("messages", "[].items[].format", ("docx", "xlsx", "pptx")),
     _slot("devices", "[].kind", ("local", "paired")),
     _slot("feed", "[].status", ("done", "failed", "interrupted")),
     _slot("feed", "[].title_kind", ("prompt", "scheduled")),

@@ -13,7 +13,7 @@ final class ReportPanelScreenTests: XCTestCase {
     func testProfileAndInspectorUseStableScreenLabels() {
         let rows: [(ReportPanelSegment, String)] = [
             (.activity, "activity"), (.approvals, "approvals"), (.live, "live"),
-            (.schedules, "schedules"), (.identity, "identity"),
+            (.schedules, "schedules"), (.library, "library"), (.identity, "identity"),
         ]
         for (segment, label) in rows {
             XCTAssertEqual(segment.screen(in: .profile), "profile.\(label)")

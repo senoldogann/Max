@@ -214,6 +214,7 @@ extension MacRootView {
                 activitySession: activitySession,
                 schedulesSession: schedulesSession,
                 approvalsSession: approvalsSession,
+                librarySession: librarySession,
                 memoryDocuments: memoryDocuments,
                 chatSession: session,
                 highlightedApprovalID: highlightedApprovalID,

@@ -28,7 +28,7 @@ from maxd.browser.driver import (
     render_check,
 )
 from maxd.browser.driver.read import ApprovedRead
-from maxd.browser.failures import closed_hint, log_browser_failure
+from maxd.browser.failures import closed_hint, failure_code, log_browser_failure
 from maxd.browser.replay_recipe import ReplayBatch
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
@@ -211,13 +211,19 @@ class BrowserTools:
             except PlaywrightError as error:
                 reason = log_browser_failure("browser_navigate", error)
                 return ToolResult(
-                    f"The browser could not open this page: {reason}.{closed_hint(reason)}", True
+                    f"The browser could not open this page: {reason}.{closed_hint(reason)}",
+                    True,
+                    error_code=failure_code(error),
                 )
             except BrowserDriverError as error:
                 _LOG.warning(
                     "browser_tool_failed", extra={"tool": "browser_navigate", "error": str(error)}
                 )
-                return ToolResult(f"The browser could not open this page: {error}.", True)
+                return ToolResult(
+                    f"The browser could not open this page: {error}.",
+                    True,
+                    error_code=failure_code(error),
+                )
 
     async def look(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
@@ -263,7 +269,9 @@ class BrowserTools:
             ref = view.issued_ref(step.ref) if step.ref is not None else None
             if step.ref is not None and ref is None:
                 return ToolResult(
-                    "Look again and use an element from the latest browser view.", True
+                    "Look again and use an element from the latest browser view.",
+                    True,
+                    error_code="not_found",
                 )
             live = await view.plan(step, ref)
             if live.surface != url:
@@ -363,10 +371,15 @@ class BrowserTools:
                     ),
                     None,
                 ),
+                error_code=failure_code(error),
             )
         except PlaywrightError as error:
             log_browser_failure("browser_act", error)
-            return ToolResult("The browser could not complete these steps. Look again.", True)
+            return ToolResult(
+                "The browser could not complete these steps. Look again.",
+                True,
+                error_code=failure_code(error),
+            )
 
     async def _probe_check(
         self, view: BrowserView, url: str, token: ViewToken
@@ -385,10 +398,18 @@ class BrowserTools:
             _LOG.warning(
                 "browser_tool_failed", extra={"tool": "browser_check", "error": error.code}
             )
-            return ToolResult("The browser could not read this page. Look again.", True)
+            return ToolResult(
+                "The browser could not read this page. Look again.",
+                True,
+                error_code=failure_code(error),
+            )
         except PlaywrightError as error:
             log_browser_failure("browser_check", error)
-            return ToolResult("The browser could not read this page. Look again.", True)
+            return ToolResult(
+                "The browser could not read this page. Look again.",
+                True,
+                error_code=failure_code(error),
+            )
 
     async def check(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
@@ -434,10 +455,18 @@ class BrowserTools:
             _LOG.warning(
                 "browser_tool_failed", extra={"tool": "browser_check", "error": error.code}
             )
-            return ToolResult("The browser could not finish this check. Look again.", True)
+            return ToolResult(
+                "The browser could not finish this check. Look again.",
+                True,
+                error_code=failure_code(error),
+            )
         except PlaywrightError as error:
             log_browser_failure("browser_check", error)
-            return ToolResult("The browser could not finish this check. Look again.", True)
+            return ToolResult(
+                "The browser could not finish this check. Look again.",
+                True,
+                error_code=failure_code(error),
+            )
         if outcome.result == "unfinished":
             # The tab is left open for the owner: it outlives the run (bounded).
             self._browser.hold_for_owner(run.run_id)

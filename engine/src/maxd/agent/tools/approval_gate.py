@@ -23,7 +23,7 @@ from maxd.agent.taint import effective_taint
 from maxd.agent.tools.desktop_card import UNSHOWABLE_TEXT, desktop_card_target
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_card import ApprovalCard, build_card
-from maxd.agent.tools.gate_card_binding import card_binding, card_run_outcome
+from maxd.agent.tools.gate_card_binding import card_binding, card_run_outcome, pay_press_reasks
 from maxd.agent.tools.gate_categories import (
     action_categories,
     always_asks,
@@ -147,6 +147,7 @@ class ApprovalGate:
     ) -> GateOutcome:
         tainted = effective_taint(run, tool)
         categories, primary, forced = action_categories(tool, target, tainted)
+        forced = forced or pay_press_reasks(run, tool, categories, target)
         mode = run.approval_mode
         # The per-site Web rule this step could match or be offered.
         rule = (
@@ -192,7 +193,6 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
-        # Task 311: an earlier card answer in this run, never past the Block check.
         card_outcome = card_run_outcome(
             run, card_binding(tool, target), self.tokens.is_live(run) and state.running, allowed
         )

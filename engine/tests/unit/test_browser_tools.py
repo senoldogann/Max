@@ -94,9 +94,11 @@ def test_a_closed_page_tells_the_agent_to_navigate_again() -> None:
         tools = _tools(FullAutoGate())
         navigated = await tools.navigate(_RUN, {"url": "https://shop.example/"})
         assert navigated.is_error
+        assert navigated.error_code == "target_closed"
         assert navigated.text.endswith("Call browser_navigate again; it opens a fresh page.")
         looked = await tools.look(_RUN, {})
         assert looked.is_error
+        assert looked.error_code == "target_closed"
         assert looked.text.endswith("Call browser_navigate again; it opens a fresh page.")
 
     asyncio.run(run())

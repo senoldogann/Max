@@ -32,7 +32,15 @@ Part of [Max architecture: agent and approvals](../agent.md).
   Regardless of mode: web page text
   and desktop views enter the prompt tagged as untrusted data, and Max never types into password fields or
   operates system security prompts (macOS blocks most of that anyway).
-  Max fixes the run ID, approval mode and schedule ID when execution starts. Each local Claude process receives
+  Max fixes the run ID, approval mode and schedule ID when execution starts.
+  For tool-capable runs the transaction that first writes Running also snapshots the category
+  choices, policy revision, stored Never Ask flag, and modes of the run, its chat and any schedule
+  (task 386). Capturing the flag does not change call-time approval behavior. A queued message
+  gets its snapshot only on claim. A returned claim discards it. A later row read cannot replace
+  it, and without it no tool lease opens. Recovery interrupts active runs; a resume starts a new
+  run. This in-memory snapshot grants nothing. Comparing it to current policy on each step is
+  **planned**; per-site rules and scoped grants still use the existing gate.
+  Each local Claude process receives
   its own temporary MCP token in its environment; Max keeps only the token's hash and revokes it before
   recording the terminal event, including when a run fails or is cancelled. Tool handlers receive the verified
   context from the HTTP request. Interactive runs freeze the conversation's mode when they start; risky actions

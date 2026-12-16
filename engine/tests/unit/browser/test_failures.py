@@ -4,7 +4,8 @@ from playwright._impl._errors import TargetClosedError
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
-from maxd.browser.failures import closed_hint, is_closed, log_browser_failure
+from maxd.browser.driver.types import BrowserClosedError, StaleRefError
+from maxd.browser.failures import closed_hint, failure_code, is_closed, log_browser_failure
 
 
 def test_our_own_wait_bound_reads_differently_from_playwrights_timeout() -> None:
@@ -29,6 +30,17 @@ def test_a_closed_browser_has_its_reason_and_hint() -> None:
     assert "browser_navigate" in closed_hint(reason)
     assert not is_closed("browser operation timed out")
     assert closed_hint("browser operation timed out") == ""
+
+
+def test_browser_failures_map_to_closed_tool_step_codes() -> None:
+    """Task 837: browser failures name timeout, target_closed or not_found."""
+    assert failure_code(TimeoutError()) == "timeout"
+    assert failure_code(PlaywrightTimeoutError("Timeout 5000ms exceeded.")) == "timeout"
+    assert failure_code(TargetClosedError("closed")) == "target_closed"
+    assert failure_code(BrowserClosedError("closed")) == "target_closed"
+    assert failure_code(StaleRefError("ref is gone")) == "not_found"
+    assert failure_code(PlaywrightError("element not found")) == "not_found"
+    assert failure_code(PlaywrightError("something else")) == "other"
 
 
 def test_a_page_cannot_forge_the_closed_result_with_error_text() -> None:
