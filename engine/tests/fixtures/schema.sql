@@ -1,4 +1,4 @@
--- user_version 62
+-- user_version 63
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -55,6 +55,10 @@ CREATE INDEX memory_changes_key ON memory_changes(key_hash, id);
 
 -- index memory_changes_state on memory_changes
 CREATE INDEX memory_changes_state ON memory_changes(state, id);
+
+-- index memory_reflection_captures_chat on memory_reflection_captures
+CREATE INDEX memory_reflection_captures_chat
+    ON memory_reflection_captures(conversation_id, id);
 
 -- index memory_tombstones_key on memory_tombstones
 CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
@@ -417,25 +421,40 @@ CREATE TABLE media (
 );
 
 -- table memory_changes on memory_changes
-CREATE TABLE memory_changes (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        batch_id TEXT NOT NULL,
-        state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
-        actor TEXT NOT NULL,
-        op TEXT NOT NULL,
-        key_hash TEXT NOT NULL,
-        section TEXT,
-        section_before TEXT,
-        before_text TEXT,
-        after_text TEXT,
-        source TEXT,
-        reason TEXT,
-        evidence_at TEXT,
-        file_before_sha256 TEXT NOT NULL,
-        file_after_sha256 TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        committed_at TEXT
-    );
+CREATE TABLE "memory_changes" (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'committed', 'proposed')),
+    actor TEXT NOT NULL,
+    op TEXT NOT NULL,
+    key_hash TEXT NOT NULL,
+    section TEXT,
+    section_before TEXT,
+    before_text TEXT,
+    after_text TEXT,
+    source TEXT,
+    reason TEXT,
+    evidence_at TEXT,
+    file_before_sha256 TEXT NOT NULL,
+    file_after_sha256 TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    committed_at TEXT,
+    conversation_id TEXT REFERENCES conversations(id) ON DELETE CASCADE,
+    entry_key TEXT,
+    why TEXT,
+    quote TEXT
+);
+
+-- table memory_reflection_captures on memory_reflection_captures
+CREATE TABLE memory_reflection_captures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL
+        REFERENCES conversations(id) ON DELETE CASCADE,
+    batch_id TEXT NOT NULL,
+    proposed INTEGER NOT NULL CHECK (proposed >= 0),
+    accepted INTEGER NOT NULL CHECK (accepted >= 0 AND accepted <= proposed),
+    created_at TEXT NOT NULL
+);
 
 -- table memory_reflection_days on memory_reflection_days
 CREATE TABLE memory_reflection_days (

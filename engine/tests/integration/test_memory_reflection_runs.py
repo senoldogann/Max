@@ -309,12 +309,17 @@ def test_migration_backfills_watermark_and_makes_runs_conversation_nullable(
         assert connection.execute(
             "SELECT COUNT(*) FROM memory_reflection_failures WHERE conversation_id = 'gone'"
         ).fetchone() == (0,)
-        # Slice 3's shadow 'proposed' rows are not silently allowed yet.
+        # Shadow 'proposed' rows are admitted; an unknown state still refuses.
+        connection.execute(
+            "INSERT INTO memory_changes (batch_id, state, actor, op, key_hash,"
+            " file_before_sha256, file_after_sha256, created_at)"
+            " VALUES ('b', 'proposed', 'reflection', 'add', 'k', 'a', 'b', 't4')"
+        )
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute(
                 "INSERT INTO memory_changes (batch_id, state, actor, op, key_hash,"
                 " file_before_sha256, file_after_sha256, created_at)"
-                " VALUES ('b', 'proposed', 'reflection', 'add', 'k', 'a', 'b', 't4')"
+                " VALUES ('b', 'guessed', 'reflection', 'add', 'k', 'a', 'b', 't4')"
             )
 
 
