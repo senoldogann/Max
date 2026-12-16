@@ -11,9 +11,6 @@ struct ProfileSheet: View {
 
     let connection: IOSConnection
     let chatSession: ChatSession?
-    /// The segment the root last asked for: the opening one, and the
-    /// one a push tap asks for while the sheet is already up.
-    let initialSegment: ProfileSegmentedBar.Segment
     /// Opens one conversation from an activity row: the sheet closes first, so
     /// the chat comes up on the screen the feed uses too.
     let onOpenConversation: (String) -> Void
@@ -27,7 +24,12 @@ struct ProfileSheet: View {
     let initialSoulFile: MemoryDocumentFile?
 
     @Environment(\.dismiss) private var dismiss
-    @State private var segment: ProfileSegmentedBar.Segment
+    /// The segment on show, owned by the root (task 433, slice 3):
+    /// a manual change writes back through this binding, so the
+    /// root always knows the segment actually shown and a push
+    /// naming the opening segment still switches to it. A push
+    /// writes the same value from the other side.
+    @Binding private var segment: ProfileSegmentedBar.Segment
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
@@ -43,7 +45,7 @@ struct ProfileSheet: View {
     init(
         connection: IOSConnection,
         chatSession: ChatSession?,
-        initialSegment: ProfileSegmentedBar.Segment,
+        segment: Binding<ProfileSegmentedBar.Segment>,
         initialSoulFile: MemoryDocumentFile? = nil,
         onOpenConversation: @escaping (String) -> Void,
         unavailableButton: IOSUnavailableButton?,
@@ -51,12 +53,11 @@ struct ProfileSheet: View {
     ) {
         self.connection = connection
         self.chatSession = chatSession
-        self.initialSegment = initialSegment
+        _segment = segment
         self.initialSoulFile = initialSoulFile
         self.onOpenConversation = onOpenConversation
         self.unavailableButton = unavailableButton
         self.onVisibleSegment = onVisibleSegment
-        _segment = State(initialValue: initialSegment)
         let sessions = Self.sessions(for: connection)
         _activitySession = State(initialValue: sessions.activity)
         _schedulesSession = State(initialValue: sessions.schedules)
@@ -137,20 +138,19 @@ struct ProfileSheet: View {
         }
         .background(MaxTheme.ColorToken.background.color)
         .onAppear { onVisibleSegment(segment) }
-        // A push tap while the sheet is up asks for another segment by
-        // rewriting the presented item; the sheet's own segment state
-        // follows it here, or the tap landed nowhere (task 433, M98).
-        .onChange(of: initialSegment) { _, segment in select(segment) }
         .onChange(of: connection.key) { _, _ in rebuildSessions() }
         .onChange(of: segment) { _, segment in
             // Leaving the segment stops its streams, so nothing is held open.
             if segment != .liveView { liveOpen = [] }
+            onVisibleSegment(segment)
         }
     }
 
     private func select(_ segment: ProfileSegmentedBar.Segment) {
+        // Writing the binding is the report: the root tracks the
+        // manual change, and `onChange(of: segment)` above tells
+        // the report logic which segment is visible now.
         self.segment = segment
-        onVisibleSegment(segment)
     }
 
     /// The avatar sits in the same row as the close circle, level with it,
