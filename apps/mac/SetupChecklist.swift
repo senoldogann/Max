@@ -24,6 +24,7 @@ struct SetupChecklist: View {
     var body: some View {
         Section {
             EngineInstallStatusView(session: engineInstall) { engineInstall.retry(agent: agent) }
+                .accessibilityIdentifier("setup-install-row")
             agentRow
             loginItemRow
         } header: {
@@ -77,6 +78,7 @@ struct SetupChecklist: View {
                 .accessibilityLabel("Open System Settings for sleep")
             }
         }
+        .accessibilityIdentifier("setup-sleep-row")
     }
 
     // MARK: - Background agent
@@ -107,6 +109,7 @@ struct SetupChecklist: View {
             Spacer(minLength: 12)
             agentControl
         }
+        .accessibilityIdentifier("setup-agent-row")
     }
 
     @ViewBuilder
@@ -167,6 +170,7 @@ struct SetupChecklist: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("setup-login-item-row")
     }
 
     /// Turning the switch on registers Max at login; turning it off
@@ -236,10 +240,11 @@ struct SetupChecklist: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
-            PermissionStatusLabel(presentation: permissionStatusPresentation(for: step.status))
+            PermissionStatusLabel(presentation: step.statusPresentation)
             grantControl(step)
         }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("permission-row-\(step.id)")
     }
 
     /// A missing grant's one way forward. Calendar and Reminders can be
@@ -262,12 +267,13 @@ struct SetupChecklist: View {
                 .accessibilityLabel("Allow \(step.pane.label) access")
                 .accessibilityIdentifier("ask-\(step.id)")
             }
-        } else if step.status != .granted, let url = step.pane.settingsURL {
+        } else if step.showsSettingsButton, let url = step.pane.settingsURL {
             Button("Open System Settings") {
                 openURL(url)
             }
             .controlSize(.small)
             .accessibilityLabel("Open System Settings for \(step.pane.label)")
+            .accessibilityIdentifier("permission-row-\(step.id)-grant")
         }
     }
 
@@ -308,6 +314,7 @@ struct SetupChecklist: View {
                     .accessibilityLabel("Downloading the dictation model")
             }
         }
+        .accessibilityIdentifier("setup-dictation-row")
     }
 }
 
@@ -352,6 +359,7 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .automation: return .zap
     case .contacts: return .list
     case .fullDiskAccess: return .chat
+    case .inputMonitoring: return .zap
     case .calendar: return .calendar
     case .reminders: return .listChecks
     }

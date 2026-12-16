@@ -80,7 +80,12 @@ extension MacRootView {
         next = adoptingHeldLive(next)
         keepChatLiveBrowser(into: next)
         switch next {
-        case .ready(_, _, _, _, let client):
+        case .ready(let session, _, _, _, let client):
+            // Shares drain on every usable connection (task 444).
+            shareDrain.bind(client: client, currentChat: { [weak session] in
+                session?.openConversationID
+            })
+            Task { await shareDrain.drain() }
             activitySession = ActivitySession(client: client, limit: 50)
             feedSession = FeedSession(client: client, limit: 50)
             ideasSession = IdeasSession(client: client)
@@ -95,6 +100,7 @@ extension MacRootView {
             }
             sideChatList = SideChatList(client: client)
         case .offline(let kept) where kept === previous:
+            shareDrain.unbind()
             guard connection.session === kept else { return }
             finishConnect(next)
             if kept.isConnected {
@@ -107,8 +113,10 @@ extension MacRootView {
             // maxd is only away: the list sessions are kept, so an open
             // editor sheet keeps the draft the owner typed while it
             // restarts (task 304). The next ready connect rebuilds them.
+            shareDrain.unbind()
             break
         case .starting, .needsUpdate, .unavailable:
+            shareDrain.unbind()
             dropSessions()
         }
         finishConnect(next)
@@ -135,5 +143,55 @@ extension MacRootView {
     func retry() {
         guard !isRetrying else { return }
         Task { await connect(request: .connect(recoverOfflineChat: true, retry: true)) }
+    }
+
+    /// Confirms the rail stop through the status poller, which re-reads
+    /// the state after the attempt: a disconnect between the dialog and
+    /// this confirm, a missing client and a failed request all show as
+    /// unconfirmed instead of vanishing (task 728, item 1).
+    func stopEverything() {
+        Task {
+            let outcome = await statusPoller.stopEverything()
+            stopResultText = railStopResultText(for: outcome)
+        }
+    }
+
+    private func railStopResultText(for outcome: StopEverythingOutcome) -> String {
+        switch outcome {
+        case .stopped(let count):
+            return count == 0
+                ? String(localized: "Nothing was running.")
+                : String(localized: "Stopped \(count) tasks.")
+        case .unconfirmed(let message):
+            return String(
+                localized: "Could not confirm everything stopped. \(message)"
+            )
+        }
+    }
+
+    var isOfflineConnection: Bool {
+        if case .offline = connection { return true }
+        return false
+    }
+
+    /// One connection-state move of the root's chat, whichever
+    /// destination is on screen (task 728, item 2).
+    func handleConnectionState(_ state: ChatConnectionState) {
+        let isReady: Bool
+        if case .ready = connection { isReady = true } else { isReady = false }
+        switch rootConnectionPromotion(
+            isReady: isReady, isOffline: isOfflineConnection, state: state
+        ) {
+        case .switchToOffline:
+            if let session = connection.session {
+                switchToOffline(session: session)
+            }
+        case .reconnect:
+            // A stale token needs a fresh client; an update-needed
+            // state re-probes into the version gate's screen.
+            Task { await connect() }
+        case .recoverOfflineChat, .none:
+            break
+        }
     }
 }

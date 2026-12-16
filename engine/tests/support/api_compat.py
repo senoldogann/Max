@@ -73,6 +73,7 @@ def classify(
         _s.schemas(head),
         open_response_fields,
         new_app_optional,
+        guards.head.features - guards.baseline.features - guards.baseline.fields,
     )
     differences: list[Difference] = []
     base_paths = _s.obj(baseline.get("paths"))

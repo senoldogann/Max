@@ -145,6 +145,38 @@
         }
       }
     },
+    "Esc to stop" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc to stop"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc ile durdur"
+          }
+        }
+      }
+    },
+    "Esc to stop is unavailable on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc to stop is unavailable on this Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esc ile durdurma bu Mac’te kullanılamıyor."
+          }
+        }
+      }
+    },
     "Full Disk Access" : {
       "localizations" : {
         "en" : {
@@ -173,6 +205,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İzin verildi"
+          }
+        }
+      }
+    },
+    "Input Monitoring" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Input Monitoring"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giriş İzleme"
           }
         }
       }
@@ -385,6 +433,54 @@
         }
       }
     },
+    "Press Esc twice to stop Max while it is controlling your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press Esc twice to stop Max while it is controlling your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max Mac’ini kontrol ederken durdurmak için Esc’ye iki kez bas."
+          }
+        }
+      }
+    },
+    "Press Esc twice to stop Max. Allow MaxAgent in Input Monitoring to turn this on." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press Esc twice to stop Max. Allow MaxAgent in Input Monitoring to turn this on."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’i durdurmak için Esc’ye iki kez bas. Açmak için Giriş İzleme’de MaxAgent’a izin ver."
+          }
+        }
+      }
+    },
+    "Press Esc twice to stop Max. Granting happens on your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press Esc twice to stop Max. Granting happens on your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’i durdurmak için Esc’ye iki kez bas. İzin Mac’inde verilir."
+          }
+        }
+      }
+    },
     "Reminders" : {
       "localizations" : {
         "en" : {
@@ -445,6 +541,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Boştayken uyku"
+          }
+        }
+      }
+    },
+    "This Mac reports a state this app does not know yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac reports a state this app does not know yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac, uygulamanın henüz bilmediği bir durum bildiriyor."
+          }
+        }
+      }
+    },
+    "Unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanılamıyor"
           }
         }
       }

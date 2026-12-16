@@ -21,3 +21,9 @@ Part of [Max architecture: apps](../apps.md).
   chat shows it as a queued owner message ("Waiting to send" offline), so the owner does not type it again. The
   iPhone sends queued answers on every usable connection and whenever Max comes to the front; the Mac after every
   poll that reached maxd, after the approval banners.
+
+- **Mac notifications (task 788):** a finished-run banner or an approval banner names the verified local
+  device and engine environment that produced it. A reconnect uses the current authenticated client only for
+  entries bound to that same origin. Unbound or different-origin decisions never go out automatically; review
+  them in Approvals. A held reply stays in the queue until its existing expiry or cap and its review notice
+  offers copying the full text, never sending it through the current connection.

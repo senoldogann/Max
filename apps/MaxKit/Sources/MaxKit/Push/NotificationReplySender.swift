@@ -24,6 +24,7 @@ public final class NotificationReplySender {
     /// awaiting maxd. Two would send the same id twice, which the engine
     /// replays, but each would also post its own notices.
     private var isDraining = false
+    private var heldNotices: Set<UUID> = []
     /// The replies a send is in flight for, counted because a drain and a
     /// fresh reply can hold the same entry at once. A new reply stored
     /// while one of these awaits maxd must not let the cap evict it
@@ -48,16 +49,20 @@ public final class NotificationReplySender {
     @discardableResult
     public func reply(
         conversationID: String, text: String, queue: NotificationReplyQueue?,
-        now: Date = Date(), send: Send?
+        now: Date = Date(), localOrigin: String? = nil,
+        waitingNotice: NotificationReplyNotice.Reason = .waiting, send: Send?
     ) async -> QueuedNotificationReply? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let entry = QueuedNotificationReply(conversationID: conversationID, text: trimmed, queuedAt: now)
+        let entry = QueuedNotificationReply(
+            conversationID: conversationID, text: trimmed, queuedAt: now, localOrigin: localOrigin
+        )
         let queued = await store(entry, in: queue)
         // The open chat shows it as waiting from the first moment.
         if queued { onChange?([]) }
         guard let send else {
-            await notices.post(NotificationReplyNotice(reason: queued ? .waiting : .notSent, reply: entry))
+            if queued && waitingNotice == .needsReview { heldNotices.insert(entry.messageID) }
+            await notices.post(NotificationReplyNotice(reason: queued ? waitingNotice : .notSent, reply: entry))
             return entry
         }
         switch await attempt(entry, send: send) {
@@ -73,7 +78,7 @@ public final class NotificationReplySender {
             // A drain that overlapped this send may have delivered it.
             let waits = queued && queue?.pending(now: now).contains { $0.messageID == entry.messageID } == true
             guard !queued || waits else { break }
-            await notices.post(NotificationReplyNotice(reason: waits ? .waiting : .notSent, reply: entry))
+            await notices.post(NotificationReplyNotice(reason: waits ? waitingNotice : .notSent, reply: entry))
         }
         return entry
     }
@@ -83,7 +88,9 @@ public final class NotificationReplySender {
     /// notice; refused and expired ones leave with a not-sent notice; one
     /// that still cannot reach maxd stays without a new notice (its
     /// waiting notice is up) and never blocks the others.
-    public func drain(queue: NotificationReplyQueue, now: Date = Date(), send: Send) async {
+    public func drain(
+        queue: NotificationReplyQueue, now: Date = Date(), localOrigin: String? = nil, send: Send
+    ) async {
         guard !isDraining else { return }
         isDraining = true
         defer { isDraining = false }
@@ -98,9 +105,16 @@ public final class NotificationReplySender {
         // sent: one stored meanwhile must not evict a later entry this
         // drain is about to send from the snapshot anyway.
         let pending = queue.pending(now: now)
+        heldNotices.formIntersection(pending.map(\.messageID))
         beginDispatching(pending.map(\.messageID))
         defer { endDispatching(pending.map(\.messageID)) }
         for reply in pending {
+            if let localOrigin, reply.localOrigin != localOrigin {
+                if heldNotices.insert(reply.messageID).inserted {
+                    await notices.post(NotificationReplyNotice(reason: .needsReview, reply: reply))
+                }
+                continue
+            }
             switch await attempt(reply, send: send) {
             case .delivered:
                 queue.remove(messageID: reply.messageID)

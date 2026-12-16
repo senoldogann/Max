@@ -22,13 +22,15 @@ import SwiftUI
 /// it never offers to allow it.
 public struct ApprovalCard: View {
     private let approval: ChatApproval
-    private let onDecide: (Bool) -> Void
+    private let onDecide: (Bool, ApprovalScope?) -> Void
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
 
-    public init(approval: ChatApproval, onDecide: @escaping (Bool) -> Void) {
+    public init(
+        approval: ChatApproval, onDecide: @escaping (Bool, ApprovalScope?) -> Void
+    ) {
         self.approval = approval
         self.onDecide = onDecide
     }
@@ -85,20 +87,15 @@ public struct ApprovalCard: View {
                 // instead of clipping.
                 .lineLimit(dynamicTypeSize > .large ? nil : 1)
                 .accessibilityIdentifier("approval-card-title")
-            if approval.fullText.isEmpty {
-                target
-                if isExpanded {
-                    expandedRows
-                }
-            } else {
-                // A verbatim full text (task 361): the rows preview whole
-                // and a cut row opens before Allow, so the folded target
-                // gives way to the details view.
-                ApprovalDetailsView(
-                    approvalID: approval.id, categories: approval.categories,
-                    details: approval.details, fullText: approval.fullText, onDecide: onDecide
-                )
+            target
+            if isExpanded {
+                expandedRows
             }
+            ApprovalFullTextReader(
+                approvalID: approval.id, details: approval.details,
+                fullText: approval.fullText,
+                onDecide: { allow in onDecide(allow, allow && approval.scopeOffered ? .once : nil) }
+            )
             if !offersAllow {
                 MaxTheme.text(
                     localized("Max asks about an action this app does not know yet; update this app to allow it.", table: "Chat"),
@@ -154,7 +151,7 @@ public struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(
                 Array(
-                    approvalExpandedRows(details: approval.details, locale: locale)
+                    approvalExpandedRows(details: approval.details, fullText: approval.fullText, locale: locale)
                         .enumerated()
                 ),
                 id: \.offset
@@ -188,26 +185,42 @@ public struct ApprovalCard: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: 8) {
-            Button {
-                onDecide(false)
-            } label: {
-                MaxTheme.text(localized("Deny", table: "Chat"), style: .body, color: .textPrimary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    onDecide(false, nil)
+                } label: {
+                    MaxTheme.text(localized("Deny", table: "Chat"), style: .body, color: .textPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(approval.isDeciding)
+                .accessibilityIdentifier("approval-card-deny")
+                ChatCardButton(title: localized("Allow", table: "Shared"), fill: .link, ink: nil) {
+                    onDecide(true, approval.scopeOffered ? .once : nil)
+                }
+                .disabled(approval.isDeciding || !offersAllow || !fullTextGateOpen)
+                .accessibilityHint(
+                    fullTextGateOpen
+                        ? Text(verbatim: "") : Text(localized("Read the full text to allow.", table: "Approvals"))
+                )
+                .accessibilityIdentifier("approval-card-allow")
             }
-            .buttonStyle(.plain)
-            .disabled(approval.isDeciding)
-            .accessibilityIdentifier("approval-card-deny")
-            ChatCardButton(title: localized("Allow", table: "Shared"), fill: .link, ink: nil) {
-                onDecide(true)
+            // The run grant (task 392): only where the engine offered it,
+            // quieter than Allow, never the accent.
+            if approval.scopeOffered {
+                ChatCardButton(
+                    title: localized("Allow for this run", table: "Chat"),
+                    fill: .surfaceMuted, ink: .textPrimary
+                ) { onDecide(true, .run) }
+                .disabled(approval.isDeciding || !offersAllow || !fullTextGateOpen)
+                .accessibilityIdentifier("approval-card-allow-run")
+                MaxTheme.text(
+                    localized("Mac control only, until this run ends. Sending, deleting and payments still ask.", table: "Chat"),
+                    style: .caption, color: .textSecondary
+                )
             }
-            .disabled(approval.isDeciding || !offersAllow || !fullTextGateOpen)
-            .accessibilityHint(
-                fullTextGateOpen
-                    ? Text(verbatim: "") : Text(localized("Read the full text to allow.", table: "Approvals"))
-            )
-            .accessibilityIdentifier("approval-card-allow")
         }
     }
 }

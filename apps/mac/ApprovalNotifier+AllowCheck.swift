@@ -20,11 +20,13 @@ extension ApprovalNotifier {
                 status: .pending, limit: notificationAllowLookupLimit
             )
         } catch {
+            guard notificationConnection.client(for: decision.localOrigin) === client else { return .retryLater }
             logger.warning(
                 "approval allow not sent, lookup failed: \(error.localizedDescription, privacy: .public)"
             )
             return await reportDecisionFailure(error, decision: decision, fromQueue: fromQueue)
         }
+        guard notificationConnection.client(for: decision.localOrigin) === client else { return .retryLater }
         switch notificationAllowDecision(approvalID: decision.approvalID, pending: pending) {
         case .send:
             return nil

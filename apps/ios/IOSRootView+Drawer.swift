@@ -21,14 +21,17 @@ extension IOSRootView {
             sideChats: connection.isConnected ? sideChatList?.rows ?? [] : [],
             sideChatsFailure: sideChatList?.failure,
             chatsAvailability: connection.isConnected ? .available : .unreachable,
+            needsYouCount: needsYou?.count ?? 0,
             searchText: $drawerSearchText,
             onSelect: select,
             onSearch: { text in sideChatList?.setQuery(text) },
             onOpenSideChat: openSideChat,
             onRenameSideChat: renameSideChat,
+            onPinSideChat: pinSideChatAction,
             onDeleteSideChat: deleteSideChat,
             onSettings: { openSettingsFromDrawer() },
-            onNewChat: { openNewChatFromDrawer() }
+            onNewChat: { openNewChatFromDrawer() },
+            onNeedsYou: openNeedsYou
         )
         .frame(width: width, alignment: .leading)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -69,6 +72,18 @@ extension IOSRootView {
         Task { await sideChatList?.rename(id: id, title: title) }
     }
 
+    /// The pin action the rows offer, or nil while the engine cannot pin.
+    /// Kept out of the `DrawerView` call so the type checker resolves the
+    /// optional closure on its own.
+    private var pinSideChatAction: ((DrawerSideChat) -> Void)? {
+        guard sideChatList?.canPin == true else { return nil }
+        return { chat in pinSideChat(chat) }
+    }
+
+    private func pinSideChat(_ chat: DrawerSideChat) {
+        Task { await sideChatList?.togglePin(chat) }
+    }
+
     /// Deletes one side chat; when it was somehow the open one, the
     /// session opens the newest remaining chat or a new one. The session
     /// knows the delete is this device's own before it starts, so a 404
@@ -98,7 +113,10 @@ extension IOSRootView {
         // here, before the drawer covers it (task 301).
         KeyboardDismissal.resignFirstResponder()
         isDrawerPresented = true
-        Task { await loadDrawerChats() }
+        Task {
+            await loadDrawerChats()
+            if let client = connection.client { await refreshNeedsYou(client: client) }
+        }
     }
 
     /// Loads the side chats into the list the app holds now. One load path for

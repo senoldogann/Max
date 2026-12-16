@@ -423,13 +423,14 @@ public func isHomeFolderPath(_ path: String) -> Bool {
 /// except the category and a home folder, which the folded card also
 /// leaves out (task 718).
 public func approvalExpandedRows(
-    details: [ApprovalDetail], locale: Locale
+    details: [ApprovalDetail], fullText: [ApprovalFullTextRow] = [], locale: Locale
 ) -> [ApprovalDetailRow] {
     approvalDetailRows(
         details.filter {
             $0.label != "Category"
                 && !($0.label == "Folder" && isHomeFolderPath($0.value))
         },
+        fullText: fullText,
         locale: locale
     )
 }

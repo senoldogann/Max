@@ -217,7 +217,8 @@ mac_offline() {
   TEST_RUNNER_MAX_E2E_OFFLINE=1
   export TEST_RUNNER_MAX_E2E_OFFLINE
   ui_test MaxMac 'platform=macOS' \
-    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryStaysWritable
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryStaysWritable \
+    -only-testing:MaxMacUITests/MaxMacRedesign9UITests/testOfflineRetryKeepsCachedChat
   unset TEST_RUNNER_MAX_E2E_OFFLINE
 }
 
