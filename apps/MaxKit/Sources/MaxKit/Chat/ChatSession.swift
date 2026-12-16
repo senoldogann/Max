@@ -46,12 +46,15 @@ public final class ChatSession {
     public internal(set) var approvalMode: ApprovalMode?
     /// Why the last approval-mode change failed, shown by the switch that set it.
     public internal(set) var approvalModeError: String?
-    /// Whether the permission policy's Never ask mode is on, for the
-    /// composer's pill (task 830). Nil while unknown: no policy fetch
-    /// has answered yet, so the pill stays hidden rather than guess.
-    /// See `ChatSessionNeverAsk.swift` for when it refetches.
-    public internal(set) var neverAskOn: Bool?
-    /// When the policy was last fetched for `neverAskOn`, so the
+    /// The shared Never ask indicator state (task 933), which the
+    /// Permissions screen also writes; tests replace it with their
+    /// own store. See `ChatSessionNeverAsk.swift`.
+    var neverAskStore: NeverAskIndicatorStore
+    /// What the composer's pill shows for this session's engine.
+    public var neverAskIndicator: NeverAskIndicator {
+        neverAskStore.indicator(forEndpoint: client.endpoint)
+    }
+    /// When the policy was last fetched for the pill, so the
     /// watch poll refetches only when it is due.
     @ObservationIgnored var neverAskLastAttempt: Date?
     /// One policy fetch at a time, without losing a forced request
@@ -368,6 +371,7 @@ public final class ChatSession {
         lastReached: LastReachedStore?
     ) {
         self.client = client
+        self.neverAskStore = .shared
         self.cardImages = CardImageLoader(client: client)
         self.attachmentLoader = AttachmentLoader(client: client)
         self.dictation = dictation
