@@ -67,12 +67,13 @@ class LiveActivityWiring:
     def spawned(self, run: Run, kind: RunOrigin, owner_visible: bool) -> bool:
         """Register a spawn (starting is exact: no events yet); ineligible
         spawns change nothing and consume no sequence."""
-        if not eligible(kind, owner_visible):
-            return False
+        conversation_id = run.conversation_id
+        if conversation_id is None or not eligible(kind, owner_visible):
+            return False  # A run with no conversation has nothing to show.
         self._sequence += 1
         self._desired = ActivityCandidate(
             run.id,
-            run.conversation_id,
+            conversation_id,
             self._sequence,
             kind,
             owner_visible,

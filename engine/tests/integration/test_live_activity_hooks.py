@@ -22,7 +22,9 @@ from maxd.store import ConversationStore, DeviceTokenStore, Run, RunStore
 from maxd.store.conversation_delete import delete_conversation
 from maxd.store.goals import ScheduleStore
 from maxd.store.live_activity_tokens import LiveActivityTokenStore
+from maxd.store.push_preferences import PushPreferenceStore
 from support.push_fixture import DEVICE_A, RecordingSender, Sent, wait_sends
+from support.push_fixture import alerts as visible_alerts
 
 NOW = 1_000_000
 START = "start-token"
@@ -47,7 +49,8 @@ class Harness:
         return [s for s in self.sender.sent if s[2].push_type == "liveactivity"]
 
     def alerts(self) -> list[Sent]:
-        return [s for s in self.sender.sent if s[2].push_type != "liveactivity"]
+        """Visible alert pushes; background wake-ups (task 407) ride beside them."""
+        return visible_alerts([s for s in self.sender.sent if s[2].push_type != "liveactivity"])
 
     def events(self) -> list[object]:
         return [cast(JsonObject, s[3]["aps"])["event"] for s in self.activity()]
@@ -91,6 +94,7 @@ def make(tmp_path: Path, *, wired: bool = True) -> Harness:
         ScheduleStore(settings.database_path),
         600,
         RunWatchers(),
+        PushPreferenceStore(settings.database_path),
         live_activity=wiring,
     )
     return Harness(settings, sender, notifier, runs, tokens, device_id, harness_gate)
@@ -151,7 +155,7 @@ def test_approval_and_secret_ask_then_resolution_tick_returns_to_working(tmp_pat
         # No resolution hook exists: the tick re-derives working.
         h.runs.append_event(run.id, ApprovalResolved("approval-1", "allowed"))
         h.gate.set()
-        await wait_sends(h.sender, 4)  # start, asking, alert, working
+        await wait_sends(h.sender, 5)  # start, asking, alert, background wake-up, working
         assert h.phases()[-1] == "working"
         h.runs.append_event(
             run.id, SecretRequested("secret-1", "Password", "Sign in", "example.com", "password")
@@ -261,6 +265,6 @@ def test_conversation_delete_removes_activity_rows(tmp_path: Path) -> None:
     h.tokens.set_activity_token(h.device_id, run.id, UPDATE, "sandbox")
     assert h.runs.try_end_run(run.id, Error("interrupted", "Stopped"))
     result = delete_conversation(
-        h.settings.database_path, tmp_path / "attachments", run.conversation_id
+        h.settings.database_path, tmp_path / "attachments", run.require_conversation_id()
     )
     assert result == "deleted" and h.tokens.activity_rows() == []
