@@ -8,9 +8,9 @@ import MaxKit
 /// taking width from the row's trailing end instead of `swipeActions`.
 ///
 /// The swipe is a UIKit pan (`HorizontalPan`) beside the scroll view's own
-/// pan. It begins only when the finger first moves mostly sideways
-/// (`DrawerSwipe.beginsSwipe`); a mostly vertical pan fails it at once and
-/// stays the scroll (task 790). The drawer closes by scrim tap, not a pan.
+/// pan. The closed row accepts only a clearly leftward pull; either
+/// horizontal direction works when open. A vertical drag stays a scroll
+/// (task 790). The drawer closes by scrim tap, not a pan.
 /// VoiceOver reaches Delete through the row's "Delete chat" action.
 struct DrawerSideChatRow: View {
     let chat: DrawerSideChat
@@ -74,7 +74,7 @@ struct DrawerSideChatRow: View {
 
     private var swipeGesture: HorizontalPan {
         HorizontalPan(
-            begins: { _, velocity in DrawerSwipe.beginsSwipe(velocity: velocity) },
+            begins: { DrawerSwipe.beginsSwipe(isRevealed: isDeleteRevealed, translation: $0.translation) },
             onChange: { pan in
                 tapSuppressedUntil = .distantFuture
                 dragWidth = pan.translation.width

@@ -6,6 +6,12 @@ public struct HorizontalPanUpdate: Equatable, Sendable {
     public let startX: CGFloat
     public let translation: CGSize
     public let velocity: CGSize
+
+    public init(startX: CGFloat, translation: CGSize, velocity: CGSize) {
+        self.startX = startX
+        self.translation = translation
+        self.velocity = velocity
+    }
 }
 
 #if os(iOS)
@@ -16,13 +22,13 @@ public struct HorizontalPanUpdate: Equatable, Sendable {
     /// refusing the pan before it begins leaves vertical movement to
     /// the scroll view (task 790).
     public struct HorizontalPan: UIGestureRecognizerRepresentable {
-        let begins: @MainActor (_ startX: CGFloat, _ velocity: CGSize) -> Bool
+        let begins: @MainActor (_ sample: HorizontalPanUpdate) -> Bool
         let onChange: @MainActor (HorizontalPanUpdate) -> Void
         /// The final sample on release, or nil if UIKit cancelled the swipe.
         let onEnd: @MainActor (HorizontalPanUpdate?) -> Void
 
         public init(
-            begins: @escaping @MainActor (_ startX: CGFloat, _ velocity: CGSize) -> Bool,
+            begins: @escaping @MainActor (_ sample: HorizontalPanUpdate) -> Bool,
             onChange: @escaping @MainActor (HorizontalPanUpdate) -> Void,
             onEnd: @escaping @MainActor (HorizontalPanUpdate?) -> Void
         ) {
@@ -64,13 +70,12 @@ public struct HorizontalPanUpdate: Equatable, Sendable {
             }
         }
 
-        /// The pan's delegate: the begin decision, and room for the
-        /// scroll and the long-press menu beside an accepted pan.
+        /// Choose one pan without taking the long-press menu's gesture.
         @MainActor
         public final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-            var begins: @MainActor (_ startX: CGFloat, _ velocity: CGSize) -> Bool
+            var begins: @MainActor (_ sample: HorizontalPanUpdate) -> Bool
 
-            init(begins: @escaping @MainActor (_ startX: CGFloat, _ velocity: CGSize) -> Bool) {
+            init(begins: @escaping @MainActor (_ sample: HorizontalPanUpdate) -> Bool) {
                 self.begins = begins
             }
 
@@ -83,13 +88,22 @@ public struct HorizontalPanUpdate: Equatable, Sendable {
                 _ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch
             ) -> Bool {
                 guard recognizer.numberOfTouches == 0 else { return false }
+                // A carousel under the finger owns its own swipe.
+                var view = touch.view
+                while let child = view {
+                    if let scroll = child as? UIScrollView, scroll.contentSize.width > scroll.bounds.width {
+                        return false
+                    }
+                    if child === recognizer.view { break }
+                    view = child.superview
+                }
                 startX = touch.location(in: nil).x
                 return true
             }
 
             public func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
                 guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-                return begins(startX, sample(pan).velocity)
+                return begins(sample(pan))
             }
 
             fileprivate func sample(_ pan: UIPanGestureRecognizer) -> HorizontalPanUpdate {
@@ -106,7 +120,7 @@ public struct HorizontalPanUpdate: Equatable, Sendable {
                 _ recognizer: UIGestureRecognizer,
                 shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
             ) -> Bool {
-                true
+                !(other is UIPanGestureRecognizer)
             }
         }
     }

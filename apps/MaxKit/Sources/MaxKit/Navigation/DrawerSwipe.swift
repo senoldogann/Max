@@ -38,11 +38,10 @@ public enum DrawerSwipe {
             ? .horizontal : .vertical
     }
 
-    /// UIKit asks once, before a pan begins (task 790). The first
-    /// velocity and a drag translation share the same direction rule.
-    public static func beginsSwipe(velocity: CGSize) -> Bool {
-        axis(
-            locked: .undecided, translationWidth: velocity.width, translationHeight: velocity.height
+    /// A closed row takes only a leftward swipe. An open one can also close.
+    public static func beginsSwipe(isRevealed: Bool, translation: CGSize) -> Bool {
+        (isRevealed || translation.width < 0) && axis(
+            locked: .undecided, translationWidth: translation.width, translationHeight: translation.height
         ) == .horizontal
     }
 

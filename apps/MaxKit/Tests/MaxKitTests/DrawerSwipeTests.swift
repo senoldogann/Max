@@ -30,14 +30,19 @@ final class DrawerSwipeTests: XCTestCase {
         )
     }
 
-    /// Task 790, owner report: a row's swipe must leave vertical and
-    /// diagonal starts to the scroll view, including the bias boundary.
-    func testDrawerTakesOnlySidewaysPansAndCanCloseAnOpenRow() {
-        XCTAssertFalse(DrawerSwipe.beginsSwipe(velocity: .zero))
-        for sign: CGFloat in [-1, 1] {
-            XCTAssertFalse(DrawerSwipe.beginsSwipe(velocity: CGSize(width: 0, height: sign * 300)))
-            XCTAssertFalse(DrawerSwipe.beginsSwipe(velocity: CGSize(width: sign * 150, height: -100)))
-            XCTAssertTrue(DrawerSwipe.beginsSwipe(velocity: CGSize(width: sign * 151, height: 100)))
+    /// Task 790: a closed row leaves a rightward nudge to the tap and
+    /// both row states leave vertical and diagonal movement to the scroll.
+    func testAClosedRowOnlyTakesLeftwardSwipesButAnOpenRowTakesBoth() {
+        for isRevealed in [false, true] {
+            XCTAssertFalse(DrawerSwipe.beginsSwipe(isRevealed: isRevealed, translation: .zero))
+            for sign: CGFloat in [-1, 1] {
+                func begins(_ width: CGFloat, _ height: CGFloat) -> Bool {
+                    DrawerSwipe.beginsSwipe(isRevealed: isRevealed, translation: CGSize(width: width, height: height))
+                }
+                XCTAssertFalse(begins(0, sign * 30))
+                XCTAssertFalse(begins(sign * 150, -100))
+                XCTAssertEqual(begins(sign * 151, 100), isRevealed || sign < 0)
+            }
         }
     }
 

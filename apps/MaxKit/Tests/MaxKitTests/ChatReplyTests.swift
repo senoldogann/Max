@@ -13,20 +13,21 @@ final class ChatReplyTests: XCTestCase {
         XCTAssertEqual(replySwipePull(startX: 100, width: -80, height: 0), 0)
     }
 
-    /// Found on the owner's iPhone (2026-12-16, task 790): the swipe held
-    /// up the transcript's scroll. Only a clearly rightward, mostly
-    /// horizontal pan away from the edge strip may begin it.
-    func testOnlyARightwardHorizontalPanBeginsTheSwipe() {
-        XCTAssertTrue(replySwipeBegins(startX: 100, velocity: CGSize(width: 300, height: 40)))
-        // Vertical, steep, leftward, still, and from the back edge strip.
-        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: CGSize(width: 0, height: 500)))
-        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: CGSize(width: 140, height: -120)))
-        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: CGSize(width: -300, height: 0)))
-        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: .zero))
-        XCTAssertFalse(replySwipeBegins(startX: 20, velocity: CGSize(width: 300, height: 0)))
-        XCTAssertFalse(replySwipeBegins(startX: 31, velocity: CGSize(width: 200, height: 0)))
-        XCTAssertTrue(replySwipeBegins(startX: 32, velocity: CGSize(width: 151, height: -100)))
-        XCTAssertFalse(replySwipeBegins(startX: 32, velocity: CGSize(width: 150, height: 100)))
+    /// Task 790: only a clearly rightward swipe away from the back edge
+    /// may begin, even if the finger pauses and instantaneous velocity is zero.
+    func testOnlyARightwardHorizontalTranslationBeginsTheSwipe() {
+        func begins(_ x: CGFloat, _ width: CGFloat, _ height: CGFloat) -> Bool {
+            replySwipeBegins(.init(startX: x, translation: CGSize(width: width, height: height), velocity: .zero))
+        }
+        XCTAssertTrue(begins(100, 30, 4))
+        XCTAssertFalse(begins(100, 0, 50))
+        XCTAssertFalse(begins(100, 14, -12))
+        XCTAssertFalse(begins(100, -30, 0))
+        XCTAssertFalse(begins(100, 0, 0))
+        XCTAssertFalse(begins(20, 30, 0))
+        XCTAssertFalse(begins(31, 20, 0))
+        XCTAssertTrue(begins(32, 151, -100))
+        XCTAssertFalse(begins(32, 150, 100))
     }
 
     /// The interrupted pan in task 790's first draft could send a reply

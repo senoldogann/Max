@@ -58,8 +58,8 @@ Part of [Max design language](../design.md).
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
   the waiting turn. Mac and iPhone use the same timeline and send behavior. On the iPhone, a vertical
-  drag on a message scrolls immediately. A clearly rightward swipe starting outside the back gesture's
-  edge strip replies on release, never on cancellation: the chip above the composer names who it
+  drag on a message scrolls immediately; carousels keep their horizontal swipe. Elsewhere, a clearly rightward
+  swipe outside the back edge replies on release, never on cancellation: the chip above the composer names who it
   answers with the quoted snippet, and the sent bubble draws the quote inset above its text, a tap on
   which scrolls to the original ("Original message was deleted" when it is gone). A long press on the
   phone and a right click on the Mac open the message menu: "Reply" first, then "Edit" and "Ask again"

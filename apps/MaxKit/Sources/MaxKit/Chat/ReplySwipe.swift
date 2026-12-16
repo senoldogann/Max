@@ -13,12 +13,11 @@ import SwiftUI
 private let replySwipeEdgeStrip: CGFloat = 32
 
 /// Whether a pan becomes the reply swipe, decided once as the finger
-/// first moves (task 790): clearly rightward, mostly horizontal by its
-/// velocity, and away from the edge strip. Anything else fails at once
-/// and leaves the touch to the scroll view, so scrolling starts freely.
-func replySwipeBegins(startX: CGFloat, velocity: CGSize) -> Bool {
-    startX >= replySwipeEdgeStrip && velocity.width > 0
-        && DrawerSwipe.beginsSwipe(velocity: velocity)
+/// moves (task 790): clearly rightward by its travel, not its speed,
+/// and outside the back edge. Other pans leave the touch to the scroll.
+func replySwipeBegins(_ pan: HorizontalPanUpdate) -> Bool {
+    pan.startX >= replySwipeEdgeStrip
+        && pan.translation.width > abs(pan.translation.height) * DrawerSwipe.horizontalBias
 }
 
 /// A cancellation has no release point and cannot arm a reply.
