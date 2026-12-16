@@ -130,6 +130,7 @@ def test_go_scheduled_run_is_not_retried(tmp_path: Path) -> None:
             delay_seconds=0.0,
             scheduled_limit=2,
             advance=lambda conversation_id: None,
+            track=lambda run_id, schedule_id: None,
             paused=lambda: False,
             now=lambda: datetime.now(UTC),
         )

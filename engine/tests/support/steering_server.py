@@ -45,7 +45,9 @@ class SteeringProvider:
         self.started = asyncio.Event()
         self.call_tool = asyncio.Event()
         self.histories: list[list[str]] = []
+        self.messages: list[list[ChatMessage]] = []
         self.tool_texts: list[list[str]] = []
+        self.all_tool_texts: list[list[list[str]]] = []
 
     async def _call(self, mcp: McpConnection, call_id: str) -> list[str]:
         async with (
@@ -67,6 +69,7 @@ class SteeringProvider:
         choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.histories.append([owner_text(item) for item in messages])
+        self.messages.append(list(messages))
         self.started.set()
         await self.call_tool.wait()
         assert mcp is not None
@@ -78,6 +81,7 @@ class SteeringProvider:
             self.tool_texts = list(await asyncio.gather(*calls))
         else:
             self.tool_texts = [await self._call(mcp, "call-1"), await self._call(mcp, "call-2")]
+        self.all_tool_texts.append(self.tool_texts)
         yield TextDelta("reply with X")
         yield Done()
 

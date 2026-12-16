@@ -196,6 +196,20 @@ ROUTES: tuple[Route, ...] = (
     _route("settings", "GET", "/v1/settings", "EngineSettingsOut", "json"),
     _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
+    _route(
+        "browser-import-chrome",
+        "POST",
+        "/v1/browser/import-chrome",
+        "ChromeImportResult",
+        "json",
+    ),
+    _route(
+        "browser-sign-in-window",
+        "POST",
+        "/v1/browser/sign-in-window",
+        "SignInWindowResult",
+        "json",
+    ),
     # A card picture's bytes: no JSON body to decode, so the fixture
     # records the status only, as a void route's does (task 626).
     _route("card-picture", "GET", "/v1/media/{media_id}", "Data", "void"),
@@ -322,6 +336,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("activity", "[].icon", ("chat", "clock", "alert")),
     _slot("activity", "[].state", ("waiting", "running", "finished", "failed", "interrupted")),
     _slot("activity", "[].engine_title_kind", ("ideas", "memory_tidy")),
+    _slot("activity", "[].outcome_kind", _TEXT_KINDS),
     _slot(
         "activity",
         "[].actions[]",

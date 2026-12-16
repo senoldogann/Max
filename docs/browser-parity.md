@@ -25,7 +25,7 @@ Note column.
 | Two sessions, one per mode, made on first use | `pool.py` | absent | `browser/service.py` | One browser service, one session. |
 | Several profiles, one in use, an Incognito one, per-profile zoom | `profiles.py` | absent | `browser/profile/layout.py` | One profile directory per data folder. |
 | Profile lock so two holders never share the user data directory | `profile_lock.py` | present | `browser/driver/launch.py`, `shutdown.py` | One profile lock; stated in `browser.md`. |
-| Copy a personal Chrome's cookies and local storage into Max's profile | `chrome_import.py` | partly | `browser/profile/import_cookies.py` | Adapter exists; nothing calls it (no route, CLI or app entry). |
+| Copy a personal Chrome's cookies and local storage into Max's profile | `chrome_import.py` | partly | `browser/profile/import_cookies.py` | Max copies cookies only, never local storage (`docs/vault.md` (c)). |
 | Keychain marker: mock or system key, so a profile is read with the key it was written with | `keychain.py` | partly | `browser/driver/launch.py` | Max always uses the system key; there is no marker file. |
 | Cookie count check that ends an import (`dotx browser import-chrome`) | `readable.py` | absent | searched `readable`, `import-chrome` | No command line for an import. |
 | Open an ordinary, non-automated Chrome window for the owner to sign in | `login.py` | absent | searched `login`, `not automated` | Sign-in happens in the run's automated tab. |
@@ -117,8 +117,9 @@ Each line is one board task. Acceptance criterion in one sentence.
   `pool.py`): the setting survives a restart and the idle session is made on
   first use.
 - **Chrome profile import, wired and checked** (`chrome_import.py`,
-  `readable.py`): one command imports cookies and local storage with Chrome
-  quit, and ends by counting the cookies it can read.
+  `readable.py`): one command imports cookies (never local storage,
+  `docs/vault.md` (c)) with Chrome quit, and ends by counting the cookies it
+  can read.
 - **Ordinary window for signing in** (`login.py`): the owner signs in to a
   site in a window that does not report being automated, and the run's
   session uses that sign-in.
