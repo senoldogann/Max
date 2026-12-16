@@ -30,9 +30,10 @@ rule without changing a caller).
 
 import json
 from dataclasses import replace
+from datetime import datetime
 from typing import cast
 
-from maxd.providers.base import ProviderEvent, TextDelta, ToolCall, ToolResult, Usage
+from maxd.providers.base import Done, ProviderEvent, TextDelta, ToolCall, ToolResult, Usage
 from maxd.providers.claude_cli.agents import MAIN_AGENT, SUBAGENT_TOOL_NAME, AgentTracker
 from maxd.providers.claude_cli.calls import (
     started_type,
@@ -119,6 +120,31 @@ def _decode_line(raw: str) -> JsonObject | None:
     return line
 
 
+def _ms(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def _at(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _gap(previous: datetime | None, current: object) -> int | None:
+    now = _at(current)
+    if previous is None or now is None:
+        return None
+    try:
+        return max(0, round((now - previous).total_seconds() * 1000))
+    except TypeError:
+        return None
+
+
 def _line_events(line: JsonObject) -> list[ProviderEvent]:
     match line.get("type"):
         case "stream_event":
@@ -130,7 +156,14 @@ def _line_events(line: JsonObject) -> list[ProviderEvent]:
         case "rate_limit_event":
             return rate_limit(line)
         case "result":
-            return result_events(line)
+            events = result_events(line)
+            ttft = _ms(line.get("ttft_ms"))
+            if ttft is None:
+                return events
+            return [
+                replace(event, ttft_ms=ttft) if isinstance(event, Done) else event
+                for event in events
+            ]
         case _:
             return []
 
@@ -184,16 +217,23 @@ class ReplyStream:
         #: ToolSearch call ids: their results load a deferred definition, so
         #: like the calls they are internal and never reach the tool digest.
         self._tool_search_ids: set[str] = set()
+        self._last_result_at: datetime | None = None
+        self._ttft_ms: int | None = None
+        self._model_gap_ms: int | None = None
 
     def parse(self, raw: str) -> list[ProviderEvent]:
         line = _decode_line(raw)
         if line is None:
             return []
+        if line.get("type") == "user" and line.get("parent_tool_use_id") is None:
+            self._last_result_at = _at(line.get("timestamp"))
         message = _message_start(line)
         if message is not None:
+            self._ttft_ms = _ms(line.get("ttft_ms"))
             self._start_message(message.get("id"))
         if line.get("type") == "assistant" and line.get("parent_tool_use_id") is None:
             self._tool_search_ids.update(tool_search_call_ids(line))
+            self._model_gap_ms = _gap(self._last_result_at, line.get("timestamp"))
         return [
             event
             for event in self._events_for_line(line)
@@ -264,6 +304,7 @@ class ReplyStream:
             # Its input is the sub-agent's instructions: once its type is read, the
             # call carries none, so they never ride in a run event (task 539).
             call = replace(call, arguments_json=None)
+        call = replace(call, model_gap_ms=self._model_gap_ms, ttft_ms=self._ttft_ms)
         self._steps.observe(call)
         # Some CLI streams omit message starts. A top-level tool call then
         # gives us the boundary before the next assistant text.
