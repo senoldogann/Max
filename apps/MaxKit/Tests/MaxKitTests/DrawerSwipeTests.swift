@@ -30,6 +30,31 @@ final class DrawerSwipeTests: XCTestCase {
         )
     }
 
+    /// Task 790, owner report: a row's swipe must leave vertical and
+    /// diagonal starts to the scroll view, including the bias boundary.
+    func testDrawerTakesOnlySidewaysPansAndCanCloseAnOpenRow() {
+        XCTAssertFalse(DrawerSwipe.beginsSwipe(velocity: .zero))
+        for sign: CGFloat in [-1, 1] {
+            XCTAssertFalse(DrawerSwipe.beginsSwipe(velocity: CGSize(width: 0, height: sign * 300)))
+            XCTAssertFalse(DrawerSwipe.beginsSwipe(velocity: CGSize(width: sign * 150, height: -100)))
+            XCTAssertTrue(DrawerSwipe.beginsSwipe(velocity: CGSize(width: sign * 151, height: 100)))
+        }
+    }
+
+    /// Task 790: only a completed pan may change which action is exposed.
+    func testFlicksSettleInBothDirectionsAndCancellationKeepsTheRestingState() {
+        let left = HorizontalPanUpdate(
+            startX: 120, translation: CGSize(width: -30, height: 2), velocity: CGSize(width: -100, height: 0)
+        )
+        let right = HorizontalPanUpdate(
+            startX: 120, translation: CGSize(width: 30, height: 2), velocity: CGSize(width: 100, height: 0)
+        )
+        XCTAssertTrue(DrawerSwipe.revealsDelete(isRevealed: false, end: left))
+        XCTAssertFalse(DrawerSwipe.revealsDelete(isRevealed: true, end: right))
+        XCTAssertFalse(DrawerSwipe.revealsDelete(isRevealed: false, end: nil))
+        XCTAssertTrue(DrawerSwipe.revealsDelete(isRevealed: true, end: nil))
+    }
+
     func testTheActionGrowsOnlyLeftAndNoFurtherThanItsWidth() {
         XCTAssertEqual(DrawerSwipe.revealedWidth(isRevealed: false, dragWidth: 40), 0)
         XCTAssertEqual(DrawerSwipe.revealedWidth(isRevealed: false, dragWidth: -30), 30)

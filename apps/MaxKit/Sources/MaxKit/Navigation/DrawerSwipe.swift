@@ -38,6 +38,23 @@ public enum DrawerSwipe {
             ? .horizontal : .vertical
     }
 
+    /// UIKit asks once, before a pan begins (task 790). The first
+    /// velocity and a drag translation share the same direction rule.
+    public static func beginsSwipe(velocity: CGSize) -> Bool {
+        axis(
+            locked: .undecided, translationWidth: velocity.width, translationHeight: velocity.height
+        ) == .horizontal
+    }
+
+    /// Project the release with normal deceleration (0.998 per ms), so
+    /// a flick counts. An interrupted swipe leaves the row as it was.
+    public static func revealsDelete(isRevealed: Bool, end: HorizontalPanUpdate?) -> Bool {
+        guard let end else { return isRevealed }
+        let rate: CGFloat = 0.998
+        let travel = end.velocity.width / 1000 * rate / (1 - rate)
+        return revealsDelete(isRevealed: isRevealed, predictedWidth: end.translation.width + travel)
+    }
+
     /// How much of the Delete action is revealed while dragging: from its
     /// resting place (revealed or not), never less than zero and never past
     /// the action's width.

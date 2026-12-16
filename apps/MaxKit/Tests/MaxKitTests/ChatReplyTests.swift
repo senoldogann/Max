@@ -13,6 +13,32 @@ final class ChatReplyTests: XCTestCase {
         XCTAssertEqual(replySwipePull(startX: 100, width: -80, height: 0), 0)
     }
 
+    /// Found on the owner's iPhone (2026-12-16, task 790): the swipe held
+    /// up the transcript's scroll. Only a clearly rightward, mostly
+    /// horizontal pan away from the edge strip may begin it.
+    func testOnlyARightwardHorizontalPanBeginsTheSwipe() {
+        XCTAssertTrue(replySwipeBegins(startX: 100, velocity: CGSize(width: 300, height: 40)))
+        // Vertical, steep, leftward, still, and from the back edge strip.
+        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: CGSize(width: 0, height: 500)))
+        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: CGSize(width: 140, height: -120)))
+        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: CGSize(width: -300, height: 0)))
+        XCTAssertFalse(replySwipeBegins(startX: 100, velocity: .zero))
+        XCTAssertFalse(replySwipeBegins(startX: 20, velocity: CGSize(width: 300, height: 0)))
+        XCTAssertFalse(replySwipeBegins(startX: 31, velocity: CGSize(width: 200, height: 0)))
+        XCTAssertTrue(replySwipeBegins(startX: 32, velocity: CGSize(width: 151, height: -100)))
+        XCTAssertFalse(replySwipeBegins(startX: 32, velocity: CGSize(width: 150, height: 100)))
+    }
+
+    /// The interrupted pan in task 790's first draft could send a reply
+    /// action from its last changed sample even though the finger never lifted.
+    func testReplyUsesTheReleasePointAndNeverArmsOnCancellation() {
+        let end = HorizontalPanUpdate(
+            startX: 80, translation: CGSize(width: 44, height: 2), velocity: .zero
+        )
+        XCTAssertTrue(replySwipeArmed(replySwipePull(end)))
+        XCTAssertFalse(replySwipeArmed(replySwipePull(nil)))
+    }
+
     func testTheSwipeArmsPast44PointsOfTravelAndRubberBands() {
         XCTAssertFalse(replySwipeArmed(replySwipePull(startX: 100, width: 43, height: 0)))
         XCTAssertTrue(replySwipeArmed(replySwipePull(startX: 100, width: 44, height: 0)))
