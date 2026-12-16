@@ -53,8 +53,8 @@ device-proof/v1
 ```
 
 - `device_id`: the integer device id, decimal (`devices.id INTEGER PRIMARY KEY` in `store/migrations.py`; `Device.id: int` in `store/tokens.py`).
-- `target`: `policy:{category}` | `conversation:{id}` | `schedule:{id}` | `schedule:new:<sha256 of the canonical spec>` | `schedule:{id}:<sha256 of the canonical edit spec>` (section 4) | `approval:{id}`. A hook secret rotation on a Full Auto schedule signs `schedule:{id}`.
-- `old`, `new`: the choice strings (`inherit`/`allow`/`ask`/`block`) for policy; the approval mode (`ask_risky`/`full_auto`) for the mode routes; `none` to `full_auto` for a schedule create; `none` to `hook_secret` for a hook secret rotation; `pending` to `allowed` for approving.
+- `target`: `policy:{category}` | `policy:never_ask` (turning Never ask on, task 830) | `conversation:{id}` | `schedule:{id}` | `schedule:new:<sha256 of the canonical spec>` | `schedule:{id}:<sha256 of the canonical edit spec>` (section 4) | `approval:{id}`. A hook secret rotation on a Full Auto schedule signs `schedule:{id}`.
+- `old`, `new`: the choice strings (`inherit`/`allow`/`ask`/`block`) for policy; `off` to `on` for `policy:never_ask` (turning it off tightens and needs no proof); the approval mode (`ask_risky`/`full_auto`) for the mode routes; `none` to `full_auto` for a schedule create; `none` to `hook_secret` for a hook secret rotation; `pending` to `allowed` for approving.
 - `revision`: the policy revision, decimal, for purpose `policy`; the literal `none` otherwise.
 - `purpose`: `policy` | `conversation_mode` | `schedule_mode` | `schedule_create` | `schedule_edit` | `hook_secret` | `approval_decision`.
 - `nonce`: the base64url nonce from the challenge, exactly as issued.

@@ -1,8 +1,9 @@
 """Read the scratch upgrade database and the client-facing views of its runs."""
 
 import sqlite3
+import time
 import urllib.request
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from contextlib import closing
 from pathlib import Path
 from typing import cast
@@ -47,7 +48,11 @@ def _stored(data_dir: Path) -> tuple[list[JsonObject], list[JsonObject]]:
 
 def replay_rows(run_id: str, stream: Iterable[bytes]) -> list[JsonObject]:
     """Decode the engine's SSE id/data frames, with explicit order and terminal state."""
-    rows: list[JsonObject] = []
+    return list(_event_rows(run_id, stream))
+
+
+def _event_rows(run_id: str, stream: Iterable[bytes]) -> Iterator[JsonObject]:
+    previous_id: int | None = None
     event_id: int | None = None
     data: list[str] = []
     for raw in stream:
@@ -57,15 +62,40 @@ def replay_rows(run_id: str, stream: Iterable[bytes]) -> list[JsonObject]:
         elif line.startswith("data:"):
             data.append(line[5:].lstrip(" "))
         elif not line and data:
-            if event_id is None or (rows and event_id <= cast(int, rows[-1]["id"])):
+            if event_id is None or (previous_id is not None and event_id <= previous_id):
                 raise ApiError(f"run {run_id} replay has a missing or unordered event id")
             event = as_object(parse("\n".join(data)))
-            rows.append({"id": event_id, "run_id": run_id, "event": event})
+            yield {"id": event_id, "run_id": run_id, "event": event}
+            previous_id = event_id
             if text(event, "type") in ("done", "error"):
-                return rows
+                return
             event_id = None
             data.clear()
     raise ApiError(f"run {run_id} replay ended without a terminal event")
+
+
+def wait_for_scripted_text(client: Client, run_id: str) -> None:
+    """Running precedes the provider: stop only after it took this scripted turn."""
+    request = urllib.request.Request(
+        f"{client.base_url}/v1/runs/{run_id}/events",
+        headers=client.headers(client.token),
+    )
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+
+    def bounded(stream: Iterable[bytes]) -> Iterator[bytes]:
+        for raw in stream:
+            if time.monotonic() >= deadline:
+                raise ApiError(f"run {run_id} did not emit text before the scripted stop")
+            yield raw
+
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            for row in _event_rows(run_id, bounded(response)):
+                if text(as_object(row["event"]), "type") == "text_delta":
+                    return
+    except OSError as error:
+        raise ApiError(f"waiting for text before stopping run {run_id}: {error}") from error
+    raise ApiError(f"run {run_id} ended before the scripted stop")
 
 
 def _replay(client: Client, run_id: str) -> list[JsonObject]:

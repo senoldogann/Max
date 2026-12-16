@@ -138,9 +138,14 @@ class GoalTools:
                 "Give a goal ID and a one-line progress note of up to 300 characters.", True
             )
         stored = (("Progress note", args.note),)
-        if refused := tainted_card_refusal(run, "goal_update_progress", args.goal_id, stored):
+        # The card names the goal by its title, never the raw id the
+        # model addressed it by (task 859). A missing goal keeps the
+        # generic wording and still reaches the gate as before.
+        goal = await asyncio.to_thread(self._store.get, args.goal_id)
+        name = goal.title if goal is not None else None
+        if refused := tainted_card_refusal(run, "goal_update_progress", name, stored):
             return refused
-        if denied := await self._authorize(run, "goal_update_progress", args.goal_id, stored):
+        if denied := await self._authorize(run, "goal_update_progress", name, stored):
             return denied
         updated = await asyncio.to_thread(self._store.set_progress, args.goal_id, args.note)
         return ToolResult("Progress updated." if updated else "Goal not found.", not updated)

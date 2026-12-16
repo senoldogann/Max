@@ -212,6 +212,20 @@ final class DecodeFixturesTests: XCTestCase {
         let enabled: Bool
     }
 
+    #if MAX_DECODE_LEGACY_FEED_PROMPT
+    // On tags without the type, still decode both prompt responses. Builds
+    // with the feed card use MaxKit's real decoder in the same switch below.
+    private struct FeedPrompt: Decodable {
+        let prompt: String?
+        let updatedAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case prompt
+            case updatedAt = "updated_at"
+        }
+    }
+    #endif
+
     /// Mirrored because this file also compiles against older apps with no
     /// provider model list (task 629).
     private struct ProviderModelMirror: Decodable {

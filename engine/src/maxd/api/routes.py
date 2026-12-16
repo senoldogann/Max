@@ -158,6 +158,9 @@ VERSION_FEATURES: tuple[str, ...] = (
     "schedule_run_now",
     "needs_you",
     "live_activity",
+    # ``never_ask``: ``PATCH /v1/policy/never-ask`` moves the Never ask
+    # switch; the apps offer it only when this name is listed (task 830).
+    "never_ask",
     # ``schedule_run_now``: Run now and the per-schedule run history
     # (task 541).
     "schedule_run_now",

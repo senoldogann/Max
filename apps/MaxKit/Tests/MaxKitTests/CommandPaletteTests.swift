@@ -29,6 +29,36 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertFalse(rows.contains { $0.id == "undated" })
     }
 
+    /// The drawer's order (`sideChatRows`): a pinned chat stays on top
+    /// of the recents however old it is, so the cap cannot push it out
+    /// the way the removed panel never did.
+    func testAPinnedOlderChatLeadsTheRecentsAndSurvivesTheCap() {
+        let newer = (0..<CommandPalette.recentLimit).map {
+            chat("newer-\($0)", at: TimeInterval(100 + $0))
+        }
+        let rows = commandPaletteRows(
+            chats: newer + [chat("pinned", at: 1, pinned: true)],
+            query: "", locale: english
+        )
+        XCTAssertEqual(rows.count, CommandPalette.recentLimit)
+        XCTAssertEqual(rows.first?.id, "pinned")
+    }
+
+    /// Task 856: "Show all chats" lifts both caps in place.
+    func testAnExplicitLimitLiftsTheCaps() {
+        let chats = (0..<CommandPalette.resultLimit + 3).map {
+            chat("chat-\($0)", title: "Maple \($0)", at: TimeInterval($0))
+        }
+        XCTAssertEqual(
+            commandPaletteRows(chats: chats, query: "", locale: english, limit: .max).count,
+            chats.count
+        )
+        XCTAssertEqual(
+            commandPaletteRows(chats: chats, query: "maple", locale: english, limit: .max).count,
+            chats.count
+        )
+    }
+
     // MARK: - Ranking
 
     func testTitleMatchesOutrankPreviewAndEngineOnlyMatches() {
@@ -55,6 +85,21 @@ final class CommandPaletteTests: XCTestCase {
             query: "maple", locale: english
         )
         XCTAssertEqual(rows.map(\.id), ["newer", "older"])
+    }
+
+    /// Pinned leads inside one rank, never across ranks: a pinned
+    /// preview match still sits below an unpinned title match.
+    func testAPinnedOlderChatLeadsInsideOneRankOnly() {
+        let rows = commandPaletteRows(
+            chats: [
+                chat("newer", title: "Maple two", at: 300),
+                chat("pinned", title: "Maple one", at: 100, pinned: true),
+                chat("pinned-preview", title: "Rota", preview: "The maple report",
+                     at: 400, pinned: true),
+            ],
+            query: "maple", locale: english
+        )
+        XCTAssertEqual(rows.map(\.id), ["pinned", "newer", "pinned-preview"])
     }
 
     func testMatchingFoldsCaseAndDiacritics() {
@@ -96,11 +141,14 @@ final class CommandPaletteTests: XCTestCase {
     private var english: Locale { Locale(identifier: "en_US") }
 
     private func chat(
-        _ id: String, title: String? = nil, preview: String? = nil, at seconds: TimeInterval?
+        _ id: String, title: String? = nil, preview: String? = nil, at seconds: TimeInterval?,
+        pinned: Bool = false
     ) -> DrawerSideChat {
-        DrawerSideChat(
+        var chat = DrawerSideChat(
             id: id, title: title ?? id, preview: preview,
             activityAt: seconds.map { Date(timeIntervalSince1970: $0) }
         )
+        chat.pinned = pinned
+        return chat
     }
 }
