@@ -1,10 +1,10 @@
 import XCTest
 
-/// The Mac's mascot (tasks 537 and 795): in the inspector header while
-/// that panel is open; while it is closed, centred above the quiet
-/// prompt of an empty chat and at the top centre once the chat has
-/// messages. The rail's smaller mascot stands down throughout, so the
-/// mascot is never on screen twice.
+/// The Mac's mascot (tasks 537, 795 and 854): always in the chat —
+/// centred above the quiet prompt of an empty chat, at the top centre
+/// once it has messages, at the Appearance size — inspector open or
+/// closed. The rail's smaller mascot stands down throughout, and the
+/// inspector header shows no connection status while connected.
 /// Each test also leaves a screenshot in the result bundle for the owner.
 /// Every test skips when the runner passed no data directory.
 final class MaxMacMascotUITests: XCTestCase {
@@ -13,12 +13,12 @@ final class MaxMacMascotUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// The empty chat, the panel, and then a chat with messages, in light
-    /// mode. The centre mascot stands down while the panel header shows
-    /// its own, comes back when the panel closes, and moves to the top
-    /// centre once a message lands; the rail mascot never joins it.
+    /// The empty chat, the panel, and then a chat with messages, in
+    /// light mode. The mascot stays in the chat while the panel opens
+    /// and closes, and moves to the top centre once a message lands,
+    /// at the chosen size rather than the old 48 pt cap.
     @MainActor
-    func testMascotMovesBetweenTheInspectorAndTheChat() throws {
+    func testMascotStaysInTheChatWithTheInspectorOpen() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
         E2EHarness.startNewChat(in: app)
 
@@ -34,25 +34,20 @@ final class MaxMacMascotUITests: XCTestCase {
         )
 
         openInspector(in: app)
-        let inspector = E2EHarness.element(E2EHarness.ID.mascotInspector, in: app)
         XCTAssertTrue(
-            inspector.waitForExistence(timeout: 10),
-            "the open inspector shows no mascot. Accessibility tree:\n\(app.debugDescription)"
+            emptyChat.waitForExistence(timeout: 10),
+            "the mascot left the empty chat while the inspector opened"
         )
-        XCTAssertTrue(
-            emptyChat.waitForNonExistence(timeout: 10),
-            "the chat kept its mascot while the inspector showed one too"
+        XCTAssertFalse(
+            E2EHarness.element(E2EHarness.ID.inspectorStatus, in: app).exists,
+            "the inspector header shows a connection status while connected"
         )
         attach(app, named: "mascot-empty-chat-panel-open")
 
         closeInspector(in: app)
         XCTAssertTrue(
             emptyChat.waitForExistence(timeout: 10),
-            "the mascot did not come back to the empty chat after the panel closed"
-        )
-        XCTAssertTrue(
-            inspector.waitForNonExistence(timeout: 10),
-            "the inspector kept its mascot after it closed"
+            "the mascot left the empty chat after the panel closed"
         )
 
         try E2EHarness.sendMessageAndAwaitReply(in: app)
@@ -60,44 +55,48 @@ final class MaxMacMascotUITests: XCTestCase {
             emptyChat.waitForNonExistence(timeout: 10),
             "a chat with messages still shows the empty chat's centre mascot"
         )
-        XCTAssertFalse(
-            E2EHarness.element(E2EHarness.ID.mascotInspector, in: app).exists,
-            "a chat with messages and a closed panel shows an inspector mascot"
-        )
+        let header = E2EHarness.element(E2EHarness.ID.mascotChatHeader, in: app)
         XCTAssertTrue(
-            E2EHarness.element(E2EHarness.ID.mascotChatHeader, in: app)
-                .waitForExistence(timeout: 10),
-            "a chat with messages and a closed panel shows no top-centre mascot"
+            header.waitForExistence(timeout: 10),
+            "a chat with messages shows no top-centre mascot"
+        )
+        // The default Appearance size is 80 pt; the old clamp held the
+        // frame at 48. The frame follows the chosen size (task 854).
+        XCTAssertGreaterThan(
+            header.frame.height, 48,
+            "the chat header mascot is still capped at the old bar height"
+        )
+        openInspector(in: app)
+        XCTAssertTrue(
+            header.waitForExistence(timeout: 10),
+            "the mascot left the chat header while the inspector opened"
         )
         XCTAssertFalse(
             E2EHarness.element(E2EHarness.ID.railAvatar, in: app).exists,
             "the rail mascot shows beside the chat header's mascot"
         )
-        attach(app, named: "mascot-chat-with-messages-panel-closed")
+        attach(app, named: "mascot-chat-with-messages-panel-open")
     }
 
-    /// The same two places in dark mode, so the mascot's disc and outline
+    /// The same place in dark mode, so the mascot's disc and outline
     /// are looked at in both appearances.
     @MainActor
-    func testMascotFollowsTheInspectorInDarkMode() throws {
+    func testMascotStaysInTheChatInDarkMode() throws {
         let app = E2EHarness.launch(
             dataDirectory: try E2EHarness.requireDataDirectory(), dark: true
         )
         E2EHarness.startNewChat(in: app)
+        let emptyChat = E2EHarness.element(E2EHarness.ID.mascotChatEmpty, in: app)
         XCTAssertTrue(
-            E2EHarness.element(E2EHarness.ID.mascotChatEmpty, in: app).waitForExistence(timeout: 20),
+            emptyChat.waitForExistence(timeout: 20),
             "the empty chat has no mascot in dark mode. Accessibility tree:\n\(app.debugDescription)"
         )
         attach(app, named: "mascot-empty-chat-dark-panel-closed")
 
         openInspector(in: app)
         XCTAssertTrue(
-            E2EHarness.element(E2EHarness.ID.mascotInspector, in: app).waitForExistence(timeout: 10),
-            "the open inspector shows no mascot in dark mode"
-        )
-        XCTAssertTrue(
-            E2EHarness.element(E2EHarness.ID.mascotChatEmpty, in: app).waitForNonExistence(timeout: 10),
-            "the chat kept its mascot while the inspector showed one too"
+            emptyChat.waitForExistence(timeout: 10),
+            "the mascot left the empty chat in dark mode while the inspector opened"
         )
         attach(app, named: "mascot-empty-chat-dark-panel-open")
     }
