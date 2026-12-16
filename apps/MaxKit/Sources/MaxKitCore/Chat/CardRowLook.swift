@@ -17,29 +17,22 @@ package enum CardRowLook: Equatable, Sendable {
     }
 }
 
-/// What stands at the top of one card in the sideways row (task 683).
+/// What stands at the top of one card in the sideways row.
 ///
 /// The owner saw a large grey box with the site's initial on every card
-/// of a row where no card had a picture: half the card spent on nothing.
-/// A card with no image has no picture area. When some card in the row
-/// has an image, a card without one keeps the top area empty (the engine
-/// sends no favicon for cards, so nothing stands there yet) and every
-/// card in the row keeps the same height.
+/// of a row where no card had a picture: half the card spent on nothing
+/// (task 683). When some card in the row has a picture or a site icon,
+/// every card keeps the picture area at the same height, and a card
+/// without one draws its kind's outline icon there (task 882). When no
+/// card has one, the row stays compact text cards, each with a small
+/// kind icon above its title.
 package enum CardPictureLook: Equatable, Sendable {
-    /// The card's image area.
+    /// The full picture area.
     case picture
-    /// No image, but the row has one: the area stays, empty.
-    case emptyTop
-    /// No image anywhere in the row: compact text, no area at all.
-    case none
+    /// No image anywhere in the row: a small icon tile, no picture area.
+    case compact
 
-    package init(hasImage: Bool, rowHasImage: Bool) {
-        if hasImage {
-            self = .picture
-        } else if rowHasImage {
-            self = .emptyTop
-        } else {
-            self = .none
-        }
+    package init(rowHasImage: Bool) {
+        self = rowHasImage ? .picture : .compact
     }
 }
