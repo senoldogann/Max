@@ -79,7 +79,7 @@ def _search(run: RunContext, query: str) -> str:
     async def scenario() -> str:
         service = DesktopService(_Driver(_SECRET), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             found = await tools.call(run, "desktop_search", {"app": "Editor", "query": query})
             assert not found.is_error
             return found.text

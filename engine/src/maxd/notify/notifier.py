@@ -5,7 +5,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable, Coroutine
-from typing import Any
+from typing import Any, Literal
 
 from maxd.activity import prompt_excerpt
 from maxd.approvals.types import Approval
@@ -29,7 +29,7 @@ from maxd.notify.payloads import (
     has_command_row,
     help_payload,
     secret_payload,
-    soul_changed_payload,
+    standing_changed_payload,
     with_badge,
 )
 from maxd.notify.sender import PushOptions, PushSender
@@ -53,8 +53,8 @@ SILENT_CHAT_CODES: frozenset[str] = frozenset({"interrupted", *BLOCKED_CODES})
 FINISHED_SUMMARY_LIMIT = 160
 #: A push that needs neither an expiry nor a collapse id.
 PLAIN = PushOptions(None, None)
-#: How many recent runs remember that they already pushed a SOUL.md change.
-SOUL_RUNS_REMEMBERED = 64
+#: How many recent (run, file) pairs remember their standing-file push.
+STANDING_RUNS_REMEMBERED = 64
 #: A wake-up that arrives later than this refreshes nothing the next
 #: open would not, so it expires instead of spending the silent budget.
 BACKGROUND_EXPIRY_SECONDS = 3600
@@ -109,7 +109,7 @@ class PushNotifier:
         self._tasks: set[asyncio.Task[None]] = set()
         #: Store reads run in a thread; this lock (FIFO) keeps pushes in the order they were queued.
         self._read_order = asyncio.Lock()
-        self._soul_runs: deque[str] = deque(maxlen=SOUL_RUNS_REMEMBERED)
+        self._standing_runs: deque[tuple[str, str]] = deque(maxlen=STANDING_RUNS_REMEMBERED)
 
     async def approval_needed(self, approval: Approval) -> None:
         """Tell every device that this approval waits, until the approval expires."""
@@ -286,13 +286,15 @@ class PushNotifier:
             "finished",
         )
 
-    def soul_changed(self, run_id: str, conversation_id: str) -> None:
-        """Tell the owner once per run that it changed SOUL.md; later writes in
-        the same run send nothing."""
-        if run_id in self._soul_runs:
+    def standing_changed(
+        self, file: Literal["identity", "soul"], run_id: str, conversation_id: str
+    ) -> None:
+        """Tell the owner once per run and file that it changed IDENTITY.md
+        or SOUL.md; later writes to that file in the same run send nothing."""
+        if (run_id, file) in self._standing_runs:
             return
-        self._soul_runs.append(run_id)
-        self._start(lambda: soul_changed_payload(run_id, conversation_id), PLAIN)
+        self._standing_runs.append((run_id, file))
+        self._start(lambda: standing_changed_payload(file, run_id, conversation_id), PLAIN)
 
     def live_activity_spawned(self, run: Run, kind: RunOrigin, owner_visible: bool) -> None:
         """Register a spawn with the wiring; synchronous, non-raising, and

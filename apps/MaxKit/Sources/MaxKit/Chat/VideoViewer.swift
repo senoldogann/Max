@@ -13,9 +13,10 @@ import SwiftUI
 /// and its presentation would disappear this view and tear the
 /// player down mid-playback; this viewer already is the full
 /// screen. It loads through the session's `AttachmentLoader` —
-/// the bubble's download is cached there, so expanding costs no
+/// the bubble's file is leased there, so expanding costs no
 /// second fetch — plays from where the bubble had reached, and
-/// never deletes the loader's cached file. Share hands over a
+/// releases its lease when it goes, deleting the temporary file
+/// when no view holds it (task 646). Share hands over a
 /// linked copy under the attachment's own safe name, which this
 /// view owns and deletes when it goes. A failure says so with a
 /// way back, never a blank black screen; "Try again" forces past
@@ -30,6 +31,7 @@ struct VideoViewer: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
+    @State private var lease: VideoFileLease?
     @State private var shareURL: URL?
     @State private var rateObservation: NSKeyValueObservation?
     @State private var isPlaying = false
@@ -238,7 +240,7 @@ struct VideoViewer: View {
     private func load() async {
         guard player == nil else { return }
         guard let loader,
-            let url = await loader.videoFile(
+            let lease = await loader.videoFile(
                 id: attachment.id, name: attachment.name,
                 forceRefresh: forceRefresh || loadAttempt > 0
             )
@@ -246,11 +248,14 @@ struct VideoViewer: View {
             if !Task.isCancelled { failed = true }
             return
         }
-        // Dismissed while loading: the file is the loader's
-        // cache and stays; only the player is skipped, because
-        // `onDisappear` already ran.
-        guard !Task.isCancelled else { return }
-        let player = AVPlayer(url: url)
+        // Dismissed while loading: `onDisappear` already ran, so
+        // the lease goes back and the temporary file with it.
+        guard !Task.isCancelled else {
+            lease.release()
+            return
+        }
+        self.lease = lease
+        let player = AVPlayer(url: lease.url)
         self.player = player
         rateObservation = InlineVideoPlayback.shared.watch(player) { isPlaying = $0 }
         if startTime > 0 {
@@ -263,7 +268,7 @@ struct VideoViewer: View {
         if !Task.isCancelled {
             startPlaying(player)
         }
-        await prepareShareCopy(of: url)
+        await prepareShareCopy(of: lease.url)
     }
 
     /// The share sheet's copy, under the attachment's own safe
@@ -332,8 +337,9 @@ struct VideoViewer: View {
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
-    /// Pauses, drops the player and deletes the share copy this
-    /// view owns; the loader's cached file is never deleted here.
+    /// Pauses, drops the player, deletes the share copy this view
+    /// owns and releases the lease, deleting the temporary file
+    /// when no view holds it.
     private func tearDown() {
         player?.pause()
         if let player {
@@ -342,6 +348,8 @@ struct VideoViewer: View {
         rateObservation?.invalidate()
         rateObservation = nil
         player = nil
+        lease?.release()
+        lease = nil
         isPlaying = false
         if let shareURL {
             removeAttachmentTempFile(shareURL)

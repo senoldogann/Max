@@ -93,7 +93,7 @@ def test_batch_result_names_distinct_consecutive_paths_once() -> None:
         driver.path_notes = ["Path: cua (background)", "Path: cua (background)", "Path: pid"]
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             result = await tools.call(_RUN, "desktop_act", _clicks(3))
             assert not result.is_error, result.text
@@ -114,7 +114,7 @@ def test_failed_batch_result_still_names_the_path_taken() -> None:
         driver.fail_after = 1
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             result = await tools.call(_RUN, "desktop_act", _clicks(2))
             assert result.is_error
@@ -147,7 +147,7 @@ def test_driver_text_in_a_path_note_never_reaches_the_prompt_verbatim(note: str)
         driver.path_notes = [note]
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             result = await tools.call(_RUN, "desktop_act", _clicks(1))
             assert not result.is_error, result.text
@@ -172,7 +172,7 @@ def test_legitimate_team_version_and_code_tokens_survive_in_notes() -> None:
         ]
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             result = await tools.call(_RUN, "desktop_act", _clicks(2))
             assert not result.is_error, result.text
@@ -206,7 +206,7 @@ def test_cancelling_a_batch_still_restores_focus() -> None:
         driver.block = True
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
             pending = asyncio.create_task(tools.call(_RUN, "desktop_act", _clicks(1)))
             async with asyncio.timeout(HANG_GUARD_SECONDS):
