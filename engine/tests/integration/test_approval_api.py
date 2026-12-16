@@ -19,6 +19,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import presentation_json
 from maxd.approvals.types import (
@@ -122,7 +123,7 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
             unauthorized = await client.post(
                 decision_path,
                 json={"allow": True},
-                headers={"X-Max-API": "3", "Authorization": "Bearer invalid"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": "Bearer invalid"},
             )
             assert unauthorized.status_code == 401
             # A change in the conversation cannot change the run already waiting.
@@ -303,7 +304,9 @@ def test_listing_accepts_a_status_list_in_one_request(tmp_path: Path) -> None:
     assert approvals.list([], 10) == []
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     )
     with client:
         rows: list[dict[str, Any]] = client.get(
@@ -424,7 +427,9 @@ def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
     assert scheduled_approval is not None
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     )
     with client:
         rows: list[dict[str, Any]] = client.get("/v1/approvals?status=pending&limit=10").json()

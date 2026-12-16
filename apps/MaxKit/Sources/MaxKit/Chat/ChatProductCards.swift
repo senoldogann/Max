@@ -49,10 +49,7 @@ private struct ChatProductCards: ViewModifier {
             onBuy: { card in
                 detail = nil
                 Task {
-                    await session.buyWithMax(
-                        card, in: selection.list,
-                        language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
-                    )
+                    await session.buyWithMax(card, in: selection.list)
                 }
             },
             onReply: { card in

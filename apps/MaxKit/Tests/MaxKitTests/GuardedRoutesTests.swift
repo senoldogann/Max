@@ -32,6 +32,14 @@ final class GuardedRoutesTests: XCTestCase {
     /// The client call per listed route. A new entry adds its case here.
     private static func call(for route: String) -> GuardedCall? {
         switch route {
+        case "GET /v1/settings/daily-ideas":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.dailyIdeaNotifications(engine: engine)
+            }
+        case "PUT /v1/settings/daily-ideas":
+            return GuardedCall(request: route) { client, engine in
+                try await client.setDailyIdeaNotifications(true, engine: engine)
+            }
         case "GET /v1/schedules/hold":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.schedulerHold(engine: engine)
@@ -110,6 +118,10 @@ final class GuardedRoutesTests: XCTestCase {
         case "GET /v1/privacy/chrome-history":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.chromeHistoryStatus(engine: engine)
+            }
+        case "DELETE /v1/privacy/chrome-history":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.deleteChromeHistory(engine: engine)
             }
         case "PUT /v1/privacy/chrome-history/consent":
             return GuardedCall(request: route) { client, engine in
