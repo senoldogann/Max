@@ -75,8 +75,9 @@ async def wind_down(work: LauncherWork) -> None:
         )
         watchdogs = work.watchdogs.active()
         for task in run_tasks:
-            work.shutdown_cancelled.add(task)
-            task.cancel()
+            if not task.done() and task not in work.shutdown_cancelled:
+                work.shutdown_cancelled.add(task)
+                task.cancel()
         for task in watchdogs:
             task.cancel()
         await gather_settled(
