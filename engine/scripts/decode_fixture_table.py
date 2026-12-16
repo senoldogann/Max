@@ -240,6 +240,7 @@ ROUTES: tuple[Route, ...] = (
         "EngineSettingsSaved",
         "json",
     ),
+    _route(
         "browser-import-chrome",
         "POST",
         "/v1/browser/import-chrome",
