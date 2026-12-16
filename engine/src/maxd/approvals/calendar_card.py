@@ -11,7 +11,7 @@ from maxd.calendar.logic import MAX_TEXT_CHARS
 
 
 def calendar_write(
-    category: ApprovalCategory, target: ToolTarget, event: bool
+    tool: str, category: ApprovalCategory, target: ToolTarget
 ) -> ApprovalPresentation:
     """Adding one event or reminder: its title, when, and where it lands.
 
@@ -21,6 +21,7 @@ def calendar_write(
     owner named one (the default is the Mac's own). A Location row shows
     where the event happens when one was given (review-429).
     """
+    event = tool == "calendar_create_event"
     return ApprovalPresentation(
         "calendar_create_event" if event else "calendar_create_reminder",
         # The whole title the tool accepts, never a cut one (review-429).

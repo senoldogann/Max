@@ -336,10 +336,8 @@ def approval_presentation(
             return _goal(category, target, "goal_read")
         case "goal_create" | "goal_update_progress":
             return _goal(category, target, "goal_update")
-        case "calendar_create_event":
-            return calendar_write(category, target, event=True)
-        case "reminders_create":
-            return calendar_write(category, target, event=False)
+        case "calendar_create_event" | "reminders_create":
+            return calendar_write(tool, category, target)
         case "shell_run":
             return _shell(category, target)
         case "apple_script":
