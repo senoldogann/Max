@@ -98,6 +98,35 @@
             E2EHarness.assertCompactMemoryCards(in: app)
         }
 
+        /// Each memory card opens its viewer on the first click,
+        /// at once, even while its document may still be loading
+        /// (task 853): the viewer identifier appears with no second
+        /// click, and Done closes it for the next card.
+        @MainActor
+        func testMemoryCardsOpenViewerOnFirstClick() throws {
+            let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+            E2EHarness.requireConnected(E2EHarness.composer(in: app), what: "the composer", in: app)
+            app.typeKey("i", modifierFlags: .command)
+            clickSegment("inspector-segment-memory", in: app)
+            for file in ["identity", "soul", "memory"] {
+                let card = app.buttons["memory-card-\(file)"].firstMatch
+                XCTAssertTrue(card.waitForExistence(timeout: 10), "no \(file) card")
+                E2EHarness.activate(card)
+                let viewer = element("memory-viewer-\(file)", in: app)
+                XCTAssertTrue(
+                    viewer.waitForExistence(timeout: 2),
+                    "the \(file) viewer did not open on the first click"
+                )
+                let done = app.buttons["memory-viewer-done"].firstMatch
+                XCTAssertTrue(done.waitForExistence(timeout: 5), "no Done in the \(file) viewer")
+                E2EHarness.activate(done)
+                XCTAssertTrue(
+                    viewer.waitForNonExistence(timeout: 5),
+                    "the \(file) viewer stayed after Done"
+                )
+            }
+        }
+
         /// An approval waiting in another chat is decided from the
         /// Approvals segment: while its card is on screen in its own
         /// chat the segment stands down for it (the note shows, no
