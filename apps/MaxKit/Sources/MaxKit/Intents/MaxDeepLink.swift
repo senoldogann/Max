@@ -37,6 +37,16 @@ public enum MaxDeepLink: Equatable, Sendable {
     /// The query item the question travels in.
     public static let questionItem = "q"
 
+    /// Whether handling this link needs the chat session: an ask is sent
+    /// by the session and a conversation is opened in it, while a show
+    /// only switches the screen.
+    public var needsChatSession: Bool {
+        switch self {
+        case .ask, .conversation: return true
+        case .show: return false
+        }
+    }
+
     // MARK: - Reading
 
     /// The link a URL names; `nil` when it is not one of ours, or does not

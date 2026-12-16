@@ -28,6 +28,45 @@ struct MaxDeepLinkQueue: Equatable {
     }
 }
 
+/// The links one root view holds until its chat session exists.
+///
+/// A cold start drains the inbox before the first connect answers, so an
+/// ask or a conversation handed straight to the root view found no session
+/// and was dropped (task 751). Those links wait here instead, oldest
+/// first, and the root view handles them when its session arrives. A show
+/// link needs no session — it only switches the screen — so it is handled
+/// at once even while an ask waits, and the waiting ask still lands in the
+/// chat when the session comes.
+public struct PendingSessionLinks: Equatable {
+
+    private var waiting = MaxDeepLinkQueue()
+
+    public init() {}
+
+    /// What still waits for a session, oldest first.
+    public var waitingLinks: [MaxDeepLink] {
+        waiting.links
+    }
+
+    /// The links to handle now: `link` itself when it needs no session or
+    /// one is ready — behind any links already waiting, so their order
+    /// holds — and nothing when `link` must wait for the session.
+    public mutating func offer(_ link: MaxDeepLink, sessionReady: Bool) -> [MaxDeepLink] {
+        if sessionReady {
+            return waiting.drain() + [link]
+        }
+        guard link.needsChatSession else { return [link] }
+        waiting.append(link)
+        return []
+    }
+
+    /// Every waiting link, oldest first, for the session that just
+    /// arrived; empties the wait, so no link is handled twice.
+    public mutating func sessionBecameReady() -> [MaxDeepLink] {
+        waiting.drain()
+    }
+}
+
 /// Where an App Intent leaves its link.
 ///
 /// Siri and the Shortcuts app run an intent in the app's own process, but
