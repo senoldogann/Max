@@ -34,6 +34,7 @@ FILL_SECRET_CODES: frozenset[str] = frozenset(
         "owner_control",
         "run_ended",
         "changed",
+        "payment_changed",
         "wrong_field",
         "not_visible",
         "fill_mismatch",

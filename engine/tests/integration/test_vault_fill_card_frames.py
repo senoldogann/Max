@@ -46,6 +46,7 @@ async def _fill(
         field_tokens=_CARD_TOKENS,
         allow_processor_frame=True,
         approved_frame_host=approved_frame_host,
+        approved_amount="€12.00",
     )
     assert SECRET not in repr(result)
     return result.ok, result.code
