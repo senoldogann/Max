@@ -93,7 +93,8 @@ public struct ApprovalCard: View {
             }
             ApprovalFullTextReader(
                 approvalID: approval.id, details: approval.details,
-                fullText: approval.fullText, onDecide: onDecide
+                fullText: approval.fullText,
+                onDecide: { allow in onDecide(allow, allow && approval.scopeOffered ? .once : nil) }
             )
             if !offersAllow {
                 MaxTheme.text(
