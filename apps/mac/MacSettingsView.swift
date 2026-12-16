@@ -26,6 +26,9 @@ struct MacSettingsView: View {
     let quickAsk: QuickAskController
     /// Raised after an owner erase, so the main window drops its live chat.
     let ownerErase: OwnerEraseSignal
+    /// The app's one share drain; the erase clears its inbox here,
+    /// even with no main window open (task 673).
+    let shareDrain: ShareDrainCoordinator
 
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale =
@@ -149,7 +152,11 @@ struct MacSettingsView: View {
                     onErased: {
                         // The files go now, even with no window open; the
                         // window's live chat goes through the signal.
+                        // The share inbox clears too, started before
+                        // the signal so the window waits for this
+                        // clear instead of racing it.
                         ChatCacheStore.afterOwnerErase(.inCachesDirectory())()
+                        Task { await shareDrain.clearInbox() }
                         ownerErase.erased()
                     }
                 )
