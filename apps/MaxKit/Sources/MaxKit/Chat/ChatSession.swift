@@ -22,6 +22,10 @@ public final class ChatSession {
     /// Whether the draft came from dictation and was not edited since. The screen reads
     /// this to send a spoken draft; it is the only dictation flag on the draft state.
     public internal(set) var draftIsDictated = false
+    /// Advances on every draft write, so a send that resumes after an
+    /// await can tell its own draft from a newer one the owner typed
+    /// meanwhile (task 720).
+    var draftGeneration: UInt64 = 0
     /// True after text was put in the composer for the owner to finish, until the
     /// composer takes focus. See `insertIntoComposer(_:)`.
     public internal(set) var isComposerFocusRequested = false
@@ -488,6 +492,7 @@ public final class ChatSession {
     public func setDraft(_ newValue: String) {
         let previous = draft
         draft = newValue
+        draftGeneration += 1
         if newValue != lastDictatedDraft {
             draftIsDictated = false
         }
@@ -503,6 +508,7 @@ public final class ChatSession {
     /// so its reply is still read aloud when it is sent.
     public func restoreDraft(_ text: String, dictated: Bool) {
         draft = text
+        draftGeneration += 1
         draftIsDictated = dictated
         lastDictatedDraft = dictated ? text : ""
         markRestoredSkillDraftForReview()
