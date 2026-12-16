@@ -30,6 +30,10 @@ the old run (task 340) into the new one, in order: their
 ``steered_into`` moves with the turn, so the provider is asked the
 question and the corrections together and the new answer lands after
 them, not before them.
+
+A Mail reply notice (task 612) answers no run, so it is refused (task
+767). The cut must keep the owner message: an owner inside the cut, or
+an owner row the new run does not claim exactly once, rolls back.
 """
 
 import logging
@@ -43,6 +47,8 @@ from uuid import uuid4
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
+from maxd.store.run_resume import resume_origins_in, resume_root
+from maxd.store.transcript_order import Link, interleave
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +116,13 @@ def revise_message(
             " kind) VALUES (?, ?, 'queued', ?, ?, ?, 'chat')",
             (run_id, conversation_id, datetime.now(UTC).isoformat(), mode, provider),
         )
-        db.execute("UPDATE messages SET run_id = ? WHERE id = ?", (run_id, owner_id))
+        claimed = db.execute(
+            "UPDATE messages SET run_id = ? WHERE id = ? AND conversation_id = ?",
+            (run_id, owner_id, conversation_id),
+        ).rowcount
+        if claimed != 1:
+            # Raising inside the transaction rolls back the cut and the run.
+            raise NotRevisable("there is no message to ask again")
         if carry_from is not None:
             # The steered corrections answered with this turn move to
             # the new run; only ones whose message survived the cut.
@@ -121,8 +133,7 @@ def revise_message(
                 " WHERE messages.run_id = runs.id AND messages.role = 'user')",
                 (run_id, carry_from, conversation_id),
             )
-    for attachment_id in attachment_ids:
-        (attachments_root / attachment_id).unlink(missing_ok=True)
+    _unlink_attachments(attachments_root, attachment_ids)
     logger.info(
         "message_revised",
         extra={
@@ -187,15 +198,51 @@ def _cut(
         raise NotRevisable("a scheduled message cannot be edited or asked again")
     if text is not None and role != "user":
         raise NotRevisable("only your own message can be edited")
-    transcript = _transcript_ids(db, conversation_id)
+    notices = _mail_notices(db, conversation_id)
+    if message_id in notices:
+        raise NotRevisable("there is no message to ask again")
+    transcript = [id_ for id_ in _transcript_ids(db, conversation_id) if id_ not in notices]
     if role == "user":
         _refuse_scheduled_owner(db, conversation_id, message_id)
         return message_id, tuple(transcript[transcript.index(message_id) + 1 :]), None
+    if run_id is None and _is_mail_notice(db, message_id):
+        raise NotRevisable("a notice cannot be asked again")
     owner = _owner_of_reply(db, conversation_id, rowid, run_id)
     if owner is None:
         raise NotRevisable("there is no message to ask again")
     _refuse_scheduled_owner(db, conversation_id, owner)
-    return owner, tuple(transcript[transcript.index(message_id) :]), run_id
+    cut_ids = tuple(transcript[transcript.index(message_id) :])
+    if owner in cut_ids:
+        raise NotRevisable("there is no message to ask again")
+    return owner, cut_ids, run_id
+
+
+def _is_mail_notice(db: sqlite3.Connection, message_id: str) -> bool:
+    """Whether the message is a Mail reply notice (task 612): it carries a
+    ``mail_reply`` item and answers no run, so no turn stands behind it."""
+    row = db.execute(
+        "SELECT 1 FROM messages m WHERE m.id = ? AND json_valid(m.items_json)"
+        " AND EXISTS (SELECT 1 FROM json_each(m.items_json)"
+        " WHERE json_extract(value, '$.type') = 'mail_reply')",
+        (message_id,),
+    ).fetchone()
+    return row is not None
+
+
+def _mail_notices(db: sqlite3.Connection, conversation_id: str) -> set[str]:
+    """The chat's routed Mail reply notices, which no cut removes: a reply
+    is delivered once, and it now places after the turn that drafted it
+    (task 735), where it used to sit above every turn and escape the cut."""
+    rows = cast(
+        "list[tuple[str]]",
+        db.execute(
+            "SELECT m.id FROM messages m WHERE m.conversation_id = ? AND m.run_id IS NULL"
+            " AND m.role = 'assistant' AND json_valid(m.items_json) AND EXISTS (SELECT 1"
+            " FROM json_each(m.items_json) j WHERE json_extract(j.value, '$.type') = 'mail_reply')",
+            (conversation_id,),
+        ).fetchall(),
+    )
+    return {row[0] for row in rows}
 
 
 def _refuse_scheduled_owner(db: sqlite3.Connection, conversation_id: str, owner_id: str) -> None:
@@ -247,11 +294,12 @@ def _owner_of_reply(
     """
     if run_id is None:
         return _owner_before(db, conversation_id, rowid)
+    answered = resume_root(resume_origins_in(db, conversation_id), run_id)
     row = cast(
         "tuple[str] | None",
         db.execute(
             "SELECT id FROM messages WHERE conversation_id = ? AND role = 'user' AND run_id = ?",
-            (conversation_id, run_id),
+            (conversation_id, answered),
         ).fetchone(),
     )
     return None if row is None else row[0]
@@ -274,8 +322,8 @@ def _transcript_ids(db: sqlite3.Connection, conversation_id: str) -> list[str]:
     """The chat's message ids in transcript order.
 
     The placement ``ConversationStore.list_messages`` shows the owner:
-    unlinked messages first in creation order, then each linked turn
-    by its owner message's row, a steered message between the turn it
+    each linked turn by its owner message's row, unlinked messages
+    among them by creation time (task 735), a steered message between the turn it
     joined and that turn's reply. The cut follows this order, so a
     turn inserted early but placed late is cut with the later turns.
     """
@@ -289,16 +337,36 @@ def _transcript_ids(db: sqlite3.Connection, conversation_id: str) -> list[str]:
         ).fetchall(),
     )
     owner_row = {row[4]: row[0] for row in rows if row[2] == "user" and row[4] is not None}
+    origins = resume_origins_in(db, conversation_id)
 
-    def placement(row: _TranscriptRow) -> tuple[int, str, str, int, int]:
+    def placement(row: _TranscriptRow) -> Link:
         if row[5] is not None and row[5] in owner_row:
-            return (1, "", "", owner_row[row[5]], 1)
-        owner = owner_row.get(row[4]) if row[4] is not None else None
+            return (owner_row[row[5]], 1)
+        answering = resume_root(origins, row[4]) if row[4] is not None else None
+        owner = owner_row.get(answering) if answering is not None else None
         if owner is None:
-            return (0, row[3], row[1], 0, 0)
-        return (1, "", "", owner, 2 if row[2] != "user" else 0)
+            return None
+        return (owner, 2 if row[2] != "user" else 0)
 
-    return [row[1] for row in sorted(rows, key=placement)]
+    owner_stamps = {row[0]: (row[3], row[1]) for row in rows if row[2] == "user"}
+    ordered = interleave(rows, placement, lambda row: (row[3], row[1]), owner_stamps)
+    return [row[1] for row in ordered]
+
+
+def _unlink_attachments(root: Path, attachment_ids: list[str]) -> None:
+    """Unlink cut attachment files after the commit, never raising (task 726).
+
+    A failed unlink leaves a file with no row; the upload sweep takes it later.
+    The edit and its queued run must still return and dispatch.
+    """
+    for attachment_id in attachment_ids:
+        try:
+            (root / attachment_id).unlink(missing_ok=True)
+        except OSError as error:
+            logger.warning(
+                "attachment_cleanup_failed",
+                extra={"attachment_id": attachment_id, "error": str(error)},
+            )
 
 
 def _delete(db: sqlite3.Connection, message_ids: tuple[str, ...]) -> list[str]:

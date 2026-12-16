@@ -1,19 +1,21 @@
 import Foundation
 
-/// One memory document the engine serves. A file this build does not
-/// know decodes as `.unknown` with its raw value kept, so a newer
-/// engine's document still reads whole instead of failing the reply;
-/// the card shows the generic title for it. `allCases` stays the two
-/// documents this build lists.
+/// One memory document the engine serves. Mirrors the engine's
+/// `MemoryFile`. A file this build does not know decodes as `.unknown`
+/// with its raw value kept, so a newer engine's document still reads
+/// whole instead of failing the reply; the card shows the generic
+/// title for it. `allCases` stays the three documents this build lists.
 public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
+    case identity
     case soul
     case memory
     case unknown(String)
 
-    public static let allCases: [MemoryDocumentFile] = [.soul, .memory]
+    public static let allCases: [MemoryDocumentFile] = [.identity, .soul, .memory]
 
     public init(rawValue: String) {
         switch rawValue {
+        case "identity": self = .identity
         case "soul": self = .soul
         case "memory": self = .memory
         default: self = .unknown(rawValue)
@@ -23,6 +25,7 @@ public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
     /// The wire value, so an unknown file round-trips unchanged.
     public var rawValue: String {
         switch self {
+        case .identity: return "identity"
         case .soul: return "soul"
         case .memory: return "memory"
         case .unknown(let raw): return raw
@@ -37,10 +40,11 @@ public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
 
     public var id: String { rawValue }
 
-    /// The row title: "Soul", "Memory", or the generic title for a
-    /// file from a newer engine.
+    /// The row title: "Identity", "Soul", "Memory", or the generic
+    /// title for a file from a newer engine.
     public var title: String {
         switch self {
+        case .identity: return String(localized: "Identity", table: "Memory", bundle: .module)
         case .soul: return String(localized: "Soul", table: "Memory", bundle: .module)
         case .memory: return String(localized: "Memory", table: "Shared", bundle: .module)
         case .unknown: return String(localized: "Unknown", table: "Shared", bundle: .module)
@@ -49,6 +53,12 @@ public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
 
     public var about: String {
         switch self {
+        case .identity:
+            return String(
+                localized: "Who Max is: name, character, vibe and signature. Max changes this file only together with you.",
+                table: "Memory",
+                bundle: .module
+            )
         case .soul:
             return String(
                 localized: "Who Max is and how Max works with you. Max tells you when it changes this file.", table: "Memory",
@@ -141,4 +151,49 @@ public func memoryCardDateText(updatedAt: String, calendar: Calendar) -> String?
 
 private func memoryDocumentDate(updatedAt: String) -> Date? {
     parseISO8601Date(updatedAt)
+}
+
+/// The filled Name line of IDENTITY.md, or nil while it is a
+/// placeholder: the one source for the name the profile shows.
+public func identityName(content: String) -> String? {
+    for line in content.components(separatedBy: .newlines) {
+        guard let value = identityNameValue(line: line) else { continue }
+        let cleaned = value.trimmingCharacters(in: CharacterSet(charactersIn: "*_` "))
+        if cleaned.isEmpty || (cleaned.hasPrefix("(") && cleaned.hasSuffix(")")) {
+            return nil
+        }
+        return cleaned
+    }
+    return nil
+}
+
+/// `content` with its Name line set to `name`, added when missing.
+/// Only that line changes, so a rename in the profile and the file
+/// stay one source.
+public func withIdentityName(content: String, name: String) -> String {
+    var lines = content.components(separatedBy: "\n")
+    for index in lines.indices {
+        if let prefix = identityNamePrefix(line: lines[index]) {
+            lines[index] = "\(prefix) \(name.trimmingCharacters(in: .whitespaces))"
+            return lines.joined(separator: "\n")
+        }
+    }
+    let base = content.hasSuffix("\n") || content.isEmpty ? content : content + "\n"
+    return base + "- **Name:** \(name.trimmingCharacters(in: .whitespaces))\n"
+}
+
+private func identityNamePrefix(line: String) -> String? {
+    var rest = line.trimmingCharacters(in: .whitespaces)
+    if rest.hasPrefix("- ") || rest.hasPrefix("* ") {
+        rest = String(rest.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+    }
+    guard rest.hasPrefix("**Name:**") else { return nil }
+    let marker = line.range(of: "**Name:**")
+    guard let marker else { return nil }
+    return String(line[..<marker.upperBound])
+}
+
+private func identityNameValue(line: String) -> String? {
+    guard let prefix = identityNamePrefix(line: line) else { return nil }
+    return String(line.dropFirst(prefix.count))
 }

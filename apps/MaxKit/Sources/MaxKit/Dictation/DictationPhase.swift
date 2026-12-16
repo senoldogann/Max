@@ -12,15 +12,16 @@ public enum DictationState: Equatable, Sendable {
     case finishing
 }
 
-/// The one dictation a `Dictation` runs, from the first tap to the final text. Only the
-/// recording carries its capture; the other phases need nothing more, since a start runs
-/// only from idle and a stop only from recording.
+/// The one dictation a `Dictation` runs, from the first tap to the final text. The
+/// recording and the finishing carry their capture, so a cancel in either phase stops
+/// the microphone; the other phases need nothing more, since a start runs only from
+/// idle and a stop only from recording.
 enum DictationPhase {
     case idle
     case starting
     case downloading
     case recording(DictationCapture)
-    case finishing
+    case finishing(DictationCapture)
 }
 
 /// A running capture and the task that folds its pieces into the transcript.

@@ -51,6 +51,7 @@ struct ScheduleEditorSheet: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .accessibilityAddTraits(.isHeader)
                     promptCard
+                    activeCard
                     ScheduleTimingCard(draft: $draft, timeZone: timeZone)
                     openChatButton
                     notes
@@ -137,6 +138,20 @@ struct ScheduleEditorSheet: View {
             }
             .buttonStyle(MaxSecondaryCapsuleStyle())
             .accessibilityIdentifier("schedule-open-chat")
+        }
+    }
+
+    /// The schedule's active switch, when it should start on its own.
+    private var activeCard: some View {
+        ScheduleFormCard {
+            ScheduleFormRow(label: localized("Active", table: "Schedules")) {
+                Toggle(isOn: $draft.enabled) {
+                    Text(localized("Active", table: "Schedules"))
+                }
+                .toggleStyle(.maxSwitch)
+                .labelsHidden()
+                .accessibilityIdentifier("schedule-editor-active")
+            }
         }
     }
 

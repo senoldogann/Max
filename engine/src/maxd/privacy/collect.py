@@ -12,15 +12,20 @@ from maxd.privacy.archive import ExportData
 from maxd.schedules.models import GoalOut, ScheduleOut
 from maxd.settings import SETTINGS, Settings
 from maxd.store.conversations import ConversationStore, Message
+from maxd.turn_location import decode_location
 
 
 def _message(message: Message) -> JsonObject:
-    return {
+    exported: JsonObject = {
         "id": message.id,
         "role": message.role,
         "text": message.text,
         "created_at": message.created_at,
     }
+    location = decode_location(message.location_json)
+    if location is not None:
+        exported["location"] = location.model_dump(mode="json")
+    return exported
 
 
 def export_chats(conversations: ConversationStore) -> list[JsonValue]:
@@ -76,6 +81,7 @@ def collect_export(
         chats=export_chats(conversations),
         soul=contents.soul,
         memory=contents.memory,
+        identity=contents.identity,
         goals=export_goals(goals),
         schedules=export_schedules(schedules),
         settings=export_settings(settings),
