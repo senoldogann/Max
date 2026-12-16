@@ -30,6 +30,7 @@ from maxd.browser.driver.types import (
     StepResult,
     TargetNotActionableError,
 )
+from maxd.desktop.escape_stop import input_scope
 
 MAX_STEPS = 10
 # Intermediate moves in a drag, so a slider or drag widget sees a path,
@@ -190,7 +191,11 @@ async def _run_step(
             raise BrowserDriverError("This run has ended. The action was not taken.")
         if cursor is not None:
             await _point_cursor(page, step, locator, cursor)
-        await _execute(page, step, locator, action_timeout_ms, cursor)
+        if step.action == "wait_for":
+            await _execute(page, step, locator, action_timeout_ms, cursor)
+        else:
+            with input_scope():
+                await _execute(page, step, locator, action_timeout_ms, cursor)
     except BrowserDriverError as error:
         return _failed(index, step, started, error)
     except PlaywrightError as error:

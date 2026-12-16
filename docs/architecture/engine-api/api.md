@@ -12,6 +12,9 @@ Part of [Max architecture: engine and API](../engine-api.md).
   (path, field or enum value) against the previous committed schema passes only when
   `engine/accepted-breaking-changes.md` lists it with a reason; regenerating alone does not accept it.
   No generation step feeds the apps: the MaxKit models are hand-written and mirror the wire shapes by hand.
+  A `text_delta` with `starts_turn: true` starts a new reply candidate and replaces any prior provisional
+  candidate for that run. Its two leading line feeds separate the journal's turns, not the new candidate's
+  text. The field is absent from ordinary deltas and from older engines; both mean append.
   The apps stop runs through
   `GET /v1/runs/active`, `POST /v1/runs/{run_id}/stop` and the `POST /v1/runs/stop` kill switch; a stopped run
   ends with one `interrupted` error event, and the kill switch ends runs without pausing schedules. A

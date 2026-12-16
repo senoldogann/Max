@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
@@ -149,7 +150,9 @@ def test_an_accepted_starter_is_never_offered_again_even_after_its_schedule_is_d
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     )
     with client:
         accepted = client.post(f"/v1/ideas/{offered.id}/accept")
