@@ -15,8 +15,11 @@ final class MaxMacCommandPaletteUITests: XCTestCase {
         let first = try await fixture.createChat(title: "maple \(suffix)")
         let second = try await fixture.createChat(title: "cedar \(suffix)")
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
-        let pill = app.buttons["mac-chats-pill"].firstMatch
-        XCTAssertTrue(pill.waitForExistence(timeout: 20))
+        XCTAssertTrue(E2EHarness.composer(in: app).waitForExistence(timeout: 20))
+        XCTAssertFalse(
+            app.buttons["mac-chats-pill"].firstMatch.exists,
+            "Chats pill is still in the chat column"
+        )
 
         app.typeKey("k", modifierFlags: .command)
         let search = app.textFields["command-palette-search"].firstMatch
@@ -45,19 +48,13 @@ final class MaxMacCommandPaletteUITests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(search.waitForNonExistence(timeout: 10))
 
-        // Return opened that chat: the chat list panel marks it current.
-        E2EHarness.activate(pill)
-        let panelRow = app.buttons["chats-panel-row-\(first)"].firstMatch
-        XCTAssertTrue(panelRow.waitForExistence(timeout: 10))
-        let selected = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "isSelected == true"), object: panelRow
-        )
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [selected], timeout: 10), .completed,
-            "Return in the palette did not open the selected chat"
-        )
-        E2EHarness.activate(pill)
-        XCTAssertTrue(panelRow.waitForNonExistence(timeout: 10))
+        // Return opened that chat: the composer is back and the
+        // palette's recents still list the chat.
+        XCTAssertTrue(E2EHarness.composer(in: app).waitForExistence(timeout: 10))
+        app.typeKey("k", modifierFlags: .command)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(search.waitForNonExistence(timeout: 10))
 
         // Esc closes the palette.
         app.typeKey("k", modifierFlags: .command)

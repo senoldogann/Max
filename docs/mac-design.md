@@ -92,8 +92,8 @@ Narrow windows: below 934 pt the inspector overlays instead of pushing (below), 
 
 The chat is the home screen and the one the reference leads with.
 
-- **Floating pills.** Top-left, a Liquid Glass pill: `menu` icon +
-  "Chats". It opens the chat list panel. Top-right, the status pill: connection state and,
+- **Floating pills.** No top-left pill: the chat list is reached through Search (owner,
+  2026-12-16, task 856). Top-right, the status pill: connection state and,
   while a run works, the status line in words ("youtube.com'da geziniyor", "Onay gerekiyor" in
   the approval accent). When idle and connected it reads "Connected" with a green dot; clicking
   it opens the inspector. On "Approval needed" a card waiting in the open chat scrolls into
@@ -164,7 +164,9 @@ The chat is the home screen and the one the reference leads with.
 
 ## Chat list panel
 
-The "Chats" pill opens a floating panel (~340 pt wide, radius 24, `surface`, soft shadow)
+Superseded by Search (task 856): there is no "Chats" pill; `⌘K` or the rail's search icon opens
+the command palette with recents and chat search. The panel below is being removed in slices.
+It was a floating panel (~340 pt wide, radius 24, `surface`, soft shadow)
 anchored under the pill, over the chat. It holds what the sidebar's Chats section holds today:
 a search field at the top (the same engine `query` filtering, 250 ms debounce), then the side
 chats newest first — title in `body`, one-line `textSecondary` preview, relative time on the
@@ -274,8 +276,9 @@ macOS standard density, as a floor under today's taller rows.
 
 ## Search
 
-Today `⌘K` (or the rail's search icon) opens the chat list panel on its search field, which
-searches chats through the engine's `query`. There is no command palette yet. The target
+Today `⌘K` (or the rail's search icon) opens the command palette on its search field, which
+searches chats through the engine's `query` and lists recents before typing; it is the chat
+list's one route since task 856 removed the "Chats" pill. The target
 (step 8) is a floating command palette centered over the window: a search field, then
 "Recents" rows (icon, title, gray snippet, time), searching chats through the same `query` and
 matching goals, schedules, settings sections and destinations locally. `↑`/`↓` move, `Return`

@@ -19,7 +19,6 @@ extension MacRootView {
         } else {
             commandPaletteList = nil
         }
-        isChatsPanelShown = false
         isCommandPaletteShown = true
     }
 
