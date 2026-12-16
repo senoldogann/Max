@@ -25,6 +25,17 @@ MAX_SCREENSHOT_TOTAL = 500 * 1024 * 1024
 type ReportStatus = Literal["open", "closed"]
 type SubmitResult = Literal["created", "replayed", "conflict"]
 _CLOSED_ERROR = "Closing a report requires 1-512 characters."
+# Select only the report data the diagnostic projection needs. Keep required
+# private fields as fixed placeholders so the existing typed decoder applies.
+_DIAGNOSTIC_BODY = """
+    SELECT json_set(
+        json_remove(body_json, '$.conversation_id', '$.screenshot_jpeg'),
+        '$.note', '<omitted>',
+        '$.device_model', '<omitted>'
+    )
+    FROM problem_reports
+    WHERE id=?
+"""
 
 
 class ReportRateLimited(Exception):
@@ -220,6 +231,21 @@ class ReportStore:
         *_, image = row
         path = self.screenshot_path(key)
         return ReportRow(*row[:-1], bool(image), path if image and path.is_file() else None)
+
+    def for_device_diagnostics(self, key: UUID, device_id: int) -> ReportBody | None:
+        """Read only a report filed by this device; unknown and unowned look alike."""
+        with closing(connect_existing(self.database_path)) as db:
+            row = cast(
+                tuple[str] | None,
+                db.execute(_DIAGNOSTIC_BODY + " AND device_id=?", (str(key), device_id)).fetchone(),
+            )
+        return None if row is None else ReportBody.model_validate_json(row[0])
+
+    def for_local_diagnostics(self, key: UUID) -> ReportBody | None:
+        """Lookup for the authenticated Mac device on the local listener only."""
+        with closing(connect_existing(self.database_path)) as db:
+            row = cast(tuple[str] | None, db.execute(_DIAGNOSTIC_BODY, (str(key),)).fetchone())
+        return None if row is None else ReportBody.model_validate_json(row[0])
 
     def close(self, key: UUID, by: str, now: datetime) -> bool:
         if not by.strip() or len(by) > 512:

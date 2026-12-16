@@ -5,19 +5,20 @@ import XCTest
 final class SettingsCatalogTests: XCTestCase {
 
     /// Only the built rows are listed, in one group: Devices, Permissions,
-    /// Appearance, Dictation, About, Privacy. A row for an unbuilt screen
+    /// Approvals, Appearance, Dictation, About, Privacy. A row for an unbuilt screen
     /// returns when it is built.
     func testGroupsListOnlyTheBuiltRows() {
         let titles = SettingsCatalog.groups.map { $0.map(\.title) }
 
         XCTAssertEqual(titles, [
             [
-                String(localized: "Devices", bundle: .module),
-                String(localized: "Permissions", bundle: .module),
-                String(localized: "Appearance", bundle: .module),
-                String(localized: "Dictation", bundle: .module),
-                String(localized: "About", bundle: .module),
-                String(localized: "Privacy", bundle: .module),
+                String(localized: "Devices", table: "Navigation", bundle: .module),
+                String(localized: "Permissions", table: "Navigation", bundle: .module),
+                String(localized: "Approvals", table: "Navigation", bundle: .module),
+                String(localized: "Appearance", table: "Navigation", bundle: .module),
+                String(localized: "Dictation", table: "Navigation", bundle: .module),
+                String(localized: "About", table: "Navigation", bundle: .module),
+                String(localized: "Privacy", table: "Navigation", bundle: .module),
             ],
         ])
     }
@@ -28,23 +29,25 @@ final class SettingsCatalogTests: XCTestCase {
             uniqueKeysWithValues: SettingsCatalog.rows.map { ($0.title, $0.icon) }
         )
 
-        XCTAssertEqual(icons[String(localized: "Devices", bundle: .module)], .smartphone)
-        XCTAssertEqual(icons[String(localized: "Permissions", bundle: .module)], .hand)
-        XCTAssertEqual(icons[String(localized: "Appearance", bundle: .module)], .brush)
-        XCTAssertEqual(icons[String(localized: "Dictation", bundle: .module)], .microphone)
-        XCTAssertEqual(icons[String(localized: "Privacy", bundle: .module)], .shieldCheck)
-        XCTAssertEqual(icons[String(localized: "About", bundle: .module)], .info)
+        XCTAssertEqual(icons[String(localized: "Devices", table: "Navigation", bundle: .module)], .smartphone)
+        XCTAssertEqual(icons[String(localized: "Permissions", table: "Navigation", bundle: .module)], .hand)
+        XCTAssertEqual(icons[String(localized: "Approvals", table: "Navigation", bundle: .module)], .shieldCheck)
+        XCTAssertEqual(icons[String(localized: "Appearance", table: "Navigation", bundle: .module)], .brush)
+        XCTAssertEqual(icons[String(localized: "Dictation", table: "Navigation", bundle: .module)], .microphone)
+        XCTAssertEqual(icons[String(localized: "Privacy", table: "Navigation", bundle: .module)], .shieldCheck)
+        XCTAssertEqual(icons[String(localized: "About", table: "Navigation", bundle: .module)], .info)
     }
 
     /// The settings titles' English copy, resolved from the catalog in
     /// en_US: the titles above compare against the catalog in the
     /// machine's locale, so this test pins the keys' English values.
     func testSettingsTitlesAreEnglishInEnglishLocale() {
-        XCTAssertEqual(englishString("Devices"), "Devices")
-        XCTAssertEqual(englishString("Permissions"), "Permissions")
-        XCTAssertEqual(englishString("Appearance"), "Appearance")
-        XCTAssertEqual(englishString("Dictation"), "Dictation")
-        XCTAssertEqual(englishString("Privacy"), "Privacy")
+        XCTAssertEqual(englishString("Devices", table: "Navigation"), "Devices")
+        XCTAssertEqual(englishString("Permissions", table: "Navigation"), "Permissions")
+        XCTAssertEqual(englishString("Approvals", table: "Navigation"), "Approvals")
+        XCTAssertEqual(englishString("Appearance", table: "Navigation"), "Appearance")
+        XCTAssertEqual(englishString("Dictation", table: "Navigation"), "Dictation")
+        XCTAssertEqual(englishString("Privacy", table: "Navigation"), "Privacy")
     }
 
     /// Only the Privacy row waits on the engine, because it is the only row
@@ -63,7 +66,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertFalse(withoutExport.contains { $0.id == "Privacy" })
         XCTAssertEqual(
             withoutExport.map(\.id),
-            ["Devices", "Permissions", "Appearance", "Dictation", "About"]
+            ["Devices", "Permissions", "Approvals", "Appearance", "Dictation", "About"]
         )
 
         let withExport = SettingsCatalog.rows(for: Set(EngineFeature.allCases))
@@ -77,7 +80,7 @@ final class SettingsCatalogTests: XCTestCase {
 
         XCTAssertFalse(unknown.contains { $0.id == "Privacy" })
         XCTAssertEqual(SettingsCatalog.groups(for: nil).count, SettingsCatalog.groups.count)
-        XCTAssertEqual(englishString("About"), "About")
+        XCTAssertEqual(englishString("About", table: "Navigation"), "About")
     }
 
     /// Row identifiers are unique, so the sheet's navigation path stays unique.
@@ -94,13 +97,13 @@ final class SettingsCatalogTests: XCTestCase {
 
         XCTAssertEqual(
             identifiers,
-            ["Devices", "Permissions", "Appearance", "Dictation", "About", "Privacy"]
+            ["Devices", "Permissions", "Approvals", "Appearance", "Dictation", "About", "Privacy"]
         )
     }
 }
 
 /// The catalog's English value for a key, so a test can pin the key's
 /// English copy without depending on the machine's locale.
-private func englishString(_ key: String.LocalizationValue) -> String {
-    String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+private func englishString(_ key: String.LocalizationValue, table: String) -> String {
+    String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
 }

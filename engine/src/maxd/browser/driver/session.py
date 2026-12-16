@@ -25,7 +25,7 @@ from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.identity import plan_identity
 from maxd.browser.driver.launch import launch_context
 from maxd.browser.driver.link_reach import with_link_reach
-from maxd.browser.driver.page_events import PageEvents
+from maxd.browser.driver.page_events import Notice, PageEvents
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import ApprovedRead, guard_read, read_snapshot
 from maxd.browser.driver.run_tabs import RunTabs
@@ -43,6 +43,7 @@ from maxd.browser.driver.types import (
     Step,
 )
 from maxd.browser.failures import closed_page_result
+from maxd.browser.profiles import ProfileError, empty_profile_folder, prepare_profile_folder
 from maxd.browser.watch import TabWatch
 from maxd.browser.watch.console import ConsoleEntry
 from maxd.browser.watch.extract import extract_records, field_spec
@@ -94,6 +95,11 @@ class ChromeSession(RunTabs):
     ) -> None:
         await self.close()
 
+    @property
+    def is_started(self) -> bool:
+        """Whether Chrome is up on the profile right now."""
+        return self._context is not None and self._browser_up()
+
     def generation(self, run_id: str) -> int:
         """How often this run's page was created or closed."""
         return self._pages.generation(run_id)
@@ -121,7 +127,7 @@ class ChromeSession(RunTabs):
         """The runs' downloads, file choosers and screenshot files."""
         return self._files
 
-    def notices(self, run_id: str) -> tuple[str, ...]:
+    def notices(self, run_id: str) -> tuple[Notice, ...]:
         """What the run's tabs did on their own since its last view (dialogs, new tabs)."""
         return self._events.take(run_id)
 
@@ -145,6 +151,9 @@ class ChromeSession(RunTabs):
         if self._context is not None and self._browser_up():
             return
         await self._close()
+        # Empty Incognito and write the zoom before Chrome starts on
+        # the profile in use (task 556).
+        await asyncio.to_thread(self._prepare_profile)
         playwright, context = await launch_context(self._config)
         await self._ledger.close_left(context)
         startup = next((page for page in context.pages if not page.is_closed()), None)
@@ -197,6 +206,18 @@ class ChromeSession(RunTabs):
             _LOG.warning("browser_ledger_forget_failed", extra={"error": str(error)})
         await self._cursor.clear()
         await close_context_and_driver(context, playwright, cdp)
+        if context is not None and self._config.incognito:
+            # Incognito keeps nothing: what that Chrome kept goes (task 556).
+            await asyncio.to_thread(empty_profile_folder, self._config.profile_dir)
+
+    def _prepare_profile(self) -> None:
+        """Empty Incognito and write the zoom before Chrome starts (task 556)."""
+        try:
+            prepare_profile_folder(
+                self._config.profile_dir, self._config.zoom_percent, self._config.incognito
+            )
+        except ProfileError as error:
+            raise BrowserDriverError(str(error)) from error
 
     async def _open_browser_cdp(self) -> CDPSession:
         """The browser CDP session for ``Extensions``, made once; never locks (start holds it)."""
@@ -398,15 +419,15 @@ class ChromeSession(RunTabs):
         """The kept call a number names, or ``None`` when it is no longer kept."""
         return self._records.call(run_id, number)
 
-    async def answer(self, run_id: str, number: int) -> str:
-        """What a kept call's server answered, or the line that says why it is gone."""
+    async def answer(self, run_id: str, number: int, redact: Callable[[str], str]) -> str:
+        """A kept call's answer, redacted before its cut, or the line saying it is gone."""
         call = self._records.call(run_id, number)
         if call is None:
             raise BrowserDriverError(
                 f"no call #{number} is kept: read browser_network again for the numbers"
             )
         try:
-            return await answer_text(call)
+            return await answer_text(call, redact)
         except CallGoneError as error:
             raise BrowserDriverError(str(error)) from error
 

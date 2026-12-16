@@ -2,14 +2,23 @@
 
 import asyncio
 import threading
+from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 
 from maxd.providers.base import Done
-from maxd.store import ConversationStore, RunStore, db
+from maxd.rich_items import Card, CardImage, cards_item, encode_items
+from maxd.secret_requests.types import SecretRequestInput
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore, db
 from maxd.store.chat_queue import accept_chat_message
 from maxd.store.conversation_delete import delete_conversation
+from maxd.store.mail_drafts import MailDraftStore, ReplyNotice
+from maxd.store.media import MediaStore
 from maxd.store.run_wake import RunChangeWaiter
+from maxd.store.secret_requests import SecretRequestStore
 from support.run_store import finish_run
+
+_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
 
 def test_deleting_a_chat_wakes_its_runs_readers(tmp_path: Path) -> None:
@@ -50,3 +59,208 @@ def test_a_send_into_a_deleted_chat_queues_no_run(tmp_path: Path) -> None:
     with db.connect(path) as connection:
         assert connection.execute("SELECT count(*) FROM runs").fetchone() == (0,)
         assert connection.execute("SELECT count(*) FROM messages").fetchone() == (0,)
+
+
+def _card_message(store: ConversationStore, chat_id: str, media_ids: list[str]) -> None:
+    """An assistant message whose cards name ``media_ids`` as their pictures."""
+    cards = [
+        Card(
+            title=f"Shoe {index}",
+            url=f"https://shop.example/{index}",
+            image=CardImage(kind="media", id=media_id),
+        )
+        for index, media_id in enumerate(media_ids)
+    ]
+    store.add_message(
+        chat_id,
+        "assistant",
+        "shoes",
+        items_json=encode_items([cards_item("call_1", cards)]),
+        items_schema=1,
+    )
+
+
+def test_deleting_a_chat_deletes_pictures_only_its_cards_referenced(tmp_path: Path) -> None:
+    """Task 626 review: a stored picture has no conversation link, so
+    deleting a chat left its pictures behind. The picture only the
+    deleted chat's cards named goes (row and file); one another chat
+    still names, and one no card names, stay."""
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    media = MediaStore(path, tmp_path / "artifacts" / "media")
+    now = datetime.now(UTC)
+    own = media.save("https://shop.example/own.png", _PNG, "image/png", now)
+    shared = media.save("https://shop.example/shared.png", _PNG, "image/png", now)
+    unreferenced = media.save("https://shop.example/loose.png", _PNG, "image/png", now)
+    chats = ConversationStore(path)
+    deleted = chats.create_conversation(None)
+    kept = chats.create_conversation(None)
+    _card_message(chats, deleted.id, [own, shared])
+    _card_message(chats, kept.id, [shared])
+    own_record = media.get(own)
+    assert own_record is not None and media.path(own_record).is_file()
+
+    outcome = delete_conversation(path, tmp_path / "attachments", deleted.id, media_root=media.root)
+
+    assert outcome == "deleted"
+    assert media.get(own) is None
+    assert not media.path(own_record).exists()
+    for survivor in (shared, unreferenced):
+        record = media.get(survivor)
+        assert record is not None and media.path(record).is_file()
+
+
+def test_a_malformed_items_row_does_not_block_the_delete(tmp_path: Path) -> None:
+    """Task 626 review: the picture scan reads stored items raw, so a
+    row another build or a hand edit garbled must not fail the delete
+    or protect a picture it cannot name."""
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    media = MediaStore(path, tmp_path / "artifacts" / "media")
+    own = media.save("https://shop.example/own.png", _PNG, "image/png", datetime.now(UTC))
+    chats = ConversationStore(path)
+    deleted = chats.create_conversation(None)
+    chats.add_message(deleted.id, "assistant", "garbled", items_json="{nope", items_schema=1)
+    _card_message(chats, deleted.id, [own])
+
+    outcome = delete_conversation(path, tmp_path / "attachments", deleted.id, media_root=media.root)
+
+    assert outcome == "deleted"
+    assert media.get(own) is None
+
+
+def test_deleting_a_chat_without_a_media_root_still_deletes_the_row(tmp_path: Path) -> None:
+    """Task 626 review: without ``media_root`` the picture row still
+    goes in the transaction; only its file is left for the media
+    store's orphan sweep."""
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    media = MediaStore(path, tmp_path / "artifacts" / "media")
+    own = media.save("https://shop.example/own.png", _PNG, "image/png", datetime.now(UTC))
+    chats = ConversationStore(path)
+    deleted = chats.create_conversation(None)
+    _card_message(chats, deleted.id, [own])
+    record = media.get(own)
+    assert record is not None
+
+    outcome = delete_conversation(path, tmp_path / "attachments", deleted.id, media_root=None)
+
+    assert outcome == "deleted"
+    assert media.get(own) is None
+    assert media.path(record).is_file()
+
+
+def test_a_non_uuid_media_file_name_is_never_unlinked(tmp_path: Path) -> None:
+    """Task 626 review: a media row naming a file the store did not
+    mint (a hand edit, another build) loses its row on delete, but
+    that file is not unlinked."""
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    media = MediaStore(path, tmp_path / "artifacts" / "media")
+    own = media.save("https://shop.example/own.png", _PNG, "image/png", datetime.now(UTC))
+    media.root.mkdir(parents=True, exist_ok=True)
+    foreign = media.root / "not-a-uuid.png"
+    foreign.write_bytes(_PNG)
+    with db.connect(path) as connection:
+        connection.execute("UPDATE media SET file = ? WHERE id = ?", (foreign.name, own))
+    chats = ConversationStore(path)
+    deleted = chats.create_conversation(None)
+    _card_message(chats, deleted.id, [own])
+
+    outcome = delete_conversation(path, tmp_path / "attachments", deleted.id, media_root=media.root)
+
+    assert outcome == "deleted"
+    with db.connect(path) as connection:
+        row = connection.execute("SELECT count(*) FROM media WHERE id = ?", (own,)).fetchone()
+        assert row == (0,)
+    assert foreign.is_file()
+
+
+def test_deleting_a_chat_deletes_its_mail_drafts_and_routed_replies(tmp_path: Path) -> None:
+    """review-522-r1, nit 12: the delete order for mail rows had no case here;
+    ``mail_draft_replies`` names ``mail_drafts``, which names the chat's runs."""
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    chat = ConversationStore(path).create_conversation(None)
+    other = ConversationStore(path).create_conversation(None)
+    runs = RunStore(path)
+    drafts = MailDraftStore(path)
+    for conversation, message_id in ((chat.id, "d1@mac"), (other.id, "d2@mac")):
+        run = runs.create_run(conversation)
+        finish_run(runs, run.id, Done())
+        drafts.record(conversation, run.id, message_id)
+    for draft in drafts.pending(datetime(2000, 1, 1, tzinfo=UTC)):
+        notice = ReplyNotice("A reply to your draft arrived in Mail.", None, None)
+        assert drafts.deliver(draft, f"reply-{draft.message_id}", notice)
+
+    assert delete_conversation(path, path.parent / "attachments", chat.id) == "deleted"
+    with db.connect(path) as connection:
+        assert connection.execute("SELECT message_id FROM mail_drafts").fetchall() == [("d2@mac",)]
+        assert connection.execute("SELECT reply_message_id FROM mail_draft_replies").fetchall() == [
+            ("reply-d2@mac",)
+        ]
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def _chat_with_secret_card(path: Path) -> tuple[str, str, str]:
+    """A chat whose running run asked for a secret: (chat, run, card) ids."""
+    chat = ConversationStore(path).create_conversation(None)
+    run = RunStore(path).create_run(chat.id)
+    card = SecretRequestStore(path).open(
+        SecretRequestInput(run.id, "GitHub token", "to push", "github.com", "api_key")
+    )
+    assert card is not None
+    return chat.id, run.id, card.id
+
+
+def _secret_status(path: Path, card_id: str) -> tuple[str] | None:
+    with closing(db.connect(path)) as connection:
+        return connection.execute(
+            "SELECT status FROM secret_requests WHERE id = ?", (card_id,)
+        ).fetchone()
+
+
+def test_deleting_a_stopped_chat_with_an_expired_secret_card_keeps_other_chats(
+    tmp_path: Path,
+) -> None:
+    """Found by dot's audit of main d7a237a5 (task 737).
+
+    Stopping a run expires its pending secret card, and the card row
+    kept its foreign key to the run, so the delete failed on it.
+    """
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    runs = RunStore(path)
+    chat, run, card = _chat_with_secret_card(path)
+    other_chat, other_run, other_card = _chat_with_secret_card(path)
+    assert runs.try_interrupt_run(run, "Stopped.")
+    assert _secret_status(path, card) == ("expired",)
+
+    assert delete_conversation(path, path.parent / "attachments", chat) == "deleted"
+
+    assert _secret_status(path, card) is None
+    assert runs.get_run(run) is None
+    assert _secret_status(path, other_card) == ("pending",)
+    assert runs.get_run(other_run) is not None
+    assert ConversationStore(path).get_conversation(other_chat) is not None
+
+
+def test_deleting_a_chat_with_a_cancelled_secret_card(tmp_path: Path) -> None:
+    """Found by dot's audit of main d7a237a5 (task 737).
+
+    A card the owner cancelled holds the same foreign key to its run.
+    """
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    runs = RunStore(path)
+    chat, run, card = _chat_with_secret_card(path)
+    tokens = DeviceTokenStore(path)
+    device_id = tokens.device_id(tokens.create_device_token("phone"))
+    assert device_id is not None
+    assert SecretRequestStore(path).cancel(card, device_id) is not None
+    finish_run(runs, run, Done())
+
+    assert delete_conversation(path, path.parent / "attachments", chat) == "deleted"
+
+    assert _secret_status(path, card) is None
+    assert runs.get_run(run) is None

@@ -1,6 +1,6 @@
 {
   "name": "schedule_create",
-  "description": "Create a schedule for the owner. It starts switched off for the owner to review and switch on. A one-off runs in this chat; a recurring schedule runs in its own new chat, which the result names. Cron schedules need a five-field cron expression (at least 15 minutes between runs); one-off schedules need run_at with a UTC offset. Timezone defaults to the owner's.",
+  "description": "Create a schedule: a reminder or task you run later, once or on a repeat. The owner approves it on a card; then it is on. A one-off runs in this chat; a recurring one in its own new chat, which the result names. Cron: five fields, runs at least 15 minutes apart. One-off: run_at with a UTC offset. Timezone defaults to the owner's. Prompt: at most 2000 characters. It always asks before risky actions; only the owner can make it Full Auto.",
   "input_schema": {
     "$defs": {
       "ScheduleKind": {
@@ -14,7 +14,7 @@
     "additionalProperties": false,
     "properties": {
       "prompt": {
-        "maxLength": 8192,
+        "maxLength": 2000,
         "minLength": 1,
         "title": "Prompt",
         "type": "string"
@@ -82,6 +82,12 @@
         "default": false,
         "title": "Needs Desktop",
         "type": "boolean"
+      },
+      "approval_mode": {
+        "const": "ask_risky",
+        "default": "ask_risky",
+        "title": "Approval Mode",
+        "type": "string"
       }
     },
     "required": [

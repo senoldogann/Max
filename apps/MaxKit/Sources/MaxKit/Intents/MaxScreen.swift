@@ -17,12 +17,12 @@ public enum MaxScreen: String, CaseIterable, Sendable {
     /// The screen's name in the owner's language.
     public var title: String {
         switch self {
-        case .chat: return String(localized: "Chat", bundle: .module)
-        case .activity: return String(localized: "Activity", bundle: .module)
-        case .feed: return String(localized: "Feed", bundle: .module)
-        case .ideas: return String(localized: "Ideas", bundle: .module)
-        case .goals: return String(localized: "Goals", bundle: .module)
-        case .schedules: return String(localized: "Schedules", bundle: .module)
+        case .chat: return String(localized: "Chat", table: "Shared", bundle: .module)
+        case .activity: return String(localized: "Activity", table: "Shared", bundle: .module)
+        case .feed: return String(localized: "Feed", table: "Intents", bundle: .module)
+        case .ideas: return String(localized: "Ideas", table: "Intents", bundle: .module)
+        case .goals: return String(localized: "Goals", table: "Shared", bundle: .module)
+        case .schedules: return String(localized: "Schedules", table: "Shared", bundle: .module)
         }
     }
 }

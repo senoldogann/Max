@@ -46,7 +46,7 @@ extension ChatSession {
                 if self.isForegroundActive {
                     await self.pollOnce()
                 }
-                try? await Task.sleep(for: Self.watchPollInterval)
+                try? await Task.sleep(for: self.watchInterval)
             }
         }
     }
@@ -61,6 +61,11 @@ extension ChatSession {
         // downgrades it back to merely discarded.
         if lifecycle == .active { lifecycle = .discarded }
         invalidateSkillScope()
+        // The chips and their bytes hand over to the replacing
+        // session; only this session's uploads stop, so the same
+        // chip is never uploading from two sessions at once.
+        for task in attachmentTasks.values { task.cancel() }
+        attachmentTasks = [:]
         watchTask?.cancel()
         watchTask = nil
         detachReply()
@@ -81,6 +86,7 @@ extension ChatSession {
             if let side = updateSide(compatibility(server: info, client: .current)) {
                 consecutiveFailures = 0
                 updateSkillCapability(false)
+                engineHasAttachments = false
                 await applyConnectionSignal(
                     .updateNeeded(side),
                     error: MaxClientError.updateNeeded(body: ""),
@@ -99,6 +105,8 @@ extension ChatSession {
             engineHasLiveRemoteInput = info.features.map {
                 $0.contains(EngineFeature.liveRemoteInput.rawValue)
             }
+            cardImages.record(engine: info)
+            recordAttachmentCapability(engine: info)
             engineInfo = info
             if let liveBrowserModel {
                 syncLiveControl(to: liveBrowserModel)
@@ -173,6 +181,7 @@ extension ChatSession {
             let recovery = previous == .lost ? authenticatedVersion : nil
             guard await returnLive(authenticatedVersion: recovery) else { return }
         case .lost:
+            revealInterruptedReply()
             authenticatedRecovery = nil
             reloadFailures = nil
             connection = .lost(readOnly: true)
@@ -256,6 +265,7 @@ extension ChatSession {
 
     /// The flags of a chat that reaches maxd again.
     private func becomeLive(after version: VersionOut? = nil) {
+        if transcript.interruptedReplyID != nil { transcript.interruptedReplyID = nil }
         authenticatedRecovery = version
         connection = .live
         cacheSavedAt = nil
