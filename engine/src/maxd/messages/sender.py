@@ -37,11 +37,15 @@ end run
 
 #: AppleScript error numbers the owner can act on.
 _NOT_PERMITTED = (-1743, -1744)
-_NOT_FOUND = (-1728, -1719, -2700)
+_NOT_FOUND = (-1728, -1719)
 
 
 class SendError(RuntimeError):
     """Messages did not take the message; the text says what to do."""
+
+
+class DeliveryUnknown(RuntimeError):
+    """The adapter lost confirmation, not necessarily the send."""
 
 
 class MessageSender(Protocol):
@@ -99,4 +103,7 @@ async def _run(argv: Sequence[str], timeout: float) -> None:
             await child.wait()
         raise
     if child.returncode != 0:
-        raise SendError(send_failure(error_number(stderr)))
+        number = error_number(stderr)
+        if number not in (*_NOT_PERMITTED, *_NOT_FOUND):
+            raise DeliveryUnknown("Check Messages before sending again; delivery is uncertain.")
+        raise SendError(send_failure(number))
