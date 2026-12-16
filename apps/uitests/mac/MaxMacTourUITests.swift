@@ -215,6 +215,14 @@
                     "the Settings section '\(section)' is missing"
                 )
                 row.click()
+                if section == "claude" {
+                    XCTAssertTrue(
+                        E2EHarness.element("settings-claude-model", in: app)
+                            .waitForExistence(timeout: 15),
+                        "Settings → Claude has no model picker"
+                    )
+                    E2EHarness.assertExists("settings-claude-effort", in: app)
+                }
                 capture(page)
                 if section == "devices" {
                     capturePairingSheet(in: app)

@@ -277,6 +277,13 @@ ROUTES: tuple[Route, ...] = (
         "json",
     ),
     _route(
+        "provider-models",
+        "GET",
+        "/v1/providers/{provider_id}/models",
+        "[ProviderModel]",
+        "json",
+    ),
+    _route(
         "browser-import-chrome",
         "POST",
         "/v1/browser/import-chrome",
@@ -314,9 +321,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ),
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
-    ),
-    ("GET", "/v1/providers/{provider_id}/models"): (
-        "the apps slice adds the MaxKit client behind the provider_models capability"
     ),
     ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
     ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (

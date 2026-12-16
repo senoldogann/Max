@@ -7,11 +7,18 @@ import SwiftUI
 /// The engine holds the value, so this pane only shows what `GET /v1/settings`
 /// answers and saves with `PUT /v1/settings/claude`; that write stops maxd so launchd
 /// starts it again with the new values, which the footer says before saving.
+/// With `provider_models` the model is a picker fed by
+/// `GET /v1/providers/claude-subscription/models` and the effort picker lists
+/// only that model's efforts; an older engine keeps the text field and the
+/// standard efforts. A 502 from the model list shows the engine's reason and
+/// Try again, never a fallback list.
 struct MacClaudeSettingsPane: View {
     let client: MaxClient
 
     @State private var model = ""
     @State private var effort: ClaudeEffort = .default
+    @State private var models: [ProviderModel] = []
+    @State private var usesModelPicker = false
     @State private var saved: EngineSettings?
     @State private var failure: String?
     @State private var isLoading = true
@@ -26,12 +33,18 @@ struct MacClaudeSettingsPane: View {
                     .frame(maxWidth: .infinity)
             } else if unavailable {
                 Text("Update Max on this Mac to change Claude’s model and effort.")
+            } else if saved == nil, let failure {
+                Section {
+                    MaxTheme.verbatim(failure, style: .caption)
+                    Button("Try again") { Task { await load(refreshModels: true) } }
+                        .maxPointerCursor()
+                        .accessibilityIdentifier("settings-claude-retry")
+                }
             } else {
                 Section {
-                    TextField("Model", text: $model, prompt: Text("Claude Code’s default"))
-                        .accessibilityIdentifier("settings-claude-model")
+                    modelField
                     Picker("Reasoning effort", selection: $effort) {
-                        ForEach(ClaudeEffort.offered, id: \.rawValue) { level in
+                        ForEach(effortLevels, id: \.rawValue) { level in
                             Text(verbatim: effortName(level)).tag(level)
                         }
                     }
@@ -39,10 +52,7 @@ struct MacClaudeSettingsPane: View {
                     .maxPointerCursor()
                     .accessibilityIdentifier("settings-claude-effort")
                 } footer: {
-                    MaxTheme.text(
-                        "An alias such as sonnet, opus or haiku, or a full model name. Empty keeps the model Claude Code picks. Max never switches to another model by itself: an unavailable one fails that run.",
-                        style: .caption
-                    )
+                    MaxTheme.verbatim(ClaudeModelChoice.footerText, style: .caption)
                 }
                 Section {
                     HStack {
@@ -52,23 +62,57 @@ struct MacClaudeSettingsPane: View {
                             MaxTheme.text("Saved. Max is restarting to apply it.", style: .caption)
                         }
                         Spacer()
-                        if saved == nil, failure != nil {
-                            Button("Try again") { Task { await load() } }
-                                .maxPointerCursor()
-                                .accessibilityIdentifier("settings-claude-retry")
-                        } else {
-                            Button("Save") { Task { await save() } }
-                                .maxPointerCursor()
-                                .keyboardShortcut(.defaultAction)
-                                .disabled(!isDirty || isSaving)
-                                .accessibilityIdentifier("settings-claude-save")
-                        }
+                        Button("Save") { Task { await save() } }
+                            .maxPointerCursor()
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(!isDirty || isSaving)
+                            .accessibilityIdentifier("settings-claude-save")
                     }
                 }
             }
         }
         .formStyle(.grouped)
-        .task { await load() }
+        .task { await load(refreshModels: false) }
+        .onChange(of: model) { _, newValue in
+            guard usesModelPicker else { return }
+            effort = ClaudeModelChoice.effort(
+                effort, allowedBy: ClaudeModelChoice.efforts(for: newValue, in: models)
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var modelField: some View {
+        if usesModelPicker {
+            Picker("Model", selection: $model) {
+                Text(verbatim: ClaudeModelChoice.defaultLabel)
+                    .tag(ClaudeModelChoice.defaultID)
+                ForEach(models) { option in
+                    Text(verbatim: ClaudeModelChoice.label(option)).tag(option.id)
+                }
+                // A saved model the route no longer names stays visible
+                // instead of leaving the picker blank.
+                if !model.isEmpty, !models.contains(where: { $0.id == model }) {
+                    Text(verbatim: model).tag(model)
+                }
+            }
+            .pickerStyle(.menu)
+            .maxPointerCursor()
+            .accessibilityIdentifier("settings-claude-model")
+        } else {
+            TextField(
+                "Model", text: $model,
+                prompt: Text(verbatim: ClaudeModelChoice.defaultLabel)
+            )
+                .accessibilityIdentifier("settings-claude-model")
+        }
+    }
+
+    /// The effort levels the model picker offers for the current choice.
+    private var effortLevels: [ClaudeEffort] {
+        usesModelPicker
+            ? ClaudeModelChoice.efforts(for: model, in: models)
+            : ClaudeEffort.offered
     }
 
     /// The value on screen differs from the last one the engine confirmed.
@@ -91,11 +135,12 @@ struct MacClaudeSettingsPane: View {
         }
     }
 
-    private func load() async {
+    private func load(refreshModels: Bool) async {
         isLoading = true
         defer { isLoading = false }
         failure = nil
         unavailable = false
+        saved = nil
         do {
             let version = try await client.serverInfo()
             guard version.supports(.claudeModelChoice) else {
@@ -103,11 +148,30 @@ struct MacClaudeSettingsPane: View {
                 return
             }
             let settings = try await client.claudeSettings()
+            let picker = version.supports(.providerModels)
+            let listed: [ProviderModel]
+            if picker {
+                listed = try await client.providerModels(
+                    providerID: EngineProvider.claudeSubscription.rawValue,
+                    refresh: refreshModels, engine: version
+                )
+            } else {
+                listed = []
+            }
+            usesModelPicker = picker
+            models = listed
             model = settings.claudeModel
-            effort = settings.claudeEffort
+            effort = picker
+                ? ClaudeModelChoice.effort(
+                    settings.claudeEffort,
+                    allowedBy: ClaudeModelChoice.efforts(
+                        for: settings.claudeModel, in: listed
+                    )
+                )
+                : settings.claudeEffort
             saved = settings
         } catch {
-            failure = ownerFacingErrorText(for: error)
+            failure = providerModelsErrorText(for: error)
         }
     }
 

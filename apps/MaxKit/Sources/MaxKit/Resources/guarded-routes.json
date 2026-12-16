@@ -162,5 +162,9 @@
   {
     "route": "POST /v1/feed/generate",
     "capability": "feed_generate"
+  },
+  {
+    "route": "GET /v1/providers/{provider_id}/models",
+    "capability": "provider_models"
   }
 ]
