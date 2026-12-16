@@ -3222,6 +3222,22 @@
             }
           }
         }
+      },
+      "delete": {
+        "summary": "Delete Chrome History",
+        "operationId": "delete_chrome_history_v1_privacy_chrome_history_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeHistoryStatusOut"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/privacy/chrome-history/consent": {
