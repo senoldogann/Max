@@ -10,6 +10,7 @@ from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
+from maxd.desktop.escape_stop import input_scope
 from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.pointer import PointerOverlay
 from maxd.desktop.sight import Picture
@@ -415,9 +416,10 @@ class DesktopService:
 
             def bring_in() -> str:
                 require_live()
-                if step.action == "open":
-                    return self._driver.open(target.app, still_live)
-                return self._driver.focus(target.app)
+                with input_scope():
+                    if step.action == "open":
+                        return self._driver.open(target.app, still_live)
+                    return self._driver.focus(target.app)
 
             return StepOutcome(focused=await self._call(bring_in))
         node = target.node
@@ -430,7 +432,8 @@ class DesktopService:
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             require_live()
-            return current.act()
+            with input_scope():
+                return current.act()
 
         try:
             note = await self._call(perform)
@@ -472,7 +475,8 @@ class DesktopService:
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
-            return current.act()
+            with input_scope():
+                return current.act()
 
         try:
             return await self._call(perform)

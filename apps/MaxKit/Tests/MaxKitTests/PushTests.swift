@@ -204,6 +204,19 @@ extension PushTests {
         XCTAssertEqual(pushKind(userInfo: payload), .soulChanged)
     }
 
+    func testDecodesIdentityChangedPayload() {
+        // Review-423: the identity twin of the soul_changed shape.
+        let payload: [String: Any] = [
+            "aps": [
+                "alert": ["title-loc-key": "Max changed its IDENTITY.md"],
+                "sound": "default",
+            ],
+            "kind": "identity_changed",
+            "run_id": "run-1",
+        ]
+        XCTAssertEqual(pushKind(userInfo: payload), .identityChanged)
+    }
+
     func testDecodesBlockedResetTime() {
         let payload: [String: Any] = [
             "kind": "run_blocked",
@@ -408,6 +421,9 @@ extension PushTests {
         XCTAssertEqual(pushDestination(for: .runBlocked(resetsAt: nil)), .activity)
         XCTAssertEqual(pushDestination(for: .runFailed), .activity)
         XCTAssertEqual(pushDestination(for: .scheduleDisabled), .schedules)
+        XCTAssertEqual(
+            pushDestination(for: .identityChanged), .soulAndMemory(showing: .identity)
+        )
         XCTAssertEqual(
             pushDestination(for: .soulChanged), .soulAndMemory(showing: .soul)
         )

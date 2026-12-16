@@ -30,9 +30,14 @@ struct ProfileSheet: View {
     /// naming the opening segment still switches to it. A push
     /// writes the same value from the other side.
     @Binding private var segment: ProfileSegmentedBar.Segment
+    @State private var identitySession: MemoryDocumentSession?
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
+    /// The Soul and Memory sessions, kept here rather than in their
+    /// segment so a draft survives a segment switch and an offline
+    /// spell; the reconnect adopts its client into them (task 728).
+    @State private var memoryDocuments: MemoryDocumentsSession?
     /// The top bar's plus asked the Schedules segment for its empty editor.
     @State private var creatingSchedule = false
     /// The client the Live view segment last ran on, kept through an
@@ -59,10 +64,12 @@ struct ProfileSheet: View {
         self.unavailableButton = unavailableButton
         self.onVisibleSegment = onVisibleSegment
         let sessions = Self.sessions(for: connection)
+        _identitySession = State(initialValue: sessions.identity)
         _activitySession = State(initialValue: sessions.activity)
         _schedulesSession = State(initialValue: sessions.schedules)
         _approvalsSession = State(initialValue: sessions.approvals)
         if case .connected(let client, _) = connection {
+            _memoryDocuments = State(initialValue: MemoryDocumentsSession(client: client))
             _liveClient = State(initialValue: client)
         }
     }
@@ -70,13 +77,14 @@ struct ProfileSheet: View {
     /// The sessions for one connection: fresh clients while connected,
     /// none without one.
     private static func sessions(for connection: IOSConnection) -> (
-        activity: ActivitySession?, schedules: SchedulesSession?,
-        approvals: ApprovalsSession?
+        identity: MemoryDocumentSession?, activity: ActivitySession?,
+        schedules: SchedulesSession?, approvals: ApprovalsSession?
     ) {
         guard case .connected(let client, _) = connection else {
-            return (nil, nil, nil)
+            return (nil, nil, nil, nil)
         }
         return (
+            MemoryDocumentSession(file: .identity, client: client),
             ActivitySession(client: client, limit: 50),
             SchedulesSession(client: client),
             ApprovalsSession(client: client)
@@ -96,11 +104,21 @@ struct ProfileSheet: View {
     private func rebuildSessions() {
         if connection.key.keepsSessions { return }
         let sessions = Self.sessions(for: connection)
+        identitySession = sessions.identity
         activitySession = sessions.activity
         schedulesSession = sessions.schedules
         approvalsSession = sessions.approvals
         if case .connected(let client, _) = connection {
             liveClient = client
+            // The same sessions on the new client, so a draft typed
+            // before the offline spell saves against its base hash.
+            if let memoryDocuments {
+                memoryDocuments.adopt(client: client)
+            } else {
+                memoryDocuments = MemoryDocumentsSession(client: client)
+            }
+        } else {
+            memoryDocuments = nil
         }
         liveOpen = LiveOfflineHold.surfaces(open: liveOpen, phase: connection.livePhase)
         if liveOpen.isEmpty, !connection.isConnected {
@@ -139,6 +157,7 @@ struct ProfileSheet: View {
         .background(MaxTheme.ColorToken.background.color)
         .onAppear { onVisibleSegment(segment) }
         .onChange(of: connection.key) { _, _ in rebuildSessions() }
+        .task(id: identitySession.map(ObjectIdentifier.init)) { await identitySession?.load() }
         .onChange(of: segment) { _, segment in
             // Leaving the segment stops its streams, so nothing is held open.
             if segment != .liveView { liveOpen = [] }
@@ -182,9 +201,15 @@ struct ProfileSheet: View {
         }
     }
 
+    /// The header name is IDENTITY.md's Name line, the one source;
+    /// the seeded name shows while it loads or without a connection.
+    private var assistantName: String {
+        identitySession?.document.flatMap { identityName(content: $0.content) } ?? "Max"
+    }
+
     private var identity: some View {
         VStack(spacing: 6) {
-            MaxTheme.text("Max", style: .profileHeaderName)
+            MaxTheme.verbatim(assistantName, style: .profileHeaderName)
             connectionStatus
         }
         .frame(maxWidth: .infinity)
@@ -287,9 +312,15 @@ struct ProfileSheet: View {
                 unavailable
             }
         case .soulAndMemory:
-            if case .connected(let client, _) = connection {
+            // One branch while the sessions exist, connected or only
+            // away, so an open editor and its draft survive the
+            // offline switch, as the schedules editor does (task 728).
+            // The header's IDENTITY.md session goes down to the segment, so
+            // a rename there updates the name above the bar (review-423).
+            if let memoryDocuments, let identitySession {
                 SoulAndMemorySegment(
-                    client: client, opensSOULFile: initialSoulFile == .soul
+                    documents: memoryDocuments, identity: identitySession,
+                    opensSOULFile: initialSoulFile == .soul
                 )
             } else {
                 unavailable
