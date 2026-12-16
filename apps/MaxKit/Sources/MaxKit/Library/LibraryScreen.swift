@@ -90,7 +90,11 @@ public struct LibraryScreen: View {
                     Task { await session.load() }
                 }
             )
-            .id(item.id)
+            // Keyed by loader too: after a reconnect replaces the
+            // session's loader, the detail (and its @State
+            // exporter) is rebuilt on the new one, so an export
+            // never runs on the old pairing's loader (task 893).
+            .id("\(item.id)|\(ObjectIdentifier(session.attachments))")
         }
     }
 

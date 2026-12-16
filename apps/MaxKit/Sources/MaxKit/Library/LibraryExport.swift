@@ -93,3 +93,36 @@ final class LibraryExportPreparer {
 private enum LibraryExportError: Error {
     case refused
 }
+
+/// How one Save to Photos ended (task 893 review).
+enum LibraryPhotosSaveOutcome {
+    case saved
+    /// Photos access was not granted; nothing was fetched.
+    case denied
+    /// The detail closed or moved on while the system prompt was
+    /// up; nothing was fetched.
+    case noLongerCurrent
+    /// The export recheck refused or could not stage; it already
+    /// said so (inline error or caption).
+    case unavailable
+    case failed
+}
+
+/// Save to Photos in the only safe order (task 893 review):
+/// Photos authorization first, then the same detail/item still
+/// current, then the fresh export fetch right before the save.
+/// Staging first would hold kept bytes across the system prompt,
+/// and a deletion or unpair during it could still be saved.
+@MainActor
+func runLibraryPhotosSave(
+    authorize: () async -> Bool,
+    isCurrent: () -> Bool,
+    prepare: () async -> URL?,
+    save: (URL) async -> Bool
+) async -> LibraryPhotosSaveOutcome {
+    guard await authorize() else { return .denied }
+    guard isCurrent() else { return .noLongerCurrent }
+    guard let url = await prepare() else { return .unavailable }
+    guard isCurrent() else { return .noLongerCurrent }
+    return await save(url) ? .saved : .failed
+}

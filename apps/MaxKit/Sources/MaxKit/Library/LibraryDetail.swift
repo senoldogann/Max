@@ -322,19 +322,33 @@ struct LibraryDetail: View {
 
     #if os(iOS)
         private func saveToPhotos() async {
-            guard let url = await exportFile(), !isSaving, !isGone else { return }
+            guard !isSaving, !isGone else { return }
             isSaving = true
             defer { isSaving = false }
-            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-            guard status == .authorized || status == .limited else {
+            // Authorization first, then this detail still current,
+            // then the fresh fetch right before the save (893).
+            let outcome = await runLibraryPhotosSave(
+                authorize: {
+                    let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                    return status == .authorized || status == .limited
+                },
+                isCurrent: { !isGone },
+                prepare: { await exportFile() },
+                save: { url in await performPhotosSave(url) }
+            )
+            switch outcome {
+            case .saved:
+                showCaption(String(localized: "Saved to Photos", table: "Chat", bundle: .module))
+            case .denied, .failed:
                 showCaption(saveFailureText)
-                return
+            case .noLongerCurrent, .unavailable:
+                break
             }
+        }
+
+        private func performPhotosSave(_ url: URL) async -> Bool {
             let photo = item.isVideo ? nil : (try? Data(contentsOf: url)).flatMap(UIImage.init(data:))
-            guard item.isVideo || photo != nil else {
-                showCaption(saveFailureText)
-                return
-            }
+            guard item.isVideo || photo != nil else { return false }
             let isVideo = item.isVideo
             do {
                 try await PHPhotoLibrary.shared().performChanges {
@@ -344,9 +358,9 @@ struct LibraryDetail: View {
                         PHAssetChangeRequest.creationRequestForAsset(from: photo)
                     }
                 }
-                showCaption(String(localized: "Saved to Photos", table: "Chat", bundle: .module))
+                return true
             } catch {
-                showCaption(saveFailureText)
+                return false
             }
         }
 

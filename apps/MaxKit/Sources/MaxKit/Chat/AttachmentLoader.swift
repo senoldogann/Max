@@ -32,13 +32,13 @@ public final class AttachmentLoader {
     /// estimated-byte cap.
     private var thumbnailOrder: [String] = []
     private var cachedThumbnailByteCount = 0
-    private var thumbnailTasks: [String: Task<CGImage?, Never>] = [:]
+    private var thumbnailTasks: [String: (task: Task<CGImage?, Never>, generation: Int)] = [:]
     var thumbnailFailedAt: [String: Date] = [:]
     private var bytesCache: [String: Data] = [:]
     /// Cached ids oldest first, for eviction under the byte cap.
     private var bytesOrder: [String] = []
     private var cachedByteCount = 0
-    private var bytesTasks: [String: Task<Data?, Never>] = [:]
+    private var bytesTasks: [String: (task: Task<Data?, Never>, generation: Int)] = [:]
     private var bytesFailedAt: [String: Date] = [:]
     // The video session cache and its in-flight downloads, worked
     // by the extension in `AttachmentLoaderVideo.swift`; internal
@@ -62,7 +62,7 @@ public final class AttachmentLoader {
     /// during it. A fetch the engine answers clears the id.
     var revokedIDs: Set<String> = []
     var revokeGenerations: [String: Int] = [:]
-    var posterTasks: [String: Task<CGImage?, Never>] = [:]
+    var posterTasks: [String: (task: Task<CGImage?, Never>, generation: Int)] = [:]
     /// This session's video cache directory, removed with the
     /// loader; created on the first download, not before.
     let videoCacheDirectory = FileManager.default.temporaryDirectory
@@ -117,7 +117,11 @@ public final class AttachmentLoader {
             touchBytes(id)
             return cached
         }
-        if let task = bytesTasks[id] { return await task.value }
+        let generation = revokeGenerations[id] ?? 0
+        if let shared = bytesTasks[id] {
+            let data = await shared.task.value
+            return (revokeGenerations[id] ?? 0) == shared.generation ? data : nil
+        }
         if forceRefresh {
             bytesFailedAt[id] = nil
         } else if recentlyFailed(bytesFailedAt[id]) {
@@ -128,9 +132,12 @@ public final class AttachmentLoader {
         let task = Task<Data?, Never> {
             try? await client.attachmentData(id: id)
         }
-        bytesTasks[id] = task
+        bytesTasks[id] = (task, generation)
         let data = await task.value
         bytesTasks[id] = nil
+        // A revoke landed during the fetch: its late answer is
+        // dropped, never stored or served (task 893 review).
+        guard (revokeGenerations[id] ?? 0) == generation else { return nil }
         if let data {
             // Engine answered: item is live, earlier revoke ends.
             revokedIDs.remove(id)
@@ -150,7 +157,7 @@ public final class AttachmentLoader {
         guard isAvailable else { revoke(id: id); return nil }
         revokedIDs.remove(id)
         let generation = revokeGenerations[id] ?? 0
-        let data = try? await client.attachmentData(id: id)
+        let data = try? await client.attachmentData(id: id, fresh: true)
         guard let data, (revokeGenerations[id] ?? 0) == generation else {
             revoke(id: id)
             bytesFailedAt[id] = .now
@@ -196,9 +203,10 @@ public final class AttachmentLoader {
             touchThumbnail(key)
             return thumbnail
         }
-        if let task = thumbnailTasks[key] {
-            let thumbnail = await task.value
-            return revokedIDs.contains(id) ? nil : thumbnail
+        let generation = revokeGenerations[id] ?? 0
+        if let shared = thumbnailTasks[key] {
+            let thumbnail = await shared.task.value
+            return (revokeGenerations[id] ?? 0) == shared.generation ? thumbnail : nil
         }
         if recentlyFailed(thumbnailFailedAt[key]) { return nil }
         guard isAvailable else { return nil }
@@ -208,16 +216,19 @@ public final class AttachmentLoader {
                 cardThumbnail(data, maxPixelSize: maxPixelSize)
             }.value
         }
-        thumbnailTasks[key] = task
+        thumbnailTasks[key] = (task, generation)
         let thumbnail = await task.value
         thumbnailTasks[key] = nil
-        if let thumbnail, !revokedIDs.contains(id) {
+        guard (revokeGenerations[id] ?? 0) == generation else { return nil }
+        if let thumbnail {
             storeThumbnail(thumbnail, key: key)
             thumbnailFailedAt[key] = nil
-        } else if thumbnail == nil {
+        } else if !revokedIDs.contains(id) {
+            // A nil from a fetch a revoke invalidated is not a
+            // failure to remember for a minute (task 893 review).
             thumbnailFailedAt[key] = .now
         }
-        return revokedIDs.contains(id) ? nil : thumbnail
+        return thumbnail
     }
 
     /// Drops failure entries past their memory, so the dictionaries
