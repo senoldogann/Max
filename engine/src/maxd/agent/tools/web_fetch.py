@@ -25,6 +25,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.browser.snapshot.text import fence_untrusted
+from maxd.local_network import is_local_url
 from maxd.net.fetch import (
     MAX_BYTES,
     MAX_REDIRECTS,
@@ -150,7 +151,10 @@ class WebFetchTools:
             request = _Request.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give web_fetch an address and mode text or extract.", True)
-        decision = await self._gate.check(run, "web_fetch", ToolTarget(request.url, "look"))
+        # The fetcher refuses private resolutions; the gate still sees
+        # a local name as local, so no site rule is offered for it.
+        target = ToolTarget(request.url, "look", local_network=is_local_url(request.url))
+        decision = await self._gate.check(run, "web_fetch", target)
         if refusal := decision.refused_result("Web access denied."):
             return refusal
         try:

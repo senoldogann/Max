@@ -191,7 +191,7 @@ class PathsDesk:
         monkeypatch.setattr(self.driver, "_pid", 7)
         monkeypatch.setattr(self.driver, "_elements", {42: (self.element, self.node)})
 
-        def guard(*args: object) -> AxNode:
+        def guard(*args: object, tainted: bool = False) -> AxNode:
             return self.node
 
         def noop(*args: object) -> None:

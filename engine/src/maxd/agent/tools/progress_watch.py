@@ -5,9 +5,14 @@ history. A nudge or an ask is appended to that result, so the next thing
 the model reads carries it. A stop ends the run at once through the
 launcher's stop path (task 370): the result becomes an error carrying
 the reason, later calls are refused, and the apps show ``no_progress``.
+
+The judging moment and whether the owner holds the run's live view are
+stamped here (task 381): the watchdog itself stays pure, and a surface
+call judged while the owner holds is parked rather than counted.
 """
 
 import logging
+import time
 from dataclasses import replace
 from typing import cast
 
@@ -26,12 +31,12 @@ def stop_refusal(run: RunContext) -> ToolResult | None:
 
 
 def observed_result(
-    run: RunContext, name: str, arguments: JsonObject, result: ToolResult
+    run: RunContext, name: str, arguments: JsonObject, result: ToolResult, owner_holds: bool
 ) -> ToolResult:
     """``result`` judged by the watchdog, with any verdict text appended."""
     verdict, first_stop = run.activity.observe(
         ObservedCall(name, cast(WatchdogArguments, arguments)),
-        ObservedResult(result.text, result.is_error, result.pending),
+        ObservedResult(result.text, result.is_error, time.monotonic(), owner_holds, result.pending),
     )
     if first_stop:
         # Tools and counts only, never arguments; logged once, at the verdict.

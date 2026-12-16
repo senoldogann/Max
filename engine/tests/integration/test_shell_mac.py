@@ -20,7 +20,7 @@ import pytest
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.shell import ShellTools
-from maxd.shell.runner import SHELL_HELPER_PATH_ENV
+from maxd.shell.runner import SHELL_HELPER_PATH_ENV, ShellRunner
 from support.gates import FullAutoGate
 
 
@@ -43,8 +43,9 @@ _RUN = RunContext("shell-mac-test", "full_auto", None, "fixture-chat", Conversat
 
 def _tools(tainted: bool, gate: object) -> ShellTools:
     data_dir = Path.home() / "Library/Application Support/Max"
-    return ShellTools.on_this_mac(
+    return ShellTools(
         gate,  # type: ignore[arg-type]
+        ShellRunner.on_this_mac(Path.home(), data_dir),
         home=Path.home(),
         data_dir=data_dir,
         tainted=lambda run: tainted,

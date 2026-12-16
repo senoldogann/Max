@@ -19,16 +19,18 @@ form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
 from maxd.approvals.card_rows import category_row as _category
+from maxd.approvals.card_rows import command_rows as _command_rows
 from maxd.approvals.card_rows import row as _row
 from maxd.approvals.card_rows import rows as _rows
 from maxd.approvals.card_rows import site_icon as _site_icon
+from maxd.approvals.clipboard_card import clipboard_presentation
 from maxd.approvals.fill_card import fill_secret_card
 from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_mail import mail_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
 from maxd.approvals.schedule_card import schedule_card
-from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
+from maxd.approvals.summary import clean_label, display_host, display_origin
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
@@ -53,7 +55,7 @@ def _typed_text(target: ToolTarget) -> ApprovalDetail | None:
 def _browser(
     category: ApprovalCategory, target: ToolTarget, key: ApprovalTitleKey
 ) -> ApprovalPresentation:
-    host = punycode_host(target.url)
+    host = display_host(target.url)
     name = clean_label(target.name, 100)
     action = clean_label(target.action, 32)
     fields = [clean_label(field, 80) for field in target.fields[:20]]
@@ -86,7 +88,7 @@ def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
     distinct origin, so the owner sees both sites when they differ; an
     origin Max does not know reads as unknown, never as the Site row.
     """
-    host = punycode_host(target.url)
+    host = display_host(target.url)
     return ApprovalPresentation(
         "browser_use_control",
         ApprovalTitleArgs(site=host),
@@ -94,9 +96,14 @@ def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
         _rows(
             # The origin, not the bare host: scheme and a non-default port
             # are part of which site receives the file (task 327).
-            _row("Site", site_origin(target.url)),
+            _row("Site", display_origin(target.url)),
             *(
-                _row("Downloaded from", clean_label(source, 300) if source else "unknown site")
+                _row(
+                    "Downloaded from",
+                    clean_label(display_origin(source) or source, 300)
+                    if source
+                    else "unknown site",
+                )
                 for source in target.downloaded_from
             ),
             _row("Action", "drop" if target.drop_target else "upload"),
@@ -123,6 +130,10 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
     key: ApprovalTitleKey = "desktop_read_app" if look else "desktop_control_app"
     if not look and icon == "settings":
         key = "settings_change"
+    if not look and target.tainted:
+        # Only the card shows the full resolved input. The generic kind offers
+        # Open/Deny rather than approval from a notification summary.
+        key = "generic"
     # An open or focus step names an app, not a control: the card shows
     # the app's name beside its bundle ID, and the title names no control
     # (task 323 rounds 2 and 3).
@@ -134,7 +145,7 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
         _rows(
             _row("App", f"{name} ({bundle})" if app_step else bundle),
             _row("Action", action),
-            _row("Control", "" if app_step else name),
+            _row("Control", "" if app_step else target.reviewed_menu or name),
             _row(
                 "Target",
                 clean_label(target.desktop_destination[1], 100)
@@ -142,7 +153,10 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
                 else "",
             ),
             _row("Key", clean_label(target.key, 40)),
-            _typed_text(target),
+            _typed_text(target)
+            if target.reviewed_text is None
+            else _row("Typed text", target.reviewed_text),
+            _row("Status", "Known secrets are hidden.") if target.text_was_redacted else None,
             _category(category),
         ),
     )
@@ -204,25 +218,31 @@ def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentati
     the chunks always fit. The title stays generic until the apps word
     a shell title (task 320's category brings its own card words).
     """
-    # Visibly exact: newlines and tabs are markers, repeated spaces
-    # stay, and nothing is cut; the card scrolls (review-424).
-    command = visible_command(target.command)
-    chunks = [
-        command[index : index + EXCERPT_LIMIT] for index in range(0, len(command), EXCERPT_LIMIT)
-    ]
-    rows = [
-        _row(
-            "Command" if len(chunks) == 1 else f"Command {index + 1}/{len(chunks)}",
-            chunk,
-            kind="command",
-        )
-        for index, chunk in enumerate(chunks)
-    ]
     return ApprovalPresentation(
         "generic",
         ApprovalTitleArgs(),
         "generic",
-        _rows(*rows, _row("Folder", clean_label(target.cwd, EXCERPT_LIMIT)), _category(category)),
+        _rows(
+            *_command_rows("Command", target.command),
+            _row("Folder", clean_label(target.cwd, EXCERPT_LIMIT)),
+            _category(category),
+        ),
+    )
+
+
+def _apple_script(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """A script's card (task 324): language and script, whole, chunked
+    like a shell command; the audit row stores it whole too."""
+    return ApprovalPresentation(
+        "generic",
+        ApprovalTitleArgs(),
+        "generic",
+        _rows(
+            _row("Language", clean_label(target.name, 32)),
+            *_command_rows("Script", target.command),
+            _row("Also governed by", "Send and Delete"),
+            _category(category),
+        ),
     )
 
 
@@ -249,13 +269,13 @@ def _generic(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresenta
     return ApprovalPresentation(
         "generic",
         ApprovalTitleArgs(
-            site=punycode_host(target.url),
+            site=display_host(target.url),
             app=clean_label(target.app_bundle_id, 160),
             control=clean_label(target.name, 100),
         ),
         "generic",
         _rows(
-            _row("Site", punycode_host(target.url)),
+            _row("Site", display_host(target.url)),
             _row("App", clean_label(target.app_bundle_id, 160)),
             _row("Action", clean_label(target.action, 32)),
             _row("Control", clean_label(target.name, 100)),
@@ -299,13 +319,15 @@ def approval_presentation(
             return _browser(category, target, key)
         case "fill_secret":
             return fill_secret_card(category, target)
-        case "desktop_look" | "desktop_search":
+        case "desktop_look" | "desktop_search" | "desktop_point":
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
         case "mail_search" | "mail_read" | "mail_draft":
             # The card code lives in its own module (the 400-line limit).
             return mail_presentation(target, tool, _category(category).value)
+        case "desktop_clipboard_read" | "desktop_clipboard_write":
+            return clipboard_presentation(target, _category(category))
         case "memory_recall" | "memory_write" | "memory_append" | "memory_edit":
             return _memory(category, target)
         case "goal_list" | "schedule_list":
@@ -314,6 +336,8 @@ def approval_presentation(
             return _goal(category, target, "goal_update")
         case "shell_run":
             return _shell(category, target)
+        case "apple_script":
+            return _apple_script(category, target)
         case "schedule_create" | "schedule_delete":
             card = schedule_card(target)
             rows = (*card.rows, _category(category))
@@ -360,6 +384,7 @@ def presentation_from_stored(
         fill_field_ref=str(target["fill_field_ref"])
         if isinstance(target.get("fill_field_ref"), str)
         else None,
+        fill_kind=str(target["fill_kind"]) if isinstance(target.get("fill_kind"), str) else None,
         command=str(target["command"]) if isinstance(target.get("command"), str) else None,
         cwd=str(target["cwd"]) if isinstance(target.get("cwd"), str) else None,
     )
