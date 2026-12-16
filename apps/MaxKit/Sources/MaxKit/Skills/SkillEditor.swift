@@ -98,6 +98,7 @@ struct SkillEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Text(localized("Cancel", table: "Shared")) }
+                        .maxPointerCursor()
                         .disabled(busy)
                 }
             }

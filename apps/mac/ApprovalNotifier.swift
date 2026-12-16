@@ -49,7 +49,7 @@ final class ApprovalNotifier: NSObject {
     /// the Approvals panel replaces with its own error.
     private(set) var pendingCount = 0
 
-    private var client: MaxClient?
+    @ObservationIgnored var notificationConnection = NotificationConnection<MaxClient>()
     /// Ids of approvals already seen, so they never notify again; kept in
     /// UserDefaults, so a relaunch does not re-post every pending approval.
     private var seenIDs: Set<String> = []
@@ -100,6 +100,7 @@ final class ApprovalNotifier: NSObject {
     static let openActionID = "approval-open-action"
     static let denyActionID = "approval-deny"
     nonisolated static let approvalIDKey = "approval_id"
+    nonisolated static let localOriginKey = "max_local_notification_origin"
     /// The approval's title kind, carried so the Allow action can be
     /// re-checked when it arrives (task 319 round 3).
     nonisolated static let titleKeyKey = "title_key"
@@ -178,23 +179,27 @@ final class ApprovalNotifier: NSObject {
     /// that were queued while maxd could not be reached, with the token maxd
     /// accepts now. `pendingLimit` is the page size the poll asked for: a
     /// full page may leave pending approvals out, so it decides nothing.
-    func applyPolled(_ pending: [Approval], pendingLimit: Int) async {
+    func applyPolled(_ pending: [Approval], pendingLimit: Int, origin: String) async {
+        guard notificationConnection.client(for: origin) != nil else { return }
         pendingCount = pending.count
         // Saved on every exit below, so a relaunch never re-posts an
         // approval this poll already remembered.
         defer { saveRememberedIDs() }
-        await flushQueuedDecisions()
+        await flushQueuedDecisions(origin: origin)
+        guard notificationConnection.client(for: origin) != nil else { return }
         let pendingIDs = pending.map(\.id)
-        takeDownDecidedNotifications(pendingIDs: pendingIDs, pendingLimit: pendingLimit)
-        await notifyFresh(pending: pending, pendingIDs: pendingIDs, pendingLimit: pendingLimit)
+        takeDownDecidedNotifications(pendingIDs: pendingIDs, pendingLimit: pendingLimit, origin: origin)
+        await notifyFresh(pending: pending, pendingIDs: pendingIDs, pendingLimit: pendingLimit, origin: origin)
         // After the banners: a slow reply PUT must not hold back an
         // approval, which waits only minutes.
-        await drainQueuedReplies()
+        await drainQueuedReplies(origin: origin)
     }
 
     /// Posts a banner for each approval never seen before, while the main
     /// window is not key and notifications are allowed.
-    private func notifyFresh(pending: [Approval], pendingIDs: [String], pendingLimit: Int) async {
+    private func notifyFresh(
+        pending: [Approval], pendingIDs: [String], pendingLimit: Int, origin: String
+    ) async {
         let fresh = newPendingApprovals(seenIDs: seenIDs, pending: pending)
         seenIDs.formUnion(fresh.map(\.id))
         // The remembered ids only cover what is still pending: a decided
@@ -206,8 +211,8 @@ final class ApprovalNotifier: NSObject {
         )
         guard !fresh.isEmpty, !AppWindows.mainIsKey else { return }
         guard await NotificationPermission.granted() else { return }
-        for approval in fresh {
-            await post(approval)
+        for approval in fresh where notificationConnection.client(for: origin) != nil {
+            await post(approval, origin: origin)
         }
     }
 
@@ -221,7 +226,9 @@ final class ApprovalNotifier: NSObject {
         defaults.set(Array(failedNoticeIDs), forKey: Self.failedNoticeIDsKey)
     }
 
-    private func takeDownDecidedNotifications(pendingIDs: [String], pendingLimit: Int) {
+    private func takeDownDecidedNotifications(
+        pendingIDs: [String], pendingLimit: Int, origin: String
+    ) {
         let decided = decidedApprovalIDs(
             remembered: notifiedIDs, pendingApprovalIDs: pendingIDs, pendingLimit: pendingLimit
         )
@@ -233,8 +240,9 @@ final class ApprovalNotifier: NSObject {
         }
         // A failure notice comes down with its approval: once the
         // request is no longer pending there is nothing left to answer.
+        let held = decisionQueue.pending().filter { $0.localOrigin != origin }.map(\.approvalID)
         let failedDecided = decidedApprovalIDs(
-            remembered: failedNoticeIDs, pendingApprovalIDs: pendingIDs, pendingLimit: pendingLimit
+            remembered: failedNoticeIDs.subtracting(held), pendingApprovalIDs: pendingIDs, pendingLimit: pendingLimit
         )
         if !failedDecided.isEmpty {
             failedNoticeIDs.subtract(failedDecided)
@@ -244,7 +252,7 @@ final class ApprovalNotifier: NSObject {
         }
     }
 
-    private func post(_ approval: Approval) async {
+    private func post(_ approval: Approval, origin: String) async {
         let content = UNMutableNotificationContent()
         content.title = String(localized: "Max is waiting for you")
         // The localized question, never the engine's English debug summary.
@@ -256,12 +264,13 @@ final class ApprovalNotifier: NSObject {
         // describe) gets Deny only; the rest get both. Open wins when both
         // apply: the card it opens offers Deny only.
         content.categoryIdentifier =
-            approvalNotificationKind(details: approval.details) == .openOnly
+            approvalNotificationKind(details: approval.details, fullText: approval.fullText) == .openOnly
                 || !approvalNotificationOffersAllow(approval.titleKey)
             ? Self.openCategoryID
             : approvalOffersAllow(approval) ? Self.categoryID : Self.denyOnlyCategoryID
         var userInfo: [AnyHashable: Any] = [
             Self.approvalIDKey: approval.id,
+            Self.localOriginKey: origin,
             "summary": approvalListTitle(for: approval, locale: .current),
         ]
         if let titleKey = approval.titleKey {
@@ -283,32 +292,19 @@ final class ApprovalNotifier: NSObject {
         }
     }
 
-    /// The client, made from maxd's current token file when there is none.
-    func connectedClient() -> MaxClient? {
-        if let client { return client }
-        do {
-            let connected = try MacConnection.localClient()
-            client = connected
-            return connected
-        } catch {
-            logger.warning(
-                "approvals could not read maxd's token: \(error.localizedDescription, privacy: .public)"
-            )
-            return nil
-        }
-    }
-
     /// Sends the queued decisions oldest first once a poll connects.
     /// Their ids are marked seen first, so the poll that flushed them
     /// does not post a fresh notification for an approval just decided.
     /// Expired entries drop unsent and lose their failure notices.
-    private func flushQueuedDecisions() async {
-        guard !isFlushingQueuedDecisions, let client = connectedClient() else { return }
+    private func flushQueuedDecisions(origin: String) async {
+        guard !isFlushingQueuedDecisions else { return }
         isFlushingQueuedDecisions = true
         defer { isFlushingQueuedDecisions = false }
-        seenIDs.formUnion(decisionQueue.pending().map(\.approvalID))
+        seenIDs.formUnion(decisionQueue.pending().filter { $0.localOrigin == origin }.map(\.approvalID))
         let expiredIDs = await decisionQueue.flush { decision in
-            await send(decision, with: client, fromQueue: true)
+            guard decision.localOrigin == origin, let client = notificationConnection.client(for: origin)
+            else { return .retryLater }
+            return await send(decision, with: client, fromQueue: true)
         }
         for expiredID in expiredIDs {
             removeFailureNotice(approvalID: expiredID)
@@ -319,10 +315,10 @@ final class ApprovalNotifier: NSObject {
     /// or queues it until a poll connects when maxd's token cannot be
     /// read yet, with the failure notice posted so the owner knows the
     /// answer has not landed.
-    func decide(id: String, allow: Bool, summary: String?) async {
-        let decision = QueuedApprovalDecision(approvalID: id, allow: allow, summary: summary)
-        guard let client = connectedClient() else {
-            enqueue(decision)
+    func decide(id: String, allow: Bool, summary: String?, origin: String?) async {
+        let decision = QueuedApprovalDecision(approvalID: id, allow: allow, summary: summary, localOrigin: origin)
+        guard let client = notificationConnection.client(for: origin) else {
+            if origin != nil { enqueue(decision) }
             await postFailure(.couldNotSend, approvalID: id)
             return
         }
@@ -353,6 +349,7 @@ final class ApprovalNotifier: NSObject {
     private func send(
         _ decision: QueuedApprovalDecision, with client: MaxClient, fromQueue: Bool = false
     ) async -> ApprovalDecisionSendOutcome {
+        guard notificationConnection.client(for: decision.localOrigin) === client else { return .retryLater }
         notifiedIDs.remove(decision.approvalID)
         saveRememberedIDs()
         if decision.allow,
@@ -361,6 +358,7 @@ final class ApprovalNotifier: NSObject {
             decisionCount += 1
             return blocked
         }
+        guard notificationConnection.client(for: decision.localOrigin) === client else { return .retryLater }
         do {
             _ = try await decideApprovalByBearer(
                 client: client, id: decision.approvalID, allow: decision.allow

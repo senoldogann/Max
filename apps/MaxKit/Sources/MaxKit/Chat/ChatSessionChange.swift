@@ -30,7 +30,9 @@ extension ChatSession {
         else { return }
         changePollInFlight = true
         defer { changePollInFlight = false }
-        guard let token = await fetchChangeToken(id: id), conversationID == id,
+        // A session discarded while the token was in flight asks for
+        // nothing more: its transport may already be gone.
+        guard let token = await fetchChangeToken(id: id), !isDiscarded, conversationID == id,
             !isBusyWithOwnChange
         else { return }
         let fetched = ChangeBaseline(conversationID: id, token: token)
@@ -55,7 +57,7 @@ extension ChatSession {
         else { return }
         changePollInFlight = true
         defer { changePollInFlight = false }
-        guard let token = await fetchChangeToken(id: id), conversationID == id else { return }
+        guard let token = await fetchChangeToken(id: id), !isDiscarded, conversationID == id else { return }
         changeBaseline = ChangeBaseline(conversationID: id, token: token)
         guard let stored = await fetchStoredMessages(id: id),
             storedChatAddsToScreen(stored: stored, shown: transcript.messages)
@@ -89,7 +91,7 @@ extension ChatSession {
     private func fetchStoredMessages(id: String) async -> [ChatMessage]? {
         do {
             let stored = try await client.messages(conversationID: id).map(chatMessage(from:))
-            guard conversationID == id, !isBusyWithOwnChange else {
+            guard !isDiscarded, conversationID == id, !isBusyWithOwnChange else {
                 changeBaseline = nil
                 return nil
             }

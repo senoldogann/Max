@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The control on a live picture that opens the full-screen viewer: a
-/// dark glass circle, so the glyph reads on a bright page and on a dark one,
+/// shadowed glyph that reads on both bright and dark pages,
 /// at the touch target size.
 struct LiveExpandButton: View {
     let action: () -> Void
@@ -9,15 +9,12 @@ struct LiveExpandButton: View {
     var body: some View {
         Button(action: action) {
             MaxIcon.maximize.view(size: 16)
-                .foregroundStyle(MaxTheme.ColorToken.cardText.color)
                 .frame(
                     width: MaxTheme.Spacing.chromeButtonSize,
                     height: MaxTheme.Spacing.chromeButtonSize
                 )
-                .maxPictureGlassSurface(Circle())
-                .contentShape(Circle())
         }
-        .buttonStyle(MaxPressedOpacityStyle())
+        .buttonStyle(MaxIconButtonStyle.picture)
         .accessibilityLabel(Text(localized("Full screen", table: "Live")))
         #if os(macOS)
             .help(Text(localized("Full screen", table: "Live")))
@@ -64,6 +61,7 @@ struct LiveViewerCanvas<Content: View>: View {
             .clipped()
             .contentShape(Rectangle())
             .gesture(zoomTap, including: capturesPageInput ? .subviews : .all)
+            .maxPointerCursor(when: !capturesPageInput)
             .simultaneousGesture(touchGesture, including: capturesPageInput ? .subviews : .all)
             .onChange(of: viewSize) { _, size in
                 zoom = zoom.clamped(viewSize: size, frameSize: frameSize)
@@ -294,15 +292,12 @@ struct LiveViewerScreen<Content: View>: View {
             dismiss()
         } label: {
             MaxIcon.close.view(size: MaxIcon.renderedSize)
-                .foregroundStyle(MaxTheme.ColorToken.cardText.color)
                 .frame(
                     width: MaxTheme.Spacing.chromeButtonSize,
                     height: MaxTheme.Spacing.chromeButtonSize
                 )
-                .maxPictureGlassSurface(Circle())
-                .contentShape(Circle())
         }
-        .buttonStyle(MaxPressedOpacityStyle())
+        .buttonStyle(MaxIconButtonStyle.picture)
         .accessibilityLabel(Text(localized("Close full screen", table: "Shared")))
         #if os(macOS)
             .help(Text(localized("Close full screen", table: "Shared")))

@@ -19,10 +19,8 @@ Live view, Soul and Memory) at the right.
   64 pt Liquid Glass pill, hover actions beside a bubble
   (`reply`, `copy`, and `ellipsis` for the same items the right-click menu holds), and date
   separators centered `caption` in the column.
-- **Rail:** 24 pt `textPrimary` glyphs, no labels, tooltips and accessibility labels with the
-  destination names, ⌘1 to ⌘6 in rail order, ⌘K search, ⌘N new chat. Every icon sits on its own
-  glass circle (44 pt) in one container; the selected one's glass is tinted `surfaceMuted`, never
-  the accent. Search and the "Chats" pill open
+- **Rail:** the glyphs, selection tint and shortcuts follow [the Mac rail](../mac-design.md#window-frame-and-icon-rail).
+  Search and the "Chats" pill open
   the chat list panel: a 340 pt popover with the "Search chats" field (28 pt, `surfaceMuted`,
   radius 8, clear button), every chat newest first with preview and relative time, the open
   one selected, and New chat pinned at the foot. A chat row's context menu renames it or
@@ -35,7 +33,7 @@ Live view, Soul and Memory) at the right.
   while the panel is open, and the middle of an empty chat while it is
   closed; a chat with messages shows no large mascot.
 - **Inspector:** the 420 pt panel of `docs/mac-design.md` step 4 — header (avatar, name,
-  connection state, a glass close circle), then Activity, Approvals, Live view and Soul and Memory as a
+  connection state, a plain close icon), then Activity, Approvals, Live view and Soul and Memory as a
   glass icon capsule bar on `background`, the choice remembered per window. Wide windows push the
   column; below ~900 pt it overlays with a scrim; a close `x` sits top-right and `Esc`
   closes it. One floating toggle (`panel-right`) at the trailing edge of the chat column

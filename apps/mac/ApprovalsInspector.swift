@@ -162,6 +162,7 @@ struct ApprovalsInspector: View {
                 MaxTheme.text("Ask before risky actions", style: .body)
             }
             .toggleStyle(.switch)
+            .maxPointerCursor()
             .tint(MaxTheme.ColorToken.statusGreen.color)
             .disabled(!chatSession.canSetApprovalMode)
             .accessibilityIdentifier("ask-first-switch")

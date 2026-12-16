@@ -60,6 +60,14 @@
     "capability": "library"
   },
   {
+    "route": "POST /v1/schedules/{schedule_id}/run",
+    "capability": "schedule_run_now"
+  },
+  {
+    "route": "GET /v1/schedules/{schedule_id}/runs",
+    "capability": "schedule_run_now"
+  },
+  {
     "route": "GET /v1/settings/daily-ideas",
     "capability": "daily_idea_notifications"
   },
@@ -130,5 +138,9 @@
   {
     "route": "PUT /v1/runs/{run_id}/live-activity-token",
     "capability": "live_activity"
+  },
+  {
+    "route": "GET /v1/memory-changes",
+    "capability": "memory_changes"
   }
 ]

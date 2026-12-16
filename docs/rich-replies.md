@@ -246,13 +246,13 @@ It pages through every card of that reply with page dots under it (`card-detail-
 initial on `surfaceMuted` until the app reads one), the subtitle as the brand or store in
 `rowSubtitle`, the title in `profileName`, the price in `rowTitle` with `original_price` struck
 through beside it in `caption` when present, then the actions: "Buy with Max" as the one primary
-capsule, "Open page" as a secondary capsule, a Reply circle and a `…` menu with Copy link and
-Share, and a close circle at the top. The iPhone shows it full screen and pages with a swipe
-(a paging `TabView`); the Mac shows it as a sheet and pages with the arrow keys and two chrome
-arrows (`docs/mac-design.md`, "Product detail"). Identifiers: `card-detail`,
-`card-detail-page-<index>`, `card-detail-buy`, `card-detail-open`, `card-detail-reply`,
-`card-detail-more`, `card-detail-close`, and on the Mac `card-detail-previous` and
-`card-detail-next`.
+capsule, a Reply icon and a `…` menu with Open page, Copy link and Share (task 796), and a
+close icon at the top. At the bottom the previous/next plain arrows sit exactly centred
+with the page dots between them, dimmed at either end. The iPhone shows it full screen and
+pages with a swipe (a paging `TabView`) or the arrows; the Mac shows it as a sheet and pages
+with the arrow keys or the arrows (`docs/mac-design.md`, "Product detail"). Identifiers:
+`card-detail`, `card-detail-page-<index>`, `card-detail-buy`, `card-detail-open` (in the
+`…` menu), `card-detail-reply`, `card-detail-more`, `card-detail-close`, `card-detail-previous` and `card-detail-next`.
 
 **Reply to a card.** The detail's Reply, a card's context menu item "Reply to this card" and the
 same VoiceOver custom action set the reply target and show the chip above the composer

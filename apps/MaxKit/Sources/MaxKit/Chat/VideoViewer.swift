@@ -70,6 +70,7 @@ struct VideoViewer: View {
             VideoPlayerLayerView(player: player)
                 .contentShape(Rectangle())
                 .onTapGesture { togglePlayback(player) }
+                .maxPointerCursor()
                 .accessibilityHidden(true)
                 .onReceive(
                     NotificationCenter.default.publisher(
@@ -111,6 +112,7 @@ struct VideoViewer: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .maxPointerCursor()
             .accessibilityIdentifier("chat-video-retry")
         }
         .padding(MaxTheme.Spacing.screenMargin)
@@ -167,6 +169,7 @@ struct VideoViewer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .accessibilityLabel(
             Text(isPlaying ? localized("Pause video", table: "Chat") : localized("Play video", table: "Chat"))
         )
@@ -210,6 +213,7 @@ struct VideoViewer: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .accessibilityIdentifier("chat-video-share")
     }
 
@@ -218,15 +222,12 @@ struct VideoViewer: View {
             dismiss()
         } label: {
             MaxIcon.close.view(size: MaxIcon.renderedSize)
-                .foregroundStyle(MaxTheme.ColorToken.cardText.color)
                 .frame(
                     width: MaxTheme.Spacing.chromeButtonSize,
                     height: MaxTheme.Spacing.chromeButtonSize
                 )
-                .background(Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle())
-                .contentShape(Circle())
         }
-        .buttonStyle(MaxPressedOpacityStyle())
+        .buttonStyle(MaxIconButtonStyle.picture)
         .accessibilityLabel(Text(localized("Close full screen", table: "Shared")))
         .accessibilityIdentifier("chat-video-close")
         #if os(macOS)

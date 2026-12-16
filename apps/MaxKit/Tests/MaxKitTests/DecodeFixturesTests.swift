@@ -338,6 +338,40 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    // The memory-changes route (task 545) arrived after the baseline
+    // tag, so its page decodes as a mirror of the wire shape instead of
+    // MaxKit's MemoryChangesPage. MaxKit's own tests pin the real decoder.
+    private struct MemoryChangesMirror: Decodable {
+        struct Change: Decodable {
+            let id: Int
+            let actor: String
+            let op: String
+            let section: String?
+            let sectionBefore: String?
+            let beforeText: String?
+            let afterText: String?
+            let source: String?
+            let reason: String?
+            let createdAt: String
+
+            enum CodingKeys: String, CodingKey {
+                case id, actor, op, section, source, reason
+                case sectionBefore = "section_before"
+                case beforeText = "before_text"
+                case afterText = "after_text"
+                case createdAt = "created_at"
+            }
+        }
+
+        let changes: [Change]
+        let nextBefore: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case changes
+            case nextBefore = "next_before"
+        }
+    }
+
     func testEveryCapturedFixtureDecodes() throws {
         let environment = ProcessInfo.processInfo.environment
         let app: DecodeFixtureApp = environment["MAX_DECODE_FIXTURES_BASELINE_APP"] == "1" ? .baseline : .current
@@ -506,6 +540,8 @@ final class DecodeFixturesTests: XCTestCase {
         case "DailyIdeaNotificationSettings":
             _ = try decoder.decode(DailyIdeaNotificationSettings.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "ScheduleRunStart": _ = try decoder.decode(ScheduleRunStart.self, from: data)
+        case "[ScheduleRun]": _ = try decoder.decode([ScheduleRun].self, from: data)
         case "TurnLocationSetting":
             _ = try decoder.decode(TurnLocationSettingMirror.self, from: data)
         case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
@@ -518,6 +554,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "ChromeImportResult": _ = try decoder.decode(ChromeImportMirror.self, from: data)
         case "SignInWindowResult": _ = try decoder.decode(SignInWindowMirror.self, from: data)
         case "[LibraryItem]": _ = try decoder.decode([LibraryItemMirror].self, from: data)
+        case "MemoryChangesPage": _ = try decoder.decode(MemoryChangesMirror.self, from: data)
         case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
         case "PushPreferences": _ = try decoder.decode(PushPreferencesMirror.self, from: data)
         case "NeedsYouList": _ = try decoder.decode(NeedsYouMirror.self, from: data)

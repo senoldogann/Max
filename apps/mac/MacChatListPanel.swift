@@ -158,10 +158,8 @@ struct MacChatListPanel: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 12, height: 12)
-                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MaxIconButtonStyle.quiet)
                 .help("Clear search")
                 .accessibilityLabel("Clear search")
             }
@@ -243,7 +241,7 @@ struct MacChatListPanel: View {
             .macRowSelection(isSelected)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .contextMenu {
             if list.canPin {
                 Button(pinToggleTitle(chat)) { Task { await list.togglePin(chat) } }
@@ -286,7 +284,7 @@ struct MacChatListPanel: View {
             .frame(height: 40)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.maxPlain)
         .accessibilityLabel(Text("New chat"))
         .accessibilityIdentifier("chats-panel-new-chat")
     }
