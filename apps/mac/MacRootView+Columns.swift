@@ -44,7 +44,7 @@ extension MacRootView {
     }
 
     /// The column beside the rail, with the floating pills over the chat:
-    /// "Chats" top-left; top-right the status pill while the inspector is
+    /// top-right the status pill while the inspector is
     /// closed (its header shows the status while it is open, so the pill
     /// stands down, decision 3317) and the inspector's one toggle at the
     /// trailing edge in both states (task 534). Every content page
@@ -60,13 +60,6 @@ extension MacRootView {
                 \.maxLiveViewShownElsewhere,
                 showInspector && inspectorPanel == .live && showsInspectorToggle
             )
-            .overlay(alignment: .topLeading) {
-                if selection == .chat, sideChatListAvailable {
-                    chatsPill
-                        .padding(.leading, 16)
-                        .padding(.top, 12)
-                }
-            }
             .overlay(alignment: .topTrailing) {
                 if selection == .chat {
                     // The status pill and the inspector toggle are
