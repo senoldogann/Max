@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from maxd.browser.driver.launch import ignored_default_args
-from maxd.browser.driver.types import BrowserConfig
+from maxd.browser.driver.types import BrowserConfig, BrowserDriverError
 from maxd.browser.profile import (
     InvalidSignInURLError,
     KeychainMarkerError,
@@ -31,6 +31,8 @@ from maxd.browser.profile import (
     with_crashed_exit,
     write_keychain_mode,
 )
+from maxd.browser.profile.preferences import PreferencesError
+from maxd.browser.profile.readable import ContextLauncher
 
 
 def test_missing_marker_infers_from_the_channel() -> None:
@@ -178,6 +180,53 @@ def test_readable_count_against_a_fixture_profile(tmp_path: Path) -> None:
 def test_count_context_cookies_counts_only(tmp_path: Path) -> None:
     profile = _fixture_profile(tmp_path, 0)
     assert asyncio.run(count_context_cookies(_FixtureContext(profile))) == 0
+
+
+def test_a_timed_out_count_closes_the_chrome_it_launched(tmp_path: Path) -> None:
+    """Task 715: the import's 120 s count limit could cancel the launch
+    mid-flight; the headless Chrome it then finished starting stayed on
+    Max's profile with nobody to close it, and later runs were refused
+    ``max_profile_held``. The launch now runs to its end and is closed
+    before the timeout is answered."""
+    profile = _fixture_profile(tmp_path, 1)
+    context = _FixtureContext(profile)
+    playwright = _FixturePlaywright()
+    release = asyncio.Event()
+
+    async def hanging_launcher(
+        config: BrowserConfig,
+    ) -> tuple[_FixturePlaywright, _FixtureContext]:
+        await release.wait()
+        return playwright, context
+
+    async def check() -> None:
+        count = asyncio.create_task(_timed_out_count(profile, hanging_launcher))
+        await asyncio.sleep(0.05)
+        # The limit ran out, but the launch is still finishing: the
+        # count cannot answer (and free the profile) yet.
+        assert not count.done()
+        assert not context.closed
+        release.set()
+        with pytest.raises(TimeoutError):
+            await count
+        assert context.closed
+        assert playwright.stopped
+
+    asyncio.run(check())
+
+
+async def _timed_out_count(profile: Path, launcher: ContextLauncher) -> int:
+    async with asyncio.timeout(0.01):
+        return await readable_cookie_count(profile, launcher=launcher)
+
+
+def test_launch_refusals_are_driver_errors() -> None:
+    """Task 715: ``launch_context`` reads the keychain marker and the
+    preferences before Chrome starts; as plain exceptions those refusals
+    escaped the browser tools' ``BrowserDriverError`` handler and
+    crashed the tool instead of answering the model."""
+    assert issubclass(KeychainMarkerError, BrowserDriverError)
+    assert issubclass(PreferencesError, BrowserDriverError)
 
 
 def test_with_crashed_exit_keeps_other_preferences() -> None:

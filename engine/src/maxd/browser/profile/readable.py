@@ -9,8 +9,16 @@ returned or logged.
 Ported from Dot's ``browser/readable.py`` (c72dfdb3e), adapted to
 Max's ``launch_context``: the profile opens headless in a Chrome of
 its own, whatever the runs' session is doing, and is closed again.
+
+The launch and the close run to their end even when the caller stops
+waiting — the import's count limit, or a cancelled request: cancelling
+the launch mid-flight could leave the headless Chrome it then finished
+starting on Max's profile with nobody to close it, and every later run
+refused ``max_profile_held`` (task 715). The cancellation is answered
+only once that Chrome is closed.
 """
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Protocol, cast
@@ -48,6 +56,32 @@ async def count_context_cookies(context: CookieContext) -> int:
     return len(await context.cookies())
 
 
+async def _to_completion[T](work: Awaitable[T]) -> tuple[T, bool]:
+    """``work``'s result and whether the caller was cancelled meanwhile.
+
+    The work runs to its end under a shield; a cancellation is
+    remembered, not acted on, so the caller can finish its cleanup
+    before answering it. A failure of the work itself still raises.
+    """
+    task = asyncio.ensure_future(work)
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancelled = True
+        except Exception:
+            break
+    return task.result(), cancelled
+
+
+async def _close(playwright: Stoppable, context: CookieContext) -> None:
+    try:
+        await context.close()
+    finally:
+        await playwright.stop()
+
+
 async def readable_cookie_count(
     user_data_dir: Path,
     *,
@@ -73,11 +107,12 @@ async def readable_cookie_count(
         channel=channel,
         headless=True,
     )
-    playwright, context = await launcher(config)
+    (playwright, context), cancelled = await _to_completion(launcher(config))
     try:
+        if cancelled:
+            raise asyncio.CancelledError
         return await count_context_cookies(context)
     finally:
-        try:
-            await context.close()
-        finally:
-            await playwright.stop()
+        _, close_cancelled = await _to_completion(_close(playwright, context))
+        if close_cancelled:
+            raise asyncio.CancelledError

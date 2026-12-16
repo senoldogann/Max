@@ -22,8 +22,9 @@ import os
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
+from typing import ClassVar, cast
 
+from maxd.browser.driver.types import BrowserDriverError
 from maxd.browser.profile.layout import MAX_PROFILE_DIR_NAME
 
 PREFERENCES_NAME = "Preferences"
@@ -31,8 +32,14 @@ PREFERENCES_NAME = "Preferences"
 HIDE_CRASH_BUBBLE = "--hide-crash-restore-bubble"
 
 
-class PreferencesError(Exception):
-    """The profile's preferences could not be read or kept."""
+class PreferencesError(BrowserDriverError):
+    """The profile's preferences could not be read or kept.
+
+    A driver error, so the browser tools report it to the model when
+    the runs' session keeps the preferences as it launches (task 715).
+    """
+
+    code: ClassVar[str] = "preferences_error"
 
 
 def preferences_path(user_data_dir: Path) -> Path:
