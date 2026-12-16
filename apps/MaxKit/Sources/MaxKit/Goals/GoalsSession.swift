@@ -155,20 +155,30 @@ public final class GoalsSession {
     }
 
     /// Edits a goal's title, category and tracking through `updateGoal`.
+    /// `opened` is the goal as the sheet opened it; only the fields the
+    /// owner changed are sent, checked against maxd's current goal, so a
+    /// stale sheet never undoes a newer change from another device (task 741).
     /// Returns true when it was saved and the sheet can close.
     public func edit(
-        _ goal: Goal, title: String, category: String, tracking: Bool
+        _ opened: Goal, title: String, category: String, tracking: Bool
     ) async -> Bool {
         editorFailure = nil
-        let patch = GoalPatch(
-            title: title,
-            category: category,
-            status: editedGoalStatus(current: goal.status, tracking: tracking),
-            progressNote: nil
-        )
         do {
             let before = goals
-            replace(try await client.updateGoal(id: goal.id, patch))
+            guard let current = try await client.listGoals().first(where: { $0.id == opened.id }) else {
+                editorFailure = goalChangedElsewhere
+                return false
+            }
+            switch goalEditOutcome(opened: opened, current: current, title: title, category: category, tracking: tracking) {
+            case .unchanged:
+                replace(current)
+            case .patch(let patch):
+                replace(try await client.updateGoal(id: opened.id, patch))
+            case .conflict:
+                replace(current)
+                editorFailure = goalChangedElsewhere
+                return false
+            }
             noteGoalAchievements(from: before, to: goals)
             return true
         } catch {
@@ -196,6 +206,10 @@ public final class GoalsSession {
             actionFailure = ownerFacingErrorText(for: error)
             return false
         }
+    }
+
+    private var goalChangedElsewhere: String {
+        String(localized: "This goal changed on another device. Close and try again.", table: "Goals", bundle: .module)
     }
 
     /// Plays the one-shot reaction once for a goal that moved to done here.

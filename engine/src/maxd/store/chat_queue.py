@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
+from maxd.agent.instant.admission import MessageSource
 from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error
 from maxd.providers.events import event_to_dict
@@ -57,6 +58,7 @@ def accept_chat_message(
     *,
     skill: SkillInvocation | None = None,
     reply_to: ReplyTarget | None = None,
+    source: MessageSource | None = None,
 ) -> str | None:
     result = admit_chat_message(
         path,
@@ -67,6 +69,7 @@ def accept_chat_message(
         attachment_ids,
         skill=skill,
         reply_to=reply_to,
+        source=source,
     )
     return result.run_id if result is not None else None
 
@@ -94,6 +97,7 @@ def admit_chat_message(
     skill: SkillInvocation | None = None,
     reply_to: ReplyTarget | None = None,
     location: TurnLocation | None = None,
+    source: MessageSource | None = None,
 ) -> ChatAdmission | None:
     """Store an owner message and its queued run in one transaction.
 
@@ -101,7 +105,9 @@ def admit_chat_message(
     reply target and location all match, and is a conflict otherwise. A new message's reply
     target is checked here, against the rows it commits with (task 641).
     """
-    send = OwnerSend(conversation_id, text, message_id, attachment_ids, skill, reply_to, location)
+    send = OwnerSend(
+        conversation_id, text, message_id, attachment_ids, skill, reply_to, location, source
+    )
     run_id = uuid4().hex
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -209,6 +215,37 @@ def current_chat_text(path: Path, run: Run) -> str | None:
             ).fetchone(),
         )
     return row[0] if row is not None else None
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentChatMessage:
+    """The run's own owner message, as instant admission judges it (task 691)."""
+
+    source: MessageSource | None
+    origin: str | None
+    reply_to: bool
+    attachments: bool
+    #: A queued message already steered into this run (task 340).
+    steered: bool
+
+
+def current_chat_message(path: Path, run: Run) -> CurrentChatMessage | None:
+    """The admission facts of the message accepted for this run, never a newer one."""
+    with closing(connect(path)) as db:
+        row = cast(
+            "tuple[MessageSource | None, str | None, int, int, int] | None",
+            db.execute(
+                "SELECT m.source, m.origin, m.reply_to_message_id IS NOT NULL,"
+                " EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id),"
+                " EXISTS (SELECT 1 FROM runs r WHERE r.steered_into = ?)"
+                " FROM messages m WHERE m.run_id = ? AND m.conversation_id = ?"
+                " AND m.role = 'user'",
+                (run.id, run.id, run.conversation_id),
+            ).fetchone(),
+        )
+    if row is None:
+        return None
+    return CurrentChatMessage(row[0], row[1], bool(row[2]), bool(row[3]), bool(row[4]))
 
 
 def message_id_taken(path: Path, message_id: str | None) -> bool:

@@ -69,10 +69,10 @@ final class ChatSessionRaceTests: StaleLoadTestCase {
     }
 
     /// A message maxd accepts while the Done refetch is in flight, and
-    /// the approval card asked during the reply, both survive the stored
-    /// messages replacing the streamed copy (N-A2-1, N-A2-2). The card
-    /// stays under the owner's message, ahead of the final reply, because
-    /// the reply being collected is hidden while the card is asked.
+    /// the approval asked during the reply, both survive the stored
+    /// messages replacing the streamed copy (N-A2-1, N-A2-2). The
+    /// approval was allowed, so its card folds away (task 718) and
+    /// only its state remains.
     func testTheDoneRefetchKeepsAnAcceptedMessageAndTheApprovalCard() async throws {
         let (session, _) = try makeSession()
         session.engineHasQueue = true
@@ -124,9 +124,12 @@ final class ChatSessionRaceTests: StaleLoadTestCase {
         XCTAssertEqual(session.transcript.messages.last?.runState, .queued)
         let ownerID = try uuid(fromHex: String(repeating: "a", count: 32))
         let replyID = try uuid(fromHex: String(repeating: "b", count: 32))
+        // The allowed card folds away (task 718); the approval
+        // itself survives the refetch, as the status check below
+        // shows.
         XCTAssertEqual(
             chatTimelineRows(session.transcript).map(\.id),
-            [.message(ownerID), .approval("a1"), .message(replyID), .message(post.id)]
+            [.message(ownerID), .message(replyID), .message(post.id)]
         )
         XCTAssertEqual(session.transcript.approvals.first?.status, .allowed)
     }

@@ -564,6 +564,7 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// lists no `scheduler_hold`, so the app sends no request and the
     /// contract's 404 probe is not needed (task 448 review, item 3).
     case schedulerHold = "scheduler_hold"
+    case dailyIdeaNotifications = "daily_idea_notifications"
     /// The owner's data: Settings → Privacy's `GET /v1/privacy`,
     /// `GET /v1/privacy/export` and `POST /v1/privacy/erase` routes.
     case dataExport = "data_export"

@@ -75,6 +75,11 @@ final class OptionalResponseFieldsTests: XCTestCase {
     /// field throws here and fails the entry.
     private func rowCheck(_ field: String) -> (() throws -> Bool)? {
         switch field {
+        case "GET /v1/settings/daily-ideas response 200.enabled":
+            return {
+                try JSONDecoder().decode(DailyIdeaNotificationSettings.self, from: Data("{}".utf8))
+                    .enabled == nil
+            }
         case "GET /v1/approvals response 200[].details[].kind",
             "POST /v1/approvals/{approval_id}/decision response 200.details[].kind",
             "GET /v1/runs/{run_id}/events response 200<approval_requested>.details[].kind":
@@ -211,10 +216,11 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 )
             }
         case "GET /v1/version response 200.reply_to",
+            "GET /v1/version response 200.message_source",
             "GET /v1/version response 200.always_allow_site":
-            // VersionOut has no reply_to or always_allow_site property
-            // (tasks 641, 246): the app does not read the flags, so an engine
-            // without them decodes as before.
+            // VersionOut has no reply_to, message_source or always_allow_site
+            // property (tasks 641, 691, 246): the app does not read the flags,
+            // so an engine without them decodes as before.
             return {
                 let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
                 let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
