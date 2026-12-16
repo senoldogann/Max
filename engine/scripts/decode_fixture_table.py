@@ -158,6 +158,9 @@ ROUTES: tuple[Route, ...] = (
     _route("privacy-export", "GET", "/v1/privacy/export", "Void", "void"),
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
     _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
+    _route("feed-prompt", "GET", "/v1/feed/prompt", "FeedPrompt", "json"),
+    _route("feed-prompt-save", "PUT", "/v1/feed/prompt", "FeedPrompt", "json"),
+    _route("feed-generate", "POST", "/v1/feed/generate", "CreatedRun", "json"),
     _route("library", "GET", "/v1/library", "[LibraryItem]", "json"),
     _route("push-preferences", "GET", "/v1/push-preferences", "PushPreferences", "json"),
     _route(
@@ -322,9 +325,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("DELETE", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site removes a hook secret yet"
     ),
-    ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
-    ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
-    ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
     ("GET", "/v1/browser/profiles"): "no MaxKit call site lists browser profiles yet",
     ("POST", "/v1/browser/profiles"): "no MaxKit call site adds a browser profile yet",
     ("PUT", "/v1/browser/profiles/in-use"): (
@@ -500,6 +500,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("feed", "[].status", ("done", "failed", "interrupted")),
     _slot("feed", "[].title_kind", ("prompt", "scheduled")),
     _slot("feed", "[].error_detail.kind", _DETAIL_KINDS),
+    _slot("feed-generate", ".run_state", _RUN_STATES),
     _slot("library", "[].kind", ("file", "media")),
     _slot("library", "[].source", ("you", "max", "web")),
     _slot("push-preferences", ".kinds[].kind", ("approval", "finished", "blocked", "question")),

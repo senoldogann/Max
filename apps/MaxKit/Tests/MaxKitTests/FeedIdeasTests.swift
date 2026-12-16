@@ -72,6 +72,27 @@ final class FeedIdeasTests: XCTestCase {
         }
     }
 
+    // MARK: - Feed prompt card (task 659)
+
+    func testAStoredFeedPromptDecodesAndAnEmptyOneIsNil() throws {
+        let stored = try JSONDecoder().decode(
+            FeedPrompt.self,
+            from: Data(#"{"prompt":"Morning news","updated_at":"2026-12-16T07:00:00+00:00"}"#.utf8)
+        )
+        XCTAssertEqual(stored.prompt, "Morning news")
+        let empty = try JSONDecoder().decode(
+            FeedPrompt.self, from: Data(#"{"prompt":null,"updated_at":null}"#.utf8)
+        )
+        XCTAssertNil(empty.prompt)
+    }
+
+    func testGenerateNeedsANonBlankDraftAndNothingInFlight() {
+        XCTAssertTrue(feedCanGenerate(draft: "News", isSaving: false, isGenerating: false))
+        XCTAssertFalse(feedCanGenerate(draft: "  ", isSaving: false, isGenerating: false))
+        XCTAssertFalse(feedCanGenerate(draft: "News", isSaving: true, isGenerating: false))
+        XCTAssertFalse(feedCanGenerate(draft: "News", isSaving: false, isGenerating: true))
+    }
+
     // MARK: - Feed row model
 
     func testEachFeedStatusHasItsOwnStatusDot() {
