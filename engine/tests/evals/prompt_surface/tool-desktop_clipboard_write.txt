@@ -1,0 +1,20 @@
+{
+  "name": "desktop_clipboard_write",
+  "description": "Deliberately replace plain text on the Mac clipboard. This is not a paste step and does not preserve old contents. Do not copy secrets.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "text": {
+        "maxLength": 4000,
+        "minLength": 1,
+        "title": "Text",
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "title": "_Text",
+    "type": "object"
+  }
+}

@@ -122,3 +122,22 @@ def test_unexpected_start_error_is_not_mislabeled_as_closed_browser(tmp_path: Pa
         assert service.state().phase is None
 
     asyncio.run(scenario())
+
+
+def test_tab_open_reports_a_lesson_tab_for_profile_work(tmp_path: Path) -> None:
+    """PR #418 security review: the Chrome import and sign-in window closed
+    Chrome under an open lesson tab; ``tab_open`` is what they now refuse on."""
+
+    async def scenario() -> None:
+        _, _, opener = _opener()
+        service = TeachService(opener, RecipeStore(tmp_path), frozenset(), LESSON_SECONDS)
+        assert not service.tab_open()
+        lesson = _Lesson("lesson", TeachDraft(), tab=Mock(spec=TeachTab))
+        service._active = lesson  # pyright: ignore[reportPrivateUsage]
+        assert service.tab_open()
+        lesson.tab = None  # stopped: the draft is in review, the tab is gone
+        assert not service.tab_open()
+        async with service._lock:  # pyright: ignore[reportPrivateUsage]
+            assert service.tab_open()
+
+    asyncio.run(scenario())

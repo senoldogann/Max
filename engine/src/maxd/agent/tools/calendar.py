@@ -12,9 +12,11 @@ import re
 from datetime import datetime
 from secrets import token_hex
 from typing import Protocol, cast
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from maxd.agent.local_time import LocalTimeUnavailable, system_zone
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
@@ -62,6 +64,19 @@ def _fenced(body: str) -> str:
     return f"{opening}{safe}{closing}"
 
 
+def _local_zone() -> ZoneInfo | ToolResult:
+    """The Mac's named time zone, or the error saying it cannot be read.
+
+    A named zone, never today's UTC offset: a day on the far side of a
+    daylight-saving change has another offset, and reading it with today's
+    moves its midnight and every label by an hour (task 730).
+    """
+    try:
+        return ZoneInfo(system_zone())
+    except LocalTimeUnavailable as error:
+        return ToolResult(f"The Mac's time zone could not be read: {error}", True)
+
+
 class CalendarTools:
     def __init__(self, gate: Gate, reader: CalendarReader) -> None:
         self._gate = gate
@@ -93,9 +108,9 @@ class CalendarTools:
             args = _Range.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give calendar_events from and to, as ISO dates or datetimes.", True)
-        zone = datetime.now().astimezone().tzinfo
-        if zone is None:  # pragma: no cover - astimezone always sets one
-            return ToolResult("The Mac's time zone could not be read.", True)
+        zone = _local_zone()
+        if isinstance(zone, ToolResult):
+            return zone
         try:
             start, end = parse_range(args.from_, args.to, zone)
         except ValueError as error:
@@ -127,11 +142,10 @@ class CalendarTools:
             return ToolResult(str(error), True)
         except TimeoutError:
             return ToolResult("Reading reminders timed out. Try again.", True)
-        now = datetime.now().astimezone()
-        zone = now.tzinfo
-        if zone is None:  # pragma: no cover - astimezone always sets one
-            return ToolResult("The Mac's time zone could not be read.", True)
-        return ToolResult(_fenced(format_reminders(found, now, zone)), False)
+        zone = _local_zone()
+        if isinstance(zone, ToolResult):
+            return zone
+        return ToolResult(_fenced(format_reminders(found, datetime.now(zone), zone)), False)
 
     async def _refusal(self, run: RunContext, tool: str) -> ToolResult | None:
         decision = await self._gate.check(run, tool, ToolTarget("", tool))

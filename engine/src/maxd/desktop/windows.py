@@ -95,6 +95,9 @@ def live_digest(ax: AX, pid: int) -> str:
 
 def settle(ax: AX, pid: int) -> None:
     """Wait until the app's window stops changing, at most the settle cap."""
+    from maxd.agent.tools.step_timing import note_settle_ms, timing_active
+
+    started = time.perf_counter() if timing_active() else None
     settled = wait_until_settled(
         lambda: live_digest(ax, pid),
         time.sleep,
@@ -102,5 +105,7 @@ def settle(ax: AX, pid: int) -> None:
         SETTLE_INTERVAL_SECONDS,
         SETTLE_CAP_SECONDS,
     )
+    if started is not None:
+        note_settle_ms((time.perf_counter() - started) * 1000)
     if not settled:
         _LOG.info("desktop_settle_capped", extra={"pid": pid})

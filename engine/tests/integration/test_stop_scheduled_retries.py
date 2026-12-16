@@ -71,7 +71,7 @@ class StopCase:
         self.timer = WatchdogGate(patch, 15)
         patch.setattr(run_launch, "ScheduledRetry", RetryProbe)
         patch.setattr(run_stop, "RunLauncher", StopLauncher)
-        patch.setattr(run_stop, "SystemClock", lambda: self.clock)
+        patch.setattr(run_stop, "due_clock", lambda: self.clock.now)
         self.launcher = self.new_launcher()
         self.schedules = ScheduleStore(self.settings.database_path)
         self.schedule = self.schedules.create(

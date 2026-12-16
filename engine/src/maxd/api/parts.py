@@ -8,6 +8,7 @@ from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
 from maxd.approvals.broker import ApprovalBroker
+from maxd.browser.service import BrowserService
 from maxd.browser.teach_service import TeachService
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
@@ -49,6 +50,9 @@ class EngineParts:
     ideas: IdeaGeneration
     mcps: tuple[LocalMcp, ...]
     attachments: AttachmentStore
+    #: The runs' browser, so the owner-started profile routes can close
+    #: its session while they work on the profile itself (task 555).
+    browser: BrowserService
     #: Who holds control of each run; shared with the run's tools through the browser service.
     owner_control: OwnerControl
     #: Who holds each run's event stream; the push notifier reads it.
@@ -67,3 +71,7 @@ class EngineParts:
     #: is left running while its workspace goes (recheck-386-r3). None when no
     #: shell tools are wired (tests).
     kill_shell_jobs: Callable[[], Awaitable[None]] | None = None
+    #: Called on the loop with MEMORY.md's size after an owner save, so
+    #: an oversized save schedules the tidy recheck (task 779). None
+    #: when no memory maintenance is wired (tests).
+    memory_saved: Callable[[int], None] | None = None

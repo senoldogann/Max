@@ -119,6 +119,15 @@ ROUTES: tuple[Route, ...] = (
     _route("schedule-delete", "DELETE", "/v1/schedules/{schedule_id}", "Void", "void"),
     _route("scheduler-hold", "GET", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
+    _route(
+        "message-send-located",
+        "PUT",
+        "/v1/conversations/{conversation_id}/located-messages/{message_id}",
+        "CreatedRun",
+        "json",
+    ),
+    _route("turn-location", "GET", "/v1/turn-location", "TurnLocationSetting", "json"),
+    _route("turn-location-set", "PUT", "/v1/turn-location", "TurnLocationSetting", "json"),
     _route("privacy", "GET", "/v1/privacy", "PrivacySummary", "json"),
     _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
     _route("chrome-history", "GET", "/v1/privacy/chrome-history", "ChromeHistoryStatus", "json"),
@@ -170,6 +179,27 @@ ROUTES: tuple[Route, ...] = (
     _route("device-revoke", "DELETE", "/v1/devices/{device_id}", "Void", "void"),
     _route("device-rename", "PATCH", "/v1/devices/{device_id}", "Void", "void"),
     _route("push-token", "PUT", "/v1/devices/me/push-token", "Void", "void"),
+    _route(
+        "live-activity-start-token",
+        "PUT",
+        "/v1/devices/me/live-activity-start-token",
+        "Void",
+        "void",
+    ),
+    _route(
+        "live-activity-start-token-clear",
+        "DELETE",
+        "/v1/devices/me/live-activity-start-token",
+        "Void",
+        "void",
+    ),
+    _route(
+        "live-activity-run-token",
+        "PUT",
+        "/v1/runs/{run_id}/live-activity-token",
+        "Void",
+        "void",
+    ),
     _route("report", "PUT", "/v1/reports/{id}", "Void", "void"),
     _route("secret-requests", "GET", "/v1/secret-requests", "[SecretRequest]", "json"),
     _route(
@@ -196,6 +226,20 @@ ROUTES: tuple[Route, ...] = (
     _route("settings", "GET", "/v1/settings", "EngineSettingsOut", "json"),
     _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
+    _route(
+        "browser-import-chrome",
+        "POST",
+        "/v1/browser/import-chrome",
+        "ChromeImportResult",
+        "json",
+    ),
+    _route(
+        "browser-sign-in-window",
+        "POST",
+        "/v1/browser/sign-in-window",
+        "SignInWindowResult",
+        "json",
+    ),
     # A card picture's bytes: no JSON body to decode, so the fixture
     # records the status only, as a void route's does (task 626).
     _route("card-picture", "GET", "/v1/media/{media_id}", "Data", "void"),
@@ -241,6 +285,17 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
     ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
     ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
+    ("GET", "/v1/browser/profiles"): "no MaxKit call site lists browser profiles yet",
+    ("POST", "/v1/browser/profiles"): "no MaxKit call site adds a browser profile yet",
+    ("PUT", "/v1/browser/profiles/in-use"): (
+        "no MaxKit call site switches the browser profile in use yet"
+    ),
+    ("PUT", "/v1/browser/profiles/{name}/zoom"): (
+        "no MaxKit call site sets a browser profile's zoom yet"
+    ),
+    ("DELETE", "/v1/browser/profiles/{name}"): (
+        "no MaxKit call site deletes a browser profile yet"
+    ),
 }
 
 
@@ -322,6 +377,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("activity", "[].icon", ("chat", "clock", "alert")),
     _slot("activity", "[].state", ("waiting", "running", "finished", "failed", "interrupted")),
     _slot("activity", "[].engine_title_kind", ("ideas", "memory_tidy")),
+    _slot("activity", "[].outcome_kind", _TEXT_KINDS),
     _slot(
         "activity",
         "[].actions[]",
@@ -473,6 +529,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("secret-requests", "[].status", ("pending", "saved", "cancelled", "expired")),
     _slot("secret-requests", "[].decided_credential_kind", ("bearer", "device_proof")),
     _slot("message-send", ".run_state", _RUN_STATES),
+    _slot("message-send-located", ".run_state", _RUN_STATES),
     _slot("message-edit", ".run_state", _RUN_STATES),
     _slot("message-regenerate", ".run_state", _RUN_STATES),
 )
