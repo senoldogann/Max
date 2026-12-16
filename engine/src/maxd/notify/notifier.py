@@ -35,6 +35,7 @@ from maxd.secret_requests.types import SecretRequest
 from maxd.store import DeviceTokenStore, Run
 from maxd.store.goals import ScheduleStore
 from maxd.store.push_preferences import PushKind, PushPreferenceStore
+from maxd.store.tokens import PushTarget
 
 logger = logging.getLogger(__name__)
 
@@ -325,20 +326,27 @@ class PushNotifier:
 
         return needs_you_count(self._devices.database_path)
 
+    def _push_state(self, kind: PushKind | None) -> tuple[bool, int, list[PushTarget]]:
+        """Read the switch, badge and targets; the caller runs this off the loop."""
+        if kind is not None and not self._preferences.enabled(kind):
+            return False, 0, []
+        return True, self._badge(), self._devices.push_targets()
+
     async def _deliver(
         self,
         build: Callable[[], JsonObject],
         options: PushOptions,
         kind: PushKind | None = None,
     ) -> None:
-        # Building and reading the store happens here, so a store error stays
-        # inside this task and never becomes an unretrieved task exception.
+        # Building and reading the store happens here, off the event loop, so
+        # a store error stays inside this task and never becomes an unretrieved
+        # task exception.
         try:
-            if kind is not None and not self._preferences.enabled(kind):
+            enabled, badge, targets = await asyncio.to_thread(self._push_state, kind)
+            if not enabled:
                 logger.info("push_suppressed", extra={"kind": kind})
                 return
-            payload = with_badge(build(), self._badge())
-            targets = self._devices.push_targets()
+            payload = with_badge(build(), badge)
         except Exception as error:
             logger.warning("push_skipped", extra={"error": type(error).__name__}, exc_info=True)
             return

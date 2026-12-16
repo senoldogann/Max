@@ -18,6 +18,7 @@ The count is the app badge: one number for everything the owner owes an
 answer or a wait to.
 """
 
+import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
@@ -130,6 +131,25 @@ def _questions(database_path: Path) -> list[NeedsYouItem]:
     return items
 
 
+def _later_conversations(db: sqlite3.Connection, chats: Sequence[tuple[str, str]]) -> set[str]:
+    """Chats in ``chats`` (id, since) with a user message after ``since``."""
+    if not chats:
+        return set()
+    values = ", ".join("(?, ?)" for _ in chats)
+    params = tuple(value for pair in chats for value in pair)
+    rows = cast(
+        "list[tuple[str]]",
+        db.execute(
+            f"WITH chats(conversation_id, since) AS (VALUES {values})"
+            " SELECT DISTINCT m.conversation_id FROM messages m"
+            " JOIN chats c ON m.conversation_id = c.conversation_id"
+            " WHERE m.role = 'user' AND m.created_at > c.since",
+            params,
+        ).fetchall(),
+    )
+    return {row[0] for row in rows}
+
+
 def _blocked(database_path: Path) -> list[NeedsYouItem]:
     """The newest run of each chat that stopped on a used-up provider window."""
     with closing(connect(database_path)) as db:
@@ -141,25 +161,19 @@ def _blocked(database_path: Path) -> list[NeedsYouItem]:
                 (MOST_ITEMS,),
             ).fetchall(),
         )
-    newest: dict[str, tuple[str, str, str]] = {}
-    for run_id, conversation_id, created_at in rows:
-        newest.setdefault(conversation_id, (run_id, conversation_id, created_at))
-    errors = RunStore(database_path).terminal_errors([run_id for run_id, _, _ in newest.values()])
+        newest: dict[str, tuple[str, str]] = {}
+        for run_id, conversation_id, created_at in rows:
+            newest.setdefault(conversation_id, (run_id, created_at))
+        errors = RunStore(database_path).terminal_errors([run_id for run_id, _ in newest.values()])
+        blocked: list[tuple[str, str, str, str]] = []
+        for conversation_id, (run_id, created_at) in newest.items():
+            error = errors.get(run_id)
+            if error is not None and error.code in BLOCKED_CODES:
+                blocked.append((conversation_id, run_id, created_at, error.message))
+        later = _later_conversations(db, [(chat, since) for chat, _, since, _ in blocked])
     items: list[NeedsYouItem] = []
-    for conversation_id, (run_id, _, created_at) in newest.items():
-        error = errors.get(run_id)
-        if error is None or error.code not in BLOCKED_CODES:
-            continue
-        with closing(connect(database_path)) as db:
-            later = cast(
-                "tuple[int] | None",
-                db.execute(
-                    "SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'user'"
-                    " AND created_at > ? LIMIT 1",
-                    (conversation_id, created_at),
-                ).fetchone(),
-            )
-        if later is not None:
+    for conversation_id, run_id, created_at, message in blocked:
+        if conversation_id in later:
             continue
         items.append(
             NeedsYouItem(
@@ -167,7 +181,7 @@ def _blocked(database_path: Path) -> list[NeedsYouItem]:
                 kind="blocked",
                 run_id=run_id,
                 conversation_id=conversation_id,
-                title=_cut(error.message),
+                title=_cut(message),
                 since=created_at,
             )
         )

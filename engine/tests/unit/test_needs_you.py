@@ -134,6 +134,30 @@ def test_another_terminal_error_is_not_a_wait(tmp_path: Path) -> None:
     assert read_needs_you(path).count == 0
 
 
+def test_many_blocked_chats_do_not_open_a_connection_each(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _path(tmp_path)
+    conversations = ConversationStore(path)
+    runs = RunStore(path)
+    for index in range(20):
+        chat = conversations.create_conversation(f"Blocked chat {index}")
+        run = runs.create_run(chat.id)
+        assert runs.try_end_run(run.id, Error(code="quota", message="The usage window is used up."))
+    connections = 0
+    real_connect = sqlite3.connect
+
+    def counting(*args: object, **kwargs: object) -> sqlite3.Connection:
+        nonlocal connections
+        connections += 1
+        return real_connect(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(sqlite3, "connect", counting)
+    needs = read_needs_you(path)
+    assert needs.count == 20
+    assert connections <= 4
+
+
 def test_the_list_is_oldest_first(tmp_path: Path) -> None:
     path = _path(tmp_path)
     store = ConversationStore(path)
