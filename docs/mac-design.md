@@ -220,6 +220,8 @@ the page's actions (refresh, filters, create where the page has one); content be
 soft top scroll edge. Rows are bare icons in the 40 pt column (no tiles) or avatars where the screen already has
 them, `rowTitle` over `rowSubtitle`, hairline dividers, hover highlight (`surfaceMuted`) and
 right-click menus for row actions that today hide behind swipe or buttons.
+A row is at least 28 pt tall (`Spacing.macRowMinHeight`, task 670): the 28 pt Mac control size,
+macOS standard density, as a floor under today's taller rows.
 
 - **Activity** is the full timeline the inspector segment summarizes: Today / Yesterday (then
   dates), status icon, title, detail, time, and the same row destinations. The page exists
@@ -323,10 +325,12 @@ action), the dictation model row, and one filled pill to continue; the welcome w
 launcher keep their behavior, only the dress changes.
 
 The connection screens are a spinner with "Starting Max…" until the first connect answers,
-then "Max is not running" or "Max needs an update" as a `MaxStateView` with "Try again",
-centered in the detail column. The offline chat keeps the cached transcript and composer,
-with the status pill showing the disconnected state and its Reconnect action; no toolbar
-appears.
+then "Max is not running" or "Max needs an update" as a `MaxStateView` with a filled "Try again"
+pill, centered in the detail column. The sleeping-mascot avatar sits above the title on the not-running screen only
+(task 665); needs-update keeps the shared state's icon. The offline chat keeps the cached
+transcript and composer, with the status pill showing the disconnected state and its Reconnect
+action; no toolbar appears. The screen tour photographs starting, not-running, needs-update
+and the pairing sheet/prompt (the connection screens pinned by the test-mode fixture).
 
 ## Menu bar
 
@@ -368,6 +372,7 @@ Dark mode follows the appearance setting with the existing dark pairs. The Mac t
 | `Spacing.pageColumnWidth` | 900 | content pages |
 | `Spacing.inspectorWidth` | 420 | inspector panel |
 | `Spacing.composerHeight` | 64 | composer pill |
+| `Spacing.macRowMinHeight` | 28 | Mac content-page list rows, minimum height |
 | `Radius.bubbleMac` | 18 | Mac owner bubble (iOS keeps 22) |
 | `Radius.panel` | 24 | chat list panel, grouped cards (existing `card`) |
 | `Radius.modal` | 28 | settings and onboarding cards |

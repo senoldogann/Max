@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict
 
 from maxd.erase_generation import ERASE_GENERATION
-from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
+from maxd.memory import IDENTITY_MAX_BYTES, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.files import (
     MemoryChangedError,
     MemoryFile,
@@ -79,8 +79,12 @@ def _validate(file: MemoryFile, content: str) -> None:
         raise HTTPException(422, "Use valid UTF-8 text.", headers=_PRIVATE) from error
     if max(submitted, normalized) > _MAX_DOCUMENT_BYTES:
         raise HTTPException(413, "The file must be at most 64 KB.", headers=_PRIVATE)
-    if file == "soul" and not content.strip():
-        raise HTTPException(422, "SOUL.md cannot be empty.", headers=_PRIVATE)
+    if file == "identity" and max(submitted, normalized) > IDENTITY_MAX_BYTES:
+        # IDENTITY.md rides in every prompt, so it has its own cap (review-423).
+        raise HTTPException(413, "IDENTITY.md must be at most 8 KB.", headers=_PRIVATE)
+    if file in ("identity", "soul") and not content.strip():
+        name = "IDENTITY.md" if file == "identity" else "SOUL.md"
+        raise HTTPException(422, f"{name} cannot be empty.", headers=_PRIVATE)
 
 
 def register_memory(

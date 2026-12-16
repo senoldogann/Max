@@ -70,9 +70,10 @@ print(
     f" build {version['engine_build']}; API {version['api_version']}"
 )
 PY
+cmp "$root/IDENTITY.md" "$engine/src/maxd/defaults/IDENTITY.md"
 cmp "$root/SOUL.md" "$engine/src/maxd/defaults/SOUL.md"
 cmp "$root/MEMORY.md" "$engine/src/maxd/defaults/MEMORY.md"
-echo "Both packaged memory templates seeded; no live provider call."
+echo "All packaged memory templates seeded; no live provider call."
 stop_engine || { echo "error: stopping the installed engine" >&2; exit 1; }
 
 # The same bundle again is a no-op: the engine directory is not replaced.

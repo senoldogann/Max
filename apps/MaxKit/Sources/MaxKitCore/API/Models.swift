@@ -466,6 +466,10 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// Whether this Mac can send pushes: nil from an older engine, which
     /// never said, so the phone keeps asking as before.
     public var pushAvailable: Bool?
+    /// Whether this engine serves IDENTITY.md beside Soul and Memory:
+    /// nil from an older engine, which the profile then never asks for
+    /// the identity document (task 540).
+    public var identityFile: Bool?
     /// The optional route families this engine has, in its own words. Absent
     /// from an engine that predates the list, where every one of them is off.
     public var features: [String]?
@@ -473,6 +477,9 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// `attachments` (task 574); nil from an engine without them.
     public var attachmentLimits: AttachmentLimitsOut?
     public var goalHierarchy: Bool?
+    /// Whether a schedule create takes the client's intent `id` (task 761);
+    /// nil from an engine that predates it, which refuses the field.
+    public var scheduleCreateID: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -496,6 +503,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
             AttachmentLimitsOut.self, forKey: .attachmentLimits
         )
         goalHierarchy = try container.decodeIfPresent(Bool.self, forKey: .goalHierarchy)
+        scheduleCreateID = try container.decodeIfPresent(Bool.self, forKey: .scheduleCreateID)
     }
 
     /// Whether the engine lists one optional capability.
@@ -509,9 +517,11 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
         case pushAvailable = "push_available"
+        case identityFile = "identity_file"
         case features
         case attachmentLimits = "attachment_limits"
         case goalHierarchy = "goal_hierarchy"
+        case scheduleCreateID = "schedule_create_id"
     }
 }
 
@@ -590,6 +600,8 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The Privacy screen's Chrome history tick and manual import:
     /// the `…/privacy/chrome-history` routes (task 678).
     case chromeHistory = "chrome_history"
+    /// Live Activity token routes (task 617).
+    case liveActivity = "live_activity"
 }
 
 /// The engine health check.

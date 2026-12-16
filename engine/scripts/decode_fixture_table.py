@@ -179,6 +179,27 @@ ROUTES: tuple[Route, ...] = (
     _route("device-revoke", "DELETE", "/v1/devices/{device_id}", "Void", "void"),
     _route("device-rename", "PATCH", "/v1/devices/{device_id}", "Void", "void"),
     _route("push-token", "PUT", "/v1/devices/me/push-token", "Void", "void"),
+    _route(
+        "live-activity-start-token",
+        "PUT",
+        "/v1/devices/me/live-activity-start-token",
+        "Void",
+        "void",
+    ),
+    _route(
+        "live-activity-start-token-clear",
+        "DELETE",
+        "/v1/devices/me/live-activity-start-token",
+        "Void",
+        "void",
+    ),
+    _route(
+        "live-activity-run-token",
+        "PUT",
+        "/v1/runs/{run_id}/live-activity-token",
+        "Void",
+        "void",
+    ),
     _route("report", "PUT", "/v1/reports/{id}", "Void", "void"),
     _route("secret-requests", "GET", "/v1/secret-requests", "[SecretRequest]", "json"),
     _route(
@@ -265,6 +286,12 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
     ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
     ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
+    ("POST", "/v1/schedules/{schedule_id}/run"): (
+        "no MaxKit call site runs a schedule now yet (task 541)"
+    ),
+    ("GET", "/v1/schedules/{schedule_id}/runs"): (
+        "no MaxKit call site reads a schedule's run history yet (task 541)"
+    ),
     ("GET", "/v1/browser/profiles"): "no MaxKit call site lists browser profiles yet",
     ("POST", "/v1/browser/profiles"): "no MaxKit call site adds a browser profile yet",
     ("PUT", "/v1/browser/profiles/in-use"): (
@@ -462,7 +489,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("goals", "[].status", ("tracking", "active", "done")),
     _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),
-    _slot("memory", ".file", ("soul", "memory")),
+    _slot("memory", ".file", ("soul", "memory", "identity")),
     _slot("browser-teach", ".phase", ("recording", "review", "unsupported")),
     _slot(
         "browser-teach",
@@ -493,6 +520,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
     _slot("permissions", ".full_disk_access", ("granted", "denied")),
+    _slot("permissions", ".esc_stop", ("ready", "needs_input_monitoring", "unavailable")),
     _slot("permissions", ".automation[].status", ("granted", "denied", "not_asked")),
     _slot("policy", ".categories[].id", _CATEGORIES),
     _slot("policy", ".categories[].choice", ("inherit", "allow", "ask", "block")),

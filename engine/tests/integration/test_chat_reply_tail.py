@@ -87,7 +87,18 @@ _RETRY_LINES: list[dict[str, object]] = [
 
 def test_chat_commits_the_final_answer_not_the_longer_retried_partial(tmp_path: Path) -> None:
     """Found by dot's audit of main d7a237a5 (task 783): the stored reply kept "Count: 120"."""
-    asyncio.run(_assert_committed_reply(tmp_path, _RetriedReply(), "Count: 12", tool_calls=0))
+    events = asyncio.run(
+        _assert_committed_reply(tmp_path, _RetriedReply(), "Count: 12", tool_calls=0)
+    )
+    fixture = (
+        Path(__file__).resolve().parents[3]
+        / "apps/MaxKit/Tests/MaxKitTests/Fixtures/text-delta-turn-start.json"
+    )
+    payloads = [json.loads(line[6:]) for line in events.splitlines() if line.startswith("data: ")]
+    assert [payload for payload in payloads if payload["type"] == "text_delta"] == [
+        {"type": "text_delta", "text": "Count: 120"},
+        json.loads(fixture.read_text()),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -109,7 +120,7 @@ def test_chat_commits_only_the_final_text_when_present(
 
 async def _assert_committed_reply(
     tmp_path: Path, provider: _Reply | _RetriedReply, reply: str, tool_calls: int
-) -> None:
+) -> str:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, provider)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
@@ -129,3 +140,4 @@ async def _assert_committed_reply(
         assert events.text.count("event: tool_call") == tool_calls
         history = await client.get(path, headers=headers)
         assert [row["text"] for row in history.json()] == ["Find shoes.", reply]
+        return events.text
