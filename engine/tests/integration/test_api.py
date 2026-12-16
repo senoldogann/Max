@@ -98,6 +98,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "browser_profiles",
                 "chrome_sign_in_import",
                 "scheduler_hold",
+                "daily_idea_notifications",
                 "card_media",
                 "data_export",
                 "run_resume",
@@ -105,6 +106,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "run_artifacts",
                 "permission_request",
                 "library",
+                "memory_changes",
                 "turn_location",
                 "chrome_history",
                 "provider_models",
@@ -117,6 +119,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             "attachment_limits": attachment_limits().model_dump(),
             "goal_hierarchy": True,
             "reply_to": True,
+            "message_source": True,
             "always_allow_site": True,
             "schedule_create_id": True,
         }

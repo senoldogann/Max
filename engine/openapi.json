@@ -2370,6 +2370,53 @@
         "x-max-requires-capability": "needs_you"
       }
     },
+    "/v1/settings/daily-ideas": {
+      "get": {
+        "summary": "Daily Idea Notification Settings",
+        "operationId": "daily_idea_notification_settings_v1_settings_daily_ideas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyIdeaNotificationSettingsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Daily Idea Notification Settings",
+        "operationId": "set_daily_idea_notification_settings_v1_settings_daily_ideas_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyIdeaNotificationSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/ideas": {
       "get": {
         "summary": "List Ideas",
@@ -2583,6 +2630,66 @@
             }
           }
         }
+      }
+    },
+    "/v1/memory-changes": {
+      "get": {
+        "summary": "Recent Changes",
+        "operationId": "recent_changes_v1_memory_changes_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryChangesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-requires-capability": "memory_changes"
       }
     },
     "/v1/permissions": {
@@ -3150,6 +3257,22 @@
       "get": {
         "summary": "Chrome History Status",
         "operationId": "chrome_history_status_v1_privacy_chrome_history_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChromeHistoryStatusOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Chrome History",
+        "operationId": "delete_chrome_history_v1_privacy_chrome_history_delete",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -5708,6 +5831,16 @@
                 "type": "null"
               }
             ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -5759,6 +5892,33 @@
         ],
         "title": "CreatedRun",
         "description": "The run started by posting a message."
+      },
+      "DailyIdeaNotificationSettingsBody": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DailyIdeaNotificationSettingsBody"
+      },
+      "DailyIdeaNotificationSettingsOut": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DailyIdeaNotificationSettingsOut"
       },
       "DecidedCredentialKind": {
         "type": "string",
@@ -6886,6 +7046,135 @@
         "title": "MailReplyItem",
         "description": "One entry of the stored array: a reply to a draft Max saved (task 612).\n\nPosted into the chat that drafted it; the app opens the reply in Mail.\n``sender`` and ``subject`` are the reply's own header words, bounded."
       },
+      "MemoryChangeOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "op": {
+            "type": "string",
+            "title": "Op"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "section_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Before"
+          },
+          "before_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Text"
+          },
+          "after_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Text"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "actor",
+          "op",
+          "section",
+          "section_before",
+          "before_text",
+          "after_text",
+          "source",
+          "reason",
+          "created_at"
+        ],
+        "title": "MemoryChangeOut"
+      },
+      "MemoryChangesOut": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryChangeOut"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changes",
+          "next_before"
+        ],
+        "title": "MemoryChangesOut"
+      },
       "MemoryDocumentOut": {
         "properties": {
           "file": {
@@ -7248,6 +7537,16 @@
         ],
         "title": "MessageOut",
         "description": "One message, as returned by the message routes.\n\n``failure`` is set on a user message whose run ended in error before an\nassistant message was stored, so the chat can say why no reply came."
+      },
+      "MessageSource": {
+        "type": "string",
+        "enum": [
+          "composer",
+          "dictation",
+          "voice",
+          "intent",
+          "share"
+        ]
       },
       "MessageText": {
         "properties": {
@@ -7845,6 +8144,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ReplyToBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageSource"
               },
               {
                 "type": "null"
@@ -9634,6 +9943,11 @@
           "text": {
             "type": "string",
             "title": "Text"
+          },
+          "starts_turn": {
+            "type": "boolean",
+            "title": "Starts Turn",
+            "default": false
           }
         },
         "type": "object",
@@ -10331,6 +10645,11 @@
             "title": "Reply To",
             "default": true
           },
+          "message_source": {
+            "type": "boolean",
+            "title": "Message Source",
+            "default": true
+          },
           "always_allow_site": {
             "type": "boolean",
             "title": "Always Allow Site",
@@ -10353,6 +10672,7 @@
           "attachment_limits",
           "goal_hierarchy",
           "reply_to",
+          "message_source",
           "always_allow_site",
           "schedule_create_id"
         ],
