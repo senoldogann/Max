@@ -45,6 +45,7 @@ from maxd.api.permissions import register_permission_request, register_permissio
 from maxd.api.policy import register_policy
 from maxd.api.privacy import register_privacy
 from maxd.api.providers import register_provider_models
+from maxd.api.push_preferences import register_push_preferences
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
@@ -336,6 +337,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_live_activity_tokens(
         w.protected, LiveActivityTokenStore(w.settings.database_path)
     ),
+    lambda w: register_push_preferences(w.protected, w.settings.database_path),
     lambda w: register_proof_key(w.protected, w.parts.token_store),
     lambda w: register_reports(w.protected, w.settings),
     lambda w: register_privacy(w.protected, w.settings, w.parts),
