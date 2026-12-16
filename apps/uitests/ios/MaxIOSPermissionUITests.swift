@@ -20,6 +20,7 @@ final class MaxIOSPermissionUITests: XCTestCase {
         let app = try await launchPermissions()
         try PermissionFlow.assertRows(in: app)
         try PermissionFlow.assertNoSiteRules(in: app)
+        try PermissionFlow.assertEscStopRow(in: app)
 
         try PermissionFlow.openMenu("send", choice: "inherit", in: app)
         try PermissionFlow.choose("block", in: app)
