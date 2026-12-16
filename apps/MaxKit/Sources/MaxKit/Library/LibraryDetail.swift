@@ -23,12 +23,16 @@ struct LibraryDetail: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var exporter: LibraryExportPreparer
+    /// The viewers' export route (task 923), stable across renders.
+    @State private var viewerExport: LibraryViewerExport
     @State private var picture: CGImage?
     @State private var viewingImage = false
     @State private var viewingVideo = false
     @State private var isSaving = false
     @State private var caption: String?
     @State private var previewLoaded = false
+    /// Viewer export refused (task 923); refusal runs on close.
+    @State private var viewerExportRefused = false
     /// True once the detail itself is gone (late preparations
     /// then clean up instead of leaking).
     @State private var isGone = false
@@ -47,7 +51,9 @@ struct LibraryDetail: View {
         self.loader = loader
         self.onOpenConversation = onOpenConversation
         self.onExportRefused = onExportRefused
-        _exporter = State(initialValue: LibraryExportPreparer(item: item, loader: loader))
+        let exporter = LibraryExportPreparer(item: item, loader: loader)
+        _exporter = State(initialValue: exporter)
+        _viewerExport = State(initialValue: LibraryViewerExport(exporter: exporter) {})
     }
 
     var body: some View {
@@ -75,6 +81,7 @@ struct LibraryDetail: View {
             .frame(minWidth: 420, minHeight: 520)
         #endif
         .task(id: "\(item.id)|\(loader.isAvailable)") { await loadPreview() }
+        .onAppear { viewerExport.onRefused = { viewerExportRefused = true } }
         .onDisappear {
             // Presenting the viewer or the share sheet also fires
             // this; only a real close cleans up.
@@ -86,12 +93,19 @@ struct LibraryDetail: View {
             isGone = true
             exporter.discard()
         }
+        .onChange(of: viewingImage) { _, viewing in
+            if !viewing { refuseAfterViewerClosed() }
+        }
         .onChange(of: viewingVideo) { _, viewing in
             if !viewing { Task { await loadPreview() } }
         }
+        .onChange(of: viewerExportRefused) { _, refused in
+            // Also when refused after the viewer closed by hand.
+            if refused, !viewingImage, !viewingVideo { refuseAfterViewerClosed() }
+        }
         #if os(iOS)
             .fullScreenCover(isPresented: $viewingImage) {
-                MediaViewer(attachment: item.chatAttachment, loader: loader)
+                MediaViewer(attachment: item.chatAttachment, loader: loader, libraryExport: viewerExport)
             }
             .fullScreenCover(isPresented: $viewingVideo) {
                 VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false)
@@ -101,7 +115,7 @@ struct LibraryDetail: View {
             }
         #else
             .sheet(isPresented: $viewingImage) {
-                MediaViewer(attachment: item.chatAttachment, loader: loader)
+                MediaViewer(attachment: item.chatAttachment, loader: loader, libraryExport: viewerExport)
             }
             .sheet(isPresented: $viewingVideo) {
                 VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false)
@@ -262,6 +276,12 @@ struct LibraryDetail: View {
         }
     #endif
 
+    private func refuseAfterViewerClosed() {
+        guard viewerExportRefused else { return }
+        viewerExportRefused = false
+        refuseExport()
+    }
+
     private func loadPreview() async {
         guard loader.isAvailable else {
             picture = nil
@@ -291,10 +311,7 @@ struct LibraryDetail: View {
             refuseExport()
             return nil
         case .unavailable:
-            showCaption(String(
-                localized: "Could not load this item. Try again.",
-                table: "Library", bundle: .module
-            ))
+            showCaption(libraryExportUnavailableText)
             return nil
         }
     }
@@ -381,7 +398,7 @@ struct LibraryDetail: View {
 }
 
 #if os(macOS)
-    private struct LibraryShareAnchor: NSViewRepresentable {
+    struct LibraryShareAnchor: NSViewRepresentable {
         let onMake: (NSView) -> Void
 
         func makeNSView(context: Context) -> NSView {
@@ -395,8 +412,8 @@ struct LibraryDetail: View {
 #endif
 
 #if os(iOS)
-    /// The share sheet; the detail owns and deletes the temp file.
-    private struct LibraryShareSheet: UIViewControllerRepresentable {
+    /// The share sheet; the presenter owns and deletes the temp file.
+    struct LibraryShareSheet: UIViewControllerRepresentable {
         let url: URL
 
         func makeUIViewController(context: Context) -> UIActivityViewController {
