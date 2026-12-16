@@ -17,6 +17,22 @@
         }
       }
     },
+    "Finished." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitti."
+          }
+        }
+      }
+    },
     "Generate" : {
       "localizations" : {
         "en" : {
@@ -61,22 +77,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max ne hakkında yazsın?"
-          }
-        }
-      }
-    },
-    "Finished." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finished."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bitti."
           }
         }
       }
