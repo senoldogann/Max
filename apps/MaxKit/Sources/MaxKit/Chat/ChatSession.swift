@@ -248,7 +248,14 @@ public final class ChatSession {
     @ObservationIgnored var notificationReplyNotices: any NotificationReplyNoticePosting =
         SystemNotificationReplyNotices()
     /// One retry post of a failed reply; nil uses this session's client.
-    @ObservationIgnored var notificationReplySend: ((QueuedNotificationReply) async throws -> Void)?
+    /// The Mac sets the bound-origin send and verified origin (task 936):
+    /// a retry sends only an entry whose origin matches, never through
+    /// another device. Nil origin closure is the iPhone (no origins).
+    @ObservationIgnored public var notificationReplySend: (@MainActor (QueuedNotificationReply) async throws -> Void)?
+    @ObservationIgnored public var notificationReplyOrigin: (@MainActor () -> String?)?
+    /// Failed replies whose chat is not open (task 936): copy/dismiss
+    /// stay reachable when that chat is gone, never a send elsewhere.
+    var orphanedFailedReplies: [QueuedNotificationReply] = []
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?

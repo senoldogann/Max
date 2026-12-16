@@ -37,6 +37,13 @@ extension ApprovalNotifier {
         replies.onChange = { [weak session] delivered in
             session?.showNotificationReplies(delivered: delivered)
         }
+        // Manual retry keeps its origin (task 936): verified-origin
+        // check plus this bound client, never another device row.
+        session?.notificationReplyOrigin = { [weak self] in self?.notificationConnection.origin }
+        session?.notificationReplySend = { [weak self] reply in
+            guard let self else { throw URLError(.notConnectedToInternet) }
+            try await sendBoundReply(reply)
+        }
     }
 
     /// A click on a finished run's banner or on a reply notice: the reply
