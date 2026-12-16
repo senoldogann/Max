@@ -7,12 +7,14 @@ import SwiftUI
 /// separate "Clear reply" button.
 struct ReplyChip: View {
     let target: ChatReplyTarget
+    /// Where the quoted card's picture loads from (task 890).
+    var images: CardImageLoader? = nil
     let onClear: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             if target.quote.itemTitle != nil {
-                ReplyThumbnail(quote: target.quote, size: 36)
+                ReplyThumbnail(quote: target.quote, images: images, size: 36)
             } else {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(MaxTheme.ColorToken.surfaceMuted.color)
@@ -73,21 +75,25 @@ func replyChipTitle(_ quote: ChatReplyQuote) -> String {
     return "\(title) · \(price)"
 }
 
-/// The small square a chip or a quote shows for a card: the site's initial
-/// on `surfaceMuted`, as the card tile draws it until it carries an image.
+/// The small square a chip or a quote shows for a card (task 890): the
+/// shared `CardPicture` at thumbnail size — the card's photo, its site
+/// icon, or its kind's outline icon, never a letter. The frame is fixed
+/// from the first frame, so nothing jumps while the picture loads.
 struct ReplyThumbnail: View {
     let quote: ChatReplyQuote
+    let images: CardImageLoader?
     let size: CGFloat
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(MaxTheme.ColorToken.surfaceMuted.color)
-            .overlay(
-                Text(verbatim: quote.initial)
-                    .font(MaxTheme.TextStyle.caption.font.weight(.semibold))
-                    .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
-            )
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        CardPicture(
+            imageID: quote.imageID, kind: quote.cardKind, images: images,
+            iconSize: (size * 0.45).rounded()
+        )
+        // A new target in the same chip must not keep the old card's
+        // picture while its own loads.
+        .id("\(quote.imageID ?? "")|\(quote.cardKind.storedName)")
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityHidden(true)
     }
 }

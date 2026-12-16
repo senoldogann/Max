@@ -207,8 +207,14 @@ public func chatStatusLine(
     guard transcript.isRunning, let tool = transcript.activeToolName,
         let text = liveToolText(forTool: tool, host: transcript.browserHost, locale: locale)
     else { return nil }
+    // The words stay while a visible card waits (decision 3317), but the
+    // shimmer stops: Max is paused for the owner, not working (task 918).
+    let waitsOnOwner =
+        transcript.hasPendingApproval || transcript.hasPendingSecretRequest
+        || transcript.hasPendingHelp
     return ChatStatusLine(
-        text: text, needsApproval: false, scrollsToPendingCard: false, isRunActive: true)
+        text: text, needsApproval: false, scrollsToPendingCard: false,
+        isRunActive: !waitsOnOwner)
 }
 
 /// The waiting-on-the-owner line on its own, for a status surface that

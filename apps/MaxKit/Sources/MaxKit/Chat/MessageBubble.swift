@@ -13,13 +13,13 @@ import SwiftUI
 /// after another (`ReplyBubbleSplitter`), at the paragraph gap so
 /// they read as one continuous text. The stored message stays one;
 /// the menu and VoiceOver act on the whole. A reply that just
-/// completed pops in part by part, the typing dots standing in for
+/// completed lands softly with a small pop (`BubbleArrivalModifier`,
+/// task 907) and shows part by part, the typing dots standing in for
 /// each part still to come; history and Reduce Motion show every
-/// part at once.
+/// part at once, at rest.
 public struct MessageBubble: View {
 
     @Environment(\.accessibilityReduceMotion) var reduceMotion
-    @State private var popped = false
     /// How many parts a live arrival has shown so far.
     @State private var visibleParts = 1
     /// The appearance store, when an app root injected one; previews and
@@ -59,6 +59,9 @@ public struct MessageBubble: View {
     /// A further part just showed during a live arrival, by index, so the
     /// screen can scroll its top into view.
     private let onPartRevealed: (Int) -> Void
+    /// The live-arrival bubble is on screen, so the screen's
+    /// appearance window does not retire it unseen (task 907).
+    private let onArrivalAppeared: () -> Void
     /// The message actions: the row under a reply's text, or beside
     /// the owner's bubble on the Mac; nil for a message with none.
     let hoverActions: MessageHoverActions?
@@ -86,6 +89,7 @@ public struct MessageBubble: View {
         onChooseQuestion: @escaping (AskQuestion, QuestionOption) -> Void = { _, _ in },
         onPopped: @escaping () -> Void = {},
         onPartRevealed: @escaping (Int) -> Void = { _ in },
+        onArrivalAppeared: @escaping () -> Void = {},
         hoverActions: MessageHoverActions? = nil,
         onSwipeReply: (() -> Void)? = nil,
         onGoToOriginal: ((UUID) -> Void)? = nil
@@ -100,6 +104,7 @@ public struct MessageBubble: View {
         self.onChooseQuestion = onChooseQuestion
         self.onPopped = onPopped
         self.onPartRevealed = onPartRevealed
+        self.onArrivalAppeared = onArrivalAppeared
         self.hoverActions = hoverActions
         self.hasHoverActions = hoverActions != nil
         self.hasHoverReply = hoverActions?.reply != nil
@@ -179,17 +184,16 @@ public struct MessageBubble: View {
         .contentShape(Rectangle())
         .modifier(ReplySwipeGate(enabled: onSwipeReply != nil) { onSwipeReply?() })
         .onHover { bubbleHovered = $0 }
-        .scaleEffect(popsIn && !popped && !reduceMotion ? 0.85 : 1)
-        .opacity(popsIn && !popped ? 0 : 1)
-        .onAppear {
-            guard popsIn, !popped else { return }
-            withAnimation(.spring(duration: 0.35)) { popped = true }
-        }
+        // The soft arrival pop (task 907), only for a reply that just
+        // completed live; the modifier and `BubbleArrival` keep
+        // history, scrolling and Reduce Motion at rest.
+        .modifier(BubbleArrivalModifier(isLiveArrival: popsIn))
+        .onAppear { if popsIn { onArrivalAppeared() } }
         .task(id: message.id) { await revealParts() }
         .onDisappear {
-            // Leaving mid-arrival ends it: coming back is history, and
-            // history shows every part at once.
-            if popsIn, shownParts < parts.count { onPopped() }
+            // Leaving ends the arrival: coming back is history, and
+            // history neither pops nor waits on typing dots.
+            if popsIn { onPopped() }
         }
         // A card and an option are their own buttons, so a bubble that carries
         // items keeps its children separate; the text parts are their own
@@ -211,7 +215,9 @@ public struct MessageBubble: View {
             let next = parts[visibleParts]
             try? await Task.sleep(for: ReplyBubbleSplitter.revealDelay(forPartOfLength: next.count))
             if Task.isCancelled { return }
-            withAnimation(.spring(duration: 0.35)) { visibleParts += 1 }
+            withAnimation(.spring(duration: BubbleArrival.durationSeconds)) {
+                visibleParts += 1
+            }
             onPartRevealed(visibleParts - 1)
         }
         onPopped()
@@ -269,7 +275,7 @@ public struct MessageBubble: View {
             // tapping it scrolls to the original (task 275).
             if index == 0, let quote = message.replyQuote {
                 ReplyQuoteView(
-                    quote: quote, foreground: foregroundColor,
+                    quote: quote, foreground: foregroundColor, images: cardImages,
                     onTap: quote.deleted ? nil : quote.targetID.flatMap { id in
                         onGoToOriginal.map { go in { go(id) } }
                     }

@@ -160,15 +160,16 @@ def _done(suffix: str, make: Callable[[bytes | None], bytes]) -> Transform:
     return transform
 
 
-def _check_resolved(place: Place) -> None:
-    """The resolved place must still be an office file (task 887).
+def _check_resolved(place: Place, suffix: str) -> None:
+    """The resolved place must carry the planned writer's suffix (tasks 887, 913).
 
-    A link or alias can land on a path whose suffix is not docx/xlsx/pptx;
-    that is refused before any write, so a committed write can never turn
-    into a failure when its result item is built afterwards.
+    A link or alias can land on a path whose suffix is not docx/xlsx/pptx,
+    or on another office suffix than the one the writer was picked from;
+    both are refused before any preview or write, so the bytes written and
+    the result item's format always name the same format.
     """
-    if place.path.suffix.lower() not in office.OFFICE_SUFFIXES:
-        raise OfficeError(f"{place.path} is not a .docx, .xlsx or .pptx file.")
+    if place.path.suffix.lower() != suffix:
+        raise OfficeError(f"{place.path} is not a {suffix} file.")
 
 
 async def office_file(
@@ -197,7 +198,7 @@ async def office_file(
 
     def preview(place: Place) -> Callable[[], Preview]:
         def run_preview() -> Preview:
-            _check_resolved(place)
+            _check_resolved(place, suffix)
             return preview_transform(
                 place.path,
                 sized,
@@ -214,7 +215,7 @@ async def office_file(
         expected = previewed.expected if previewed is not None else None
 
         def change_file(guard: CallGuard) -> str:
-            _check_resolved(place)
+            _check_resolved(place, suffix)
             summary = transform_file(place.path, sized, create, journal, guard, marks, expected)
             done.append((place.path, summary))
             return (

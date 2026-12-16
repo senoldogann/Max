@@ -27,17 +27,41 @@ public struct AppearanceSettingsScreen: View {
 
     // MARK: - Controls both layouts share
 
-    /// The chat theme swatches.
+    /// The chat theme swatches, the quick choices. Picking one clears
+    /// any custom bubble color, and while a custom color is in effect
+    /// no swatch wears the selected ring.
     var chatThemeSwatches: some View {
         swatchRow(
             choices: MaxTheme.ChatSwatch.allCases,
-            selected: store.settings.chatTheme,
+            selected: store.settings.customBubbleColor == nil
+                ? store.settings.chatTheme : nil,
             title: { $0.title },
             fill: { Color(pair: $0.bubble) },
             identifier: { "appearance-theme-\($0.rawValue)" }
         ) { swatch in
             store.settings.chatTheme = swatch
+            store.settings.customBubbleColor = nil
         }
+    }
+
+    /// Any bubble color, from the system picker (task 906). It starts
+    /// from the color in effect, so opening it never jumps; every pick
+    /// writes the store at once and the preview and chat recolor, with
+    /// the bubble text following by the contrast rule.
+    var customBubbleColorPicker: some View {
+        ColorPicker(
+            selection: Binding(
+                get: {
+                    store.settings.customBubbleColor.map { Color(hex: $0) }
+                        ?? Color(pair: store.settings.chatTheme.bubble)
+                },
+                set: { store.settings.customBubbleColor = $0.srgbHex }
+            ),
+            supportsOpacity: false
+        ) {
+            Text(localized("Custom bubble color", table: "Appearance"))
+        }
+        .accessibilityIdentifier("appearance-bubble-color-picker")
     }
 
     /// The message bubble styles as a segmented control (task 805): the
@@ -57,13 +81,10 @@ public struct AppearanceSettingsScreen: View {
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 6)
-                        .background {
-                            if store.settings.messageBubbles == style {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(MaxTheme.ColorToken.surface.color)
-                                    .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
-                            }
-                        }
+                        .maxSegmentSelection(
+                            selected: store.settings.messageBubbles == style,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
                         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -76,9 +97,9 @@ public struct AppearanceSettingsScreen: View {
         }
         .padding(2)
         .frame(width: expands ? nil : 252)
-        .background(
-            MaxTheme.ColorToken.surfaceMuted.color,
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .maxGlassSurface(
+            RoundedRectangle(cornerRadius: 10, style: .continuous),
+            fill: .surfaceMuted, interactive: false, fallbackShadow: false
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("appearance-message-bubbles")
@@ -140,7 +161,7 @@ public struct AppearanceSettingsScreen: View {
     /// and a check (`docs/mac-design.md` step 7).
     private func swatchRow<Choice: Hashable>(
         choices: [Choice],
-        selected: Choice,
+        selected: Choice?,
         title: @escaping (Choice) -> String,
         fill: @escaping (Choice) -> Color,
         identifier: @escaping (Choice) -> String,
