@@ -24,6 +24,7 @@ from maxd.store.goals import ScheduleStore
 from maxd.store.live_activity_tokens import LiveActivityTokenStore
 from maxd.store.push_preferences import PushPreferenceStore
 from support.push_fixture import DEVICE_A, RecordingSender, Sent, wait_sends
+from support.push_fixture import alerts as visible_alerts
 
 NOW = 1_000_000
 START = "start-token"
@@ -48,8 +49,8 @@ class Harness:
         return [s for s in self.sender.sent if s[2].push_type == "liveactivity"]
 
     def alerts(self) -> list[Sent]:
-        """Visible alerts only; silent background wake-ups (task 407) ride beside them."""
-        return [s for s in self.sender.sent if s[2].push_type == "alert"]
+        """Visible alert pushes; background wake-ups (task 407) ride beside them."""
+        return visible_alerts([s for s in self.sender.sent if s[2].push_type != "liveactivity"])
 
     def events(self) -> list[object]:
         return [cast(JsonObject, s[3]["aps"])["event"] for s in self.activity()]
@@ -263,8 +264,7 @@ def test_conversation_delete_removes_activity_rows(tmp_path: Path) -> None:
     run = h.new_run()
     h.tokens.set_activity_token(h.device_id, run.id, UPDATE, "sandbox")
     assert h.runs.try_end_run(run.id, Error("interrupted", "Stopped"))
-    assert run.conversation_id is not None
     result = delete_conversation(
-        h.settings.database_path, tmp_path / "attachments", run.conversation_id
+        h.settings.database_path, tmp_path / "attachments", run.require_conversation_id()
     )
     assert result == "deleted" and h.tokens.activity_rows() == []

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from maxd.api.auth import require_device_token
 from maxd.approvals.broker import ApprovalBroker
+from maxd.approvals.full_text import supports_full_text
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetailKind,
@@ -35,6 +36,18 @@ class ApprovalDetailOut(ResponseModel):
     #: ``command`` rows chunk a shell command; notifications read this,
     #: never the label (review-424-r3). Additive.
     kind: ApprovalDetailKind = "detail"
+
+
+class ApprovalFullTextRowOut(ResponseModel):
+    """Text the owner approves verbatim (task 361), beside ``details``
+    (whose matching row keeps its excerpt); sent only to a client
+    declaring ``X-Max-Capabilities: approval-full-text``."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    label: str
+    value: str
+    sensitive: bool = False
 
 
 class ApprovalTitleArgsOut(ResponseModel):
@@ -82,6 +95,10 @@ class ApprovalOut(ResponseModel):
     title_args: ApprovalTitleArgsOut = ApprovalTitleArgsOut()
     icon: ApprovalIcon = "generic"
     details: list[ApprovalDetailOut] = []  # noqa: RUF012 - pydantic copies the default
+    #: Verbatim text rows (task 361); omitted unless declared, never null.
+    full_text: list[ApprovalFullTextRowOut] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     #: The "Always allow this site" offer (task 246): the exact
     #: ``scheme://host`` a rule would name, null when the card carries
     #: no offer. Additive optional; listed in optional-response-fields.
@@ -112,11 +129,21 @@ class ApprovalFilter(BaseModel):
     limit: int = Field(default=30, ge=1, le=100)
 
 
+def approval_out_for_client(out: ApprovalOut, supported: bool) -> ApprovalOut:
+    """``full_text`` only for a client that declared it (task 361)."""
+    return out if supported else out.model_copy(update={"full_text": None})
+
+
 def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
     @router.get("/v1/approvals")
-    def list_approvals(query: Annotated[ApprovalFilter, Query()]) -> list[ApprovalOut]:
+    def list_approvals(
+        query: Annotated[ApprovalFilter, Query()], request: Request
+    ) -> list[ApprovalOut]:
+        # full_text only for a declaring client (task 361); an older
+        # app never sees it and keeps today's excerpt row.
+        supported = supports_full_text(request.headers)
         return [
-            ApprovalOut.model_validate(approval)
+            approval_out_for_client(ApprovalOut.model_validate(approval), supported)
             for approval in broker.store.list(query.status, query.limit)
         ]
 
@@ -164,4 +191,6 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
             ) from None
         if decided is None:
             raise HTTPException(409, detail="This approval is no longer pending.")
-        return ApprovalOut.model_validate(decided)
+        return approval_out_for_client(
+            ApprovalOut.model_validate(decided), supports_full_text(request.headers)
+        )

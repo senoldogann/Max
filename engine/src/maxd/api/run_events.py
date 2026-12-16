@@ -9,8 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import EventSourceResponse
 from fastapi.sse import ServerSentEvent
 
+from maxd.api.approval_events import ApprovalRequestedEvent
 from maxd.api.auth import device_sessions, require_device_token
 from maxd.api.responses import RunEventOut, StartedEvent, run_event_from_json
+from maxd.approvals.full_text import supports_full_text
 from maxd.run_watchers import RunWatchers
 from maxd.settings import Settings
 from maxd.store import RunStore
@@ -62,6 +64,7 @@ async def _stream_run_events(
     revoked: asyncio.Event,
     include_started: bool,
     watchers: RunWatchers,
+    full_text_supported: bool = False,
 ) -> AsyncIterator[tuple[int | None, RunEventOut]]:
     """Yield persisted events after ``last_event_id``, then new ones live.
 
@@ -92,7 +95,12 @@ async def _stream_run_events(
                 if event.type in INTERNAL_TYPES:
                     sent_id = event.id
                     continue
-                yield event.id, run_event_from_json(event.data)
+                parsed = run_event_from_json(event.data)
+                if isinstance(parsed, ApprovalRequestedEvent) and not full_text_supported:
+                    # An older app never sees full_text and keeps the
+                    # excerpt row it shows today (task 361).
+                    parsed.full_text = None
+                yield event.id, parsed
                 sent_id = event.id
                 if event.type in TERMINAL_TYPES:
                     watchers.delivered(run_id)
@@ -171,6 +179,7 @@ def register_run_events(
                 revoked,
                 include_started,
                 watchers,
+                supports_full_text(request.headers),
             ):
                 yield ServerSentEvent(
                     data=event,

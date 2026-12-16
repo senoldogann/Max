@@ -306,11 +306,8 @@ class RunLauncher(LauncherEntries):
             ),
             kind,
         )
-        # A memory background run is never owner-visible work, so it has no activity.
-        if (notify := self._broker.notify) is not None and kind not in (
-            "memory_reflection",
-            "memory_review",
-        ):
+        # Reflection runs reach ``_spawn_task`` directly: owner-invisible, never eligible.
+        if (notify := self._broker.notify) is not None:
             notify.live_activity_spawned(run, kind, owner_visible)
         return task
 
