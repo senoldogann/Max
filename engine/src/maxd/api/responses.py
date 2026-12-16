@@ -19,6 +19,7 @@ from maxd.api.reply_out import ReplyToOut
 from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
+from maxd.live.help import HelpKind, HelpStatus
 from maxd.providers.base import ErrorCode
 from maxd.response_model import ResponseModel
 from maxd.rich_items import MessageItem, SkillProposalCard
@@ -27,6 +28,7 @@ from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
+from maxd.turn_location import TurnLocation
 
 
 class ConversationOut(ResponseModel):
@@ -87,8 +89,8 @@ ActiveRunState = Literal["queued", "running"]
 class MessageAttachmentOut(BaseModel):
     """One stored file a message carries.
 
-    ``width`` and ``height`` are set for an image and null for a PDF or a
-    text file, which have no dimensions to show.
+    ``width`` and ``height`` are set for an image and null for a PDF, a text
+    file or a video (task 574), which have no dimensions the engine reads.
     """
 
     id: str
@@ -97,6 +99,27 @@ class MessageAttachmentOut(BaseModel):
     byte_size: int
     width: int | None
     height: int | None
+
+
+class TurnLocationOut(ResponseModel):
+    """The approximate location a turn carried, as the apps read it (task 460).
+
+    A separate model from :class:`maxd.turn_location.TurnLocation`, which a
+    request body reads: a response model is never read from a request.
+    """
+
+    latitude: float
+    longitude: float
+    accuracy_m: float | None
+
+
+def location_out(location: TurnLocation | None) -> TurnLocationOut | None:
+    """The response form of a stored location, or ``None`` for none."""
+    if location is None:
+        return None
+    return TurnLocationOut(
+        latitude=location.latitude, longitude=location.longitude, accuracy_m=location.accuracy_m
+    )
 
 
 class MessageOut(ResponseModel):
@@ -141,6 +164,10 @@ class MessageOut(ResponseModel):
     #: The message, card or option this owner message replies to, resolved
     #: (task 641); omitted unless the message is a reply.
     reply_to: ReplyToOut | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The phone's approximate location this turn carried (task 460),
+    #: omitted on every message sent without one, so an old app reads
+    #: the same bytes. Behind the `turn_location` version feature.
+    location: TurnLocationOut | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CreatedRun(BaseModel):
@@ -169,7 +196,7 @@ class StoppedRunsOut(BaseModel):
     stopped: list[str]
 
 
-class AttachmentLimitsOut(BaseModel):
+class AttachmentLimitsOut(ResponseModel):
     """The composer attachment limits this engine enforces.
 
     The apps read these instead of keeping their own copy, so a limit changes
@@ -178,6 +205,8 @@ class AttachmentLimitsOut(BaseModel):
     """
 
     max_per_message: int
+    #: The non-video files of one message, together; videos total apart
+    #: against ``video_max_bytes`` (task 574).
     max_message_bytes: int
     max_message_pdf_pages: int
     max_upload_bytes: int
@@ -188,6 +217,11 @@ class AttachmentLimitsOut(BaseModel):
     pdf_max_pages: int
     text_max_bytes: int
     text_suffixes: list[str]
+    #: A video's size, and the media types one is stored as (task 574).
+    #: The defaults keep the fields additive: an app built against an
+    #: engine without them reads no video support instead of failing.
+    video_max_bytes: int = 0
+    video_media_types: list[str] = Field(default_factory=list)
 
 
 class VersionOut(ResponseModel):
@@ -222,12 +256,49 @@ class VersionOut(ResponseModel):
     #: The message POST and PUT take ``reply_to`` (task 641). An app sends
     #: it only when this is true: an older engine refuses unknown fields.
     reply_to: bool = True
+    #: The decision POST takes ``always_allow_site`` (task 246). An app sends
+    #: it only when this is true: an older engine refuses unknown fields.
+    always_allow_site: bool = True
 
 
 class HealthOut(BaseModel):
     """The engine health check."""
 
     status: str
+
+
+class CopiedFileOut(ResponseModel):
+    """One file a sign-in import copied: its name and size, never contents."""
+
+    name: str
+    byte_size: int
+
+
+class ChromeImportOut(ResponseModel):
+    """What importing the owner's Chrome sign-ins did.
+
+    ``readable_cookies`` is how many cookies Max's Chrome could read
+    back from the profile after the copy — the check that ends the
+    import. Cookie values are never part of it.
+    """
+
+    source_profile: str
+    readable_cookies: int
+    copied: list[CopiedFileOut]
+    staging_left: str | None = None
+
+
+class SignInWindowOut(ResponseModel):
+    """Whether the sign-in window's Chrome took Max's profile.
+
+    ``opened`` is true only once that Chrome holds the profile; when the
+    bounded wait for its lock runs out, ``opened`` is false and ``reason``
+    names why (``window_hold_timeout``) instead of claiming a window that
+    may never have started (task 555, PR #418 follow-up).
+    """
+
+    opened: bool
+    reason: str | None = None
 
 
 class TextDeltaEvent(BaseModel):
@@ -359,6 +430,21 @@ class SecretResolvedEvent(ResponseModel):
     entry_ref: str | None = None
 
 
+class HelpRequestedEvent(BaseModel):
+    """The run paused at a step only the owner may pass (task 249).
+    The kind only: no page text rides in this event."""
+
+    type: Literal["help_requested"]
+    request_id: str
+    kind: HelpKind
+
+
+class HelpResolvedEvent(BaseModel):
+    type: Literal["help_resolved"]
+    request_id: str
+    status: HelpStatus
+
+
 class StartedEvent(BaseModel):
     type: Literal["started"]
 
@@ -376,6 +462,8 @@ RunEventOut = Annotated[
     | StepRefusedEvent
     | SecretRequestedEvent
     | SecretResolvedEvent
+    | HelpRequestedEvent
+    | HelpResolvedEvent
     | StartedEvent,
     Field(discriminator="type"),
 ]

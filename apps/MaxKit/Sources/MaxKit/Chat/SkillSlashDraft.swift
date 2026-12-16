@@ -83,12 +83,30 @@ enum PendingChatRoute: Equatable, Sendable {
     case literal
     case queued
     case legacy
+    /// A send claiming uploaded attachments: the create-message
+    /// POST with the attachment ids and the stable message id,
+    /// never the queued PUT or the legacy post, which would send
+    /// the text without its files.
+    case attachments
 }
 
 func pendingChatRoute(
-    _ post: PendingChatSend, held: Set<UUID>, queueSupported: Bool, skillsSupported: Bool?
+    _ post: PendingChatSend, held: Set<UUID>, queueSupported: Bool, skillsSupported: Bool?,
+    attachmentsSupported: Bool? = nil
 ) -> PendingChatRoute? {
     guard !isRecovered(post, held: held), post.phase != .review else { return nil }
+    if post.hasAttachments {
+        // Only an engine listing `attachments` may claim the ids:
+        // an older one would ignore them and answer without the
+        // files. Unknown holds the entry until a version answer;
+        // known-absent is held for review by the session. A slash
+        // send never carries attachments, so one that claims both
+        // is not posted at all.
+        guard post.slash == nil, attachmentsSupported == true,
+            post.phase.mayPost(queueSupported: true)
+        else { return nil }
+        return .attachments
+    }
     switch post.slash {
     case .skill(let invocation):
         return skillsSupported == true ? .skill(invocation) : nil
@@ -101,4 +119,21 @@ func pendingChatRoute(
               post.phase.mayPost(queueSupported: queueSupported) else { return nil }
         return queueSupported ? .queued : .legacy
     }
+}
+
+/// The route the flush may take now. An attachment post routes on
+/// the `attachments` capability alone, independent of the queue:
+/// before a version answer names the queue (`queueSupported` nil)
+/// only it may go, never a legacy post chosen for want of an
+/// answer.
+func flushablePendingChatRoute(
+    _ post: PendingChatSend, held: Set<UUID>, queueSupported: Bool?,
+    skillsSupported: Bool?, attachmentsSupported: Bool?
+) -> PendingChatRoute? {
+    let route = pendingChatRoute(
+        post, held: held, queueSupported: queueSupported ?? false,
+        skillsSupported: skillsSupported, attachmentsSupported: attachmentsSupported
+    )
+    if queueSupported == nil, route != .attachments { return nil }
+    return route
 }

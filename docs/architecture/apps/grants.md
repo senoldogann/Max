@@ -4,11 +4,15 @@ Part of [Max architecture: apps](../apps.md).
 
 ## Mac packaging and permissions
 
-- **Grants:** Accessibility, Screen Recording, Automation per scripted app, and Full Disk Access to read
-  Messages (task 611). Input Monitoring only if an event tap is
+- **Grants:** Accessibility, Screen Recording, Automation per scripted app, Full Disk Access to read
+  Messages (task 611), and Calendar and Reminders (task 440). MaxAgent carries the
+  `com.apple.security.personal-information.calendars` entitlement: under the hardened
+  runtime macOS shows no EventKit prompt without it, for Reminders as well as Calendar. Input Monitoring only if an event tap is
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
   process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
-  endpoint and links to the matching System Settings pane. Refresh uses preflight checks only, without prompts.
+  endpoint and links to the matching System Settings pane. Refresh uses preflight checks only, without prompts;
+  the one prompt is setup's Calendar/Reminders “Allow…” row, through the Mac-only
+  `POST /v1/permissions/request`.
   Messages is the one scripted Apple Events target (to send an iMessage): its Automation row is read with
   `AEDeterminePermissionToAutomateTarget` without asking, and left out while Messages is not running, because
   macOS cannot answer for a closed app. `full_disk_access` is probed by opening `chat.db` (or the TCC database

@@ -7,7 +7,6 @@ erased. Every test builds ``Settings(data_dir=tmp_path)``.
 """
 
 import asyncio
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -97,8 +96,8 @@ def _pending_retry(settings: Settings) -> None:
     assert record is not None
     RunStore(settings.database_path).interrupt_run(record.id, INTERRUPTED_MESSAGE)
     note = resume_note(summarize_cut_off([Error("interrupted", INTERRUPTED_MESSAGE)]))
-    due = datetime.now(UTC) - timedelta(seconds=1)
-    assert claim_scheduled_retry(settings.database_path, record.id, note, due)
+    # Due before the launcher's pinned clock (task 781), not the wall clock.
+    assert claim_scheduled_retry(settings.database_path, record.id, note, NOW)
 
 
 def test_a_scheduled_retry_waits_for_the_erase_and_fires_after(tmp_path: Path) -> None:
@@ -127,6 +126,8 @@ def test_a_scheduled_retry_waits_for_the_erase_and_fires_after(tmp_path: Path) -
 class _Chrome:
     def __init__(self) -> None:
         self.starts = 0
+        # Read by the service before a launch since task 555 (PR #418).
+        self.is_started = False
 
     async def start(self) -> None:
         self.starts += 1

@@ -42,6 +42,7 @@ from maxd.desktop.service import (
     hard_denied,
     whole_app_identity,
 )
+from maxd.desktop.sight import Picture
 from maxd.desktop.types import (
     bundle_of,
     config_readiness_error,
@@ -165,6 +166,17 @@ class MacDriver:
         self._next_key = walk.next_key
         return Snapshot(bundle, pid, node, walk.truncated)
 
+    def model_picture(self, snapshot: Snapshot, *, read_text: bool) -> Picture:
+        from maxd.desktop.sight_native import capture_focused_window
+
+        ax, _, _, apps, frontmost = self._interfaces()
+        running = self._target_app(apps, frontmost, snapshot)
+        if not same_bundle(bundle_of(running), snapshot.app):
+            raise DesktopError(DESKTOP_TARGET_CHANGED)
+        return capture_focused_window(
+            ax, snapshot, self._keys.get, self._data_dir, read_text=read_text
+        )
+
     def _wake(self, ax: AX, root: object, pid: int) -> None:
         """First look at an app: ask Electron to build its AX tree."""
         if pid in self._woken:
@@ -198,10 +210,14 @@ class MacDriver:
             raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
         require_not_max(front, target)
         plan = plan_focus("focus", bundle, front.bundle_id if front else None)
-        if not activate(apps, frontmost, target, settle_s, time.monotonic, sleep, self._home):
-            raise DesktopError(f"{bundle} could not be brought forward. Look again before acting.")
+        # Only remember the owner's app when this step moves focus, and
+        # remember it before waiting: activation is asynchronous and may land
+        # only after the wait stopped, and the batch's give-back still has to
+        # know whose app was in front (M44).
         moved = front is not None and plan.restore_to is not None
         self._restore_to = (front, bundle) if moved and front is not None else None
+        if not activate(apps, frontmost, target, settle_s, time.monotonic, sleep, self._home):
+            raise DesktopError(f"{bundle} could not be brought forward. Look again before acting.")
         return bundle
 
     def focus(self, app: str) -> str:
@@ -294,17 +310,18 @@ class MacDriver:
             raise DesktopError("This Mac control is no longer available. Look again.")
         element, expected = found
         root = app_element(ax, snapshot.pid)
-        approved = guard_control(ax, root, element, expected, live)
+        tainted = snapshot.tainted_input
+        approved = guard_control(ax, root, element, expected, live, tainted=tainted)
         extra = step.action in EXTRA_CONTROLS or bool(step.modifiers)
         other = self._elements.get(destination) if destination is not None else None
         if destination is not None and other is None:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
-        target_node = guard_control(ax, root, *other, live) if other else None
+        target_node = guard_control(ax, root, *other, live, tainted=tainted) if other else None
         fields = (target_node.role, label_of(target_node)) if target_node else ()
         identity = ActionIdentity(bundle, approved.role, label_of(approved), fields)
 
         def check_window() -> None:
-            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            require_not_protected(ax, root, bundle, self._home, self._data_dir, tainted=tainted)
             window = attribute(ax, root, "AXFocusedWindow")
             if window is None or self._keys.get(window) != focused_window_key(snapshot.root):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
@@ -313,18 +330,18 @@ class MacDriver:
             owner = live_front(frontmost)
             require_not_max(owner, current)
             self._bring_forward(apps, frontmost, owner, current)
-            node = guard_control(ax, root, element, expected, live)
+            node = guard_control(ax, root, element, expected, live, tainted=tainted)
             moved = (node.role, label_of(node)) != (approved.role, label_of(approved))
             if live_front(frontmost).pid != snapshot.pid or moved:
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
-            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            require_not_protected(ax, root, bundle, self._home, self._data_dir, tainted=tainted)
             return node
 
         def perform() -> str:
             # Guards run right before input, before any path dispatch.
             owner = live_front(frontmost)
             require_not_max(owner, current)
-            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            require_not_protected(ax, root, bundle, self._home, self._data_dir, tainted=tainted)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
             if extra:
@@ -360,11 +377,12 @@ class MacDriver:
         if app_refused(bundle):
             raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
         root = app_element(ax, snapshot.pid)
+        tainted = snapshot.tainted_input
         guard_app_input(ax, root, live)
 
         def ready() -> None:
             guard_app_input(ax, root, live)
-            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            require_not_protected(ax, root, bundle, self._home, self._data_dir, tainted=tainted)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
 

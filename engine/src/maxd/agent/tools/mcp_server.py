@@ -5,25 +5,28 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from mcp import types
+from mcp.server import ServerRequestContext
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.datastructures import Headers
+from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import RunActivity, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.steering import owner_steering_block
 from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.browser.service import BrowserService
+from maxd.live.handoff import OwnerControl
 from maxd.store.chat_steering import SteeredMessage, claim_steered_messages
 from maxd.store.reply_quotes import steered_prompt_texts
 
@@ -55,6 +58,7 @@ CORE_TOOLS = frozenset(
         "browser_screenshot",
         "desktop_look",
         "desktop_search",
+        "desktop_point",
         "desktop_act",
         "memory_write",
         "memory_append",
@@ -82,7 +86,21 @@ async def _steered_texts(database: Path, steered: list[SteeredMessage]) -> list[
         return [message.text for message in steered]
 
 
-def _provider_call_id(server: Server) -> str | None:
+def takes_owner_steering(activity: RunActivity, call_id: str | None) -> bool:
+    """Whether this call's result may carry queued owner messages.
+
+    Only the main agent's calls take steering (review 529 r3, N2), and only
+    while the run still reads its stream: after a terminal tool (``ask_owner``)
+    or a watchdog stop the run discards what follows, so a claim there would
+    mark the queued run done and its words would reach no reply (task 742).
+    Left queued, it starts next as its own run.
+    """
+    if activity.turn_ended() or activity.stop_reason() is not None:
+        return False
+    return activity.made_by_main_agent(call_id)
+
+
+def _provider_call_id(ctx: ServerRequestContext[Any, Any]) -> str | None:
     """The CLI's id for this call, from the request's ``_meta`` (task 547).
 
     Claude Code sends ``claudecode/toolUseId``: the ``tool_use`` id the
@@ -91,10 +109,19 @@ def _provider_call_id(server: Server) -> str | None:
     starts no sub-agents; dispatch refuses it in one that does (review 529
     r4, M1).
     """
-    meta = server.request_context.meta
-    extra = meta.model_extra if meta is not None else None
-    value = extra.get(PROVIDER_CALL_ID_META) if extra is not None else None
+    meta = cast("Mapping[str, object] | None", ctx.meta)
+    value = meta.get(PROVIDER_CALL_ID_META) if meta is not None else None
     return value if isinstance(value, str) and 0 < len(value) <= 200 else None
+
+
+def _run_from_context(ctx: ServerRequestContext[Any, Any]) -> RunContext | None:
+    """The authenticated run the ASGI scope gives this MCP request."""
+    request = cast("Request | None", ctx.request)
+    if request is None:
+        return None
+    state = cast("Mapping[str, object] | None", request.scope.get("state"))
+    run = state.get(_RUN_STATE) if state is not None else None
+    return run if isinstance(run, RunContext) else None
 
 
 def _result_content(result: ToolResult) -> list[types.ContentBlock]:
@@ -104,7 +131,7 @@ def _result_content(result: ToolResult) -> list[types.ContentBlock]:
         types.ImageContent(
             type="image",
             data=base64.b64encode(image.data).decode(),
-            mimeType=image.mime_type,
+            mime_type=image.mime_type,
         )
         for image in result.images
     )
@@ -114,47 +141,54 @@ def _result_content(result: ToolResult) -> list[types.ContentBlock]:
 def _tool_server(
     registry: ToolRegistry,
     steering_note: Callable[[RunContext], Awaitable[str | None]],
+    control: OwnerControl,
 ) -> Server:
     """The MCP server listing and calling the registry's tools."""
-    server: Server = Server("max")
 
-    @server.list_tools()
-    async def list_tools() -> list[types.Tool]:
-        return [
-            types.Tool(
-                name=spec.name,
-                description=spec.description,
-                inputSchema=spec.input_schema,
-                # Claude Code reads this _meta key: a core tool loads upfront,
-                # the rest stay deferred until ToolSearch loads them. A client
-                # that does not know the key simply ignores it.
-                _meta=({"anthropic/alwaysLoad": True} if spec.name in CORE_TOOLS else None),
-            )
-            for spec in registry.specs
-        ]
+    async def list_tools(
+        ctx: ServerRequestContext[Any, Any],
+        params: types.PaginatedRequestParams | None,
+    ) -> types.ListToolsResult:
+        del ctx, params
+        return types.ListToolsResult(
+            tools=[
+                types.Tool(
+                    name=spec.name,
+                    description=spec.description,
+                    input_schema=spec.input_schema,
+                    # Claude Code reads this _meta key: a core tool loads upfront,
+                    # the rest stay deferred until ToolSearch loads them. A client
+                    # that does not know the key simply ignores it.
+                    _meta=({"anthropic/alwaysLoad": True} if spec.name in CORE_TOOLS else None),
+                )
+                for spec in registry.specs
+            ]
+        )
 
-    @server.call_tool(validate_input=False)
-    async def call_tool(name: str, arguments: dict[str, object]) -> types.CallToolResult:
-        request = server.request_context.request
-        run = request.scope.get("state", {}).get(_RUN_STATE) if request is not None else None
-        if not isinstance(run, RunContext):
+    async def call_tool(
+        ctx: ServerRequestContext[Any, Any],
+        params: types.CallToolRequestParams,
+    ) -> types.CallToolResult:
+        run = _run_from_context(ctx)
+        if run is None:
             return types.CallToolResult(
                 content=[types.TextContent(type="text", text="Run authentication is required.")],
-                isError=True,
+                is_error=True,
             )
-        call_id = _provider_call_id(server)
-        result = await dispatch_tool(run, registry, name, cast(JsonObject, arguments), call_id)
+        call_id = _provider_call_id(ctx)
+        arguments = cast(JsonObject, params.arguments or {})
+        result = await dispatch_tool(run, registry, params.name, arguments, control, call_id)
         content = _result_content(result)
         # Dispatch has waited for the stream to name the call's agent, so the
-        # ledger is settled: only the main agent's calls take owner steering
-        # (review 529 r3, N2); a sub-agent's leaves it queued for the main agent.
-        main = run.activity.made_by_main_agent(call_id)
-        note = await steering_note(run) if main else None
+        # ledger is settled; a sub-agent's call or one that ended the run
+        # leaves the owner's messages queued.
+        steers = takes_owner_steering(run.activity, call_id)
+        note = await steering_note(run) if steers else None
         if note is not None:
             content.append(types.TextContent(type="text", text=note))
-        return types.CallToolResult(content=content, isError=result.is_error)
+        return types.CallToolResult(content=content, is_error=result.is_error)
 
-    return server
+    return Server("max", on_list_tools=list_tools, on_call_tool=call_tool)
 
 
 class LocalMcp:
@@ -176,7 +210,7 @@ class LocalMcp:
         self.tokens = tokens
         self.steering_database = steering_database
         self.sessions = StreamableHTTPSessionManager(
-            app=_tool_server(registry, self._steering_note),
+            app=_tool_server(registry, self._steering_note, browser.owner_control),
             json_response=True,
             stateless=True,
             max_request_body_size=256 * 1024,

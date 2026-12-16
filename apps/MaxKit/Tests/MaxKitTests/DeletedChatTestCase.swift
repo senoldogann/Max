@@ -19,10 +19,20 @@ class DeletedChatTestCase: StaleLoadTestCase {
         await settle(reload, "the reconnect ended")
     }
 
-    /// A reconnect that finds A gone, and its leaving with no chat left.
+    /// A reconnect that finds A gone, for a session that holds unsent text:
+    /// it leaves for a new chat without listing the chats.
     func reconnectFindingAGone(_ session: ChatSession) async throws {
         let reload = Task { await session.applyConnectionSignal(.reachable, error: nil, saveCache: true) }
         try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
+        await settle(reload, "the reconnect ended")
+    }
+
+    /// A reconnect that finds A gone, for a session with no unsent text:
+    /// it lists the chats to open the newest, and none is left.
+    func reconnectFindingAGoneListingNoChat(_ session: ChatSession) async throws {
+        let reload = Task { await session.applyConnectionSignal(.reachable, error: nil, saveCache: true) }
+        try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
+        try await held("GET /v1/conversations").answer("[]")
         await settle(reload, "the reconnect ended")
     }
 
@@ -68,8 +78,7 @@ class DeletedChatTestCase: StaleLoadTestCase {
     /// phase, its start, whose requests `answer` releases, then the same
     /// handover's finish.
     ///
-    /// Assumes the scene is active (`scenePhase == .active`), as the
-    /// session is only made foreground-active then.
+    /// Assumes the scene has already reported an active phase.
     ///
     /// Not modelled: the root returns before `finish` when the token check
     /// rejects the new token (`resolveReconnectCandidate`), when
@@ -85,8 +94,9 @@ class DeletedChatTestCase: StaleLoadTestCase {
         session.stopWatching()
         let successor = makeSuccessor(of: session, store: store)
         successor.prepare(replacing: handover)
-        successor.setForegroundActive(true)
-        let starting = Task { _ = await successor.start() }
+        let foreground = ChatSceneForeground()
+        foreground.sceneChanged(isActive: true)
+        let starting = Task { _ = await foreground.start(successor) }
         try await answer(successor)
         await settle(starting, "the replacement started")
         successor.finish(replacing: handover)
