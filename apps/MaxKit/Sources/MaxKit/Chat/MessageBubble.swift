@@ -2,10 +2,12 @@ import SwiftUI
 
 /// One chat message.
 ///
-/// Assistant messages are plain text on the background at the column
-/// width, no bubble (task 682); the owner's sit on the right in the
-/// chat theme's bubble. See `docs/design/chat.md`, "Screens and
-/// components → Chat".
+/// Which side wears a bubble is the owner's message bubble style
+/// (task 805): Mine only (the default, task 682's look) bubbles the
+/// owner's messages and leaves the assistant's plain; All bubbles
+/// both; None leaves both plain, the owner's right-aligned. Rich
+/// cards render as their own block under the text in every style.
+/// See `docs/design/chat.md`, "Screens and components → Chat".
 ///
 /// A reply longer than one screen shows as two or three parts, one
 /// after another (`ReplyBubbleSplitter`), at the paragraph gap so
@@ -107,18 +109,21 @@ public struct MessageBubble: View {
         self.onGoToOriginal = onGoToOriginal
     }
 
-    /// Whether the reply draws anything beside its text, and so keeps
-    /// separate children for VoiceOver: each item is its own button.
-    private var hasItems: Bool {
-        !message.cardLists.isEmpty || !message.questions.isEmpty
-            || !message.pictures.isEmpty || !message.attachments.isEmpty
-            || !message.mailCards.isEmpty
+    /// This message's layout from the bubble style, read from the
+    /// appearance store like the chat theme, so a change restyles the
+    /// open chat at once.
+    var layout: MessageBubbleLayout {
+        MessageBubbleLayout(
+            style: appearance.tokens.messageBubbles, isOwner: message.role.isOwner
+        )
     }
 
-    /// Whether the bubble takes the whole lane width. Cards, mail cards
-    /// and questions need it; a picture or an attachment hugs its own.
-    private var takesLaneWidth: Bool {
-        !message.cardLists.isEmpty || !message.questions.isEmpty || !message.mailCards.isEmpty
+    /// Whether the text block draws anything; a card-only reply is its
+    /// cards block alone, with no empty bubble above it.
+    private var hasTextBlock: Bool {
+        !message.text.isEmpty || message.replyQuote != nil
+            || !message.pictures.isEmpty
+            || !attachmentsBesidePictures(message).isEmpty
     }
 
     /// The reply's display parts; the owner's messages never split.
@@ -133,26 +138,19 @@ public struct MessageBubble: View {
     }
 
     public var body: some View {
-        ChatBubbleLane(
-            trailing: message.role.isOwner,
-            fullWidth: takesLaneWidth || !message.role.isOwner
-        ) {
-            VStack(
-                alignment: message.role.isOwner ? .trailing : .leading,
-                spacing: message.role.isOwner ? 4 : 10
-            ) {
-                VStack(
-                    alignment: message.role.isOwner ? .trailing : .leading,
-                    spacing: message.role.isOwner ? 4 : 10
+        // The column: text in its lane, rich cards as their own
+        // full-width block under it (task 805), then the action row.
+        VStack(alignment: .leading, spacing: 10) {
+            if hasTextBlock {
+                ChatBubbleLane(
+                    trailing: message.role.isOwner,
+                    fullWidth: layout.textTakesColumnWidth
                 ) {
-                    ForEach(Array(parts.prefix(shownParts).enumerated()), id: \.offset) { index, part in
-                        partBubble(part, index: index)
-                    }
-                    if shownParts < parts.count {
-                        TypingDots(showsLane: false)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
-                    }
+                    textBlock
+                        // Beside the owner's bubble, over the column's
+                        // empty side; an overlay, so no space is
+                        // reserved under the bubble.
+                        .overlay(alignment: .topLeading) { ownerActionsView }
                 }
                 // The iPhone tap reveal sits on the reply itself, not
                 // the action row, so tapping an action never hides it.
@@ -161,26 +159,26 @@ public struct MessageBubble: View {
                         actionsRevealed.toggle()
                     }
                 )
-                // The action row sits under a reply's text, left-aligned
-                // with it (task 796). It is always in the layout when the
-                // reply has actions, only faded, so revealing it never
-                // shifts the text or the messages below. The owner's
-                // bubble reserves no row: its actions overlay beside it
-                // on the Mac, and the phone keeps the long-press menu.
-                if !message.role.isOwner {
-                    messageActionsView
-                }
             }
-            // The assistant has no bubble to catch the pointer, so the
-            // whole rectangle stays the hover/swipe/menu area.
-            .contentShape(Rectangle())
-            .modifier(ReplySwipeGate(enabled: onSwipeReply != nil) { onSwipeReply?() })
-            // Beside the owner's bubble, over the column's empty side.
-            // An overlay, so no space is reserved under the bubble and
-            // revealing the actions never shifts the transcript.
-            .overlay(alignment: .topLeading) { ownerActionsView }
-            .onHover { bubbleHovered = $0 }
+            if shownParts == parts.count, cardsBlock.hasContent {
+                cardsBlock
+            }
+            // The action row sits under a reply's text, left-aligned
+            // with it (task 796). It is always in the layout when the
+            // reply has actions, only faded, so revealing it never
+            // shifts the text or the messages below. The owner's
+            // bubble reserves no row: its actions overlay beside it
+            // on the Mac, and the phone keeps the long-press menu.
+            if !message.role.isOwner {
+                messageActionsView
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // A plain message has no bubble to catch the pointer, so the
+        // whole rectangle stays the hover/swipe/menu area.
+        .contentShape(Rectangle())
+        .modifier(ReplySwipeGate(enabled: onSwipeReply != nil) { onSwipeReply?() })
+        .onHover { bubbleHovered = $0 }
         .scaleEffect(popsIn && !popped && !reduceMotion ? 0.85 : 1)
         .opacity(popsIn && !popped ? 0 : 1)
         .onAppear {
@@ -219,10 +217,52 @@ public struct MessageBubble: View {
         onPopped()
     }
 
-    /// One part of the message: the owner's bubble, or the assistant's
-    /// plain text. Pictures, cards and questions ride in the last
-    /// part; a reply with no text is its pictures alone.
-    private func partBubble(_ part: String, index: Int) -> some View {
+    /// The text block: the parts in one bubble or plain, as the style
+    /// says. A split reply's parts share the one bubble and still read
+    /// as one text; pictures and attachments ride in the last part.
+    private var textBlock: some View {
+        VStack(
+            alignment: message.role.isOwner ? .trailing : .leading,
+            spacing: message.role.isOwner ? 4 : 10
+        ) {
+            ForEach(Array(parts.prefix(shownParts).enumerated()), id: \.offset) { index, part in
+                partContent(part, index: index)
+            }
+            if shownParts < parts.count {
+                TypingDots(showsLane: false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
+            }
+        }
+        // The lane caps a bubble and the owner's plain text at 88% of
+        // the column; plain assistant text takes the whole width.
+        .frame(
+            maxWidth: layout.textTakesColumnWidth ? .infinity : nil,
+            alignment: message.role.isOwner ? .trailing : .leading
+        )
+        .multilineTextAlignment(message.role.isOwner && !layout.drawsTextBubble ? .trailing : .leading)
+        .textSelection(.enabled)
+        .padding(.horizontal, layout.bubbleHorizontalPadding)
+        .padding(.vertical, layout.bubbleVerticalPadding)
+        .background(
+            layout.drawsTextBubble ? backgroundColor : Color.clear,
+            in: RoundedRectangle(cornerRadius: layout.bubbleRadius, style: .continuous)
+        )
+    }
+
+    /// The rich cards as their own block under the text (task 805).
+    private var cardsBlock: MessageCardsBlock {
+        MessageCardsBlock(
+            message: message,
+            cardImages: cardImages,
+            numberedQuestionID: numberedQuestionID,
+            onChooseQuestion: onChooseQuestion
+        )
+    }
+
+    /// One part of the text: the quote above an owner reply, the text,
+    /// and in the last part the pictures and attachments.
+    private func partContent(_ part: String, index: Int) -> some View {
         let isLast = index == parts.count - 1
         return VStack(alignment: .leading, spacing: 10) {
             // An owner reply draws its quote above its text (task 642);
@@ -261,40 +301,14 @@ public struct MessageBubble: View {
                         attachments: attachmentsBesidePictures(message), loader: attachmentLoader
                     )
                 }
-                ForEach(message.cardLists) { list in
-                    CardsBlock(list, images: cardImages)
-                }
-                ForEach(message.mailCards) { MailCardBlock($0) }
-                ForEach(message.questions) { question in
-                    QuestionBlock(
-                        question,
-                        showsNumberHints: question.id == numberedQuestionID
-                    ) { option in
-                        onChooseQuestion(question, option)
-                    }
-                }
             }
         }
-        // The lane caps the owner's bubble at 88% of the column; the
-        // assistant's text and a bubble with cards take the whole width.
-        .frame(
-            maxWidth: takesLaneWidth || !message.role.isOwner ? .infinity : nil,
-            alignment: .leading
-        )
-        .multilineTextAlignment(.leading)
-        .textSelection(.enabled)
-        .padding(.horizontal, message.role.isOwner ? MaxTheme.Spacing.screenMargin : 0)
-        .padding(.vertical, message.role.isOwner ? 12 : 0)
-        .background(
-            message.role.isOwner ? backgroundColor : Color.clear,
-            in: RoundedRectangle(cornerRadius: bubbleRadius, style: .continuous)
-        )
-        // VoiceOver reads the parts as one message: the first part carries
-        // the whole spoken text and the rest say nothing. A quote keeps
-        // its own element inside the first part, so it reads as a group
-        // before the text and a UI test can find its identifier.
+        // VoiceOver reads the parts as one message: the first part
+        // carries the whole spoken text. A quote, picture or
+        // attachment keeps its own element inside the part.
         .accessibilityElement(
-            children: (hasItems && isLast) || (index == 0 && message.replyQuote != nil)
+            children: (index == 0 && message.replyQuote != nil)
+                || (isLast && (!message.pictures.isEmpty || !message.attachments.isEmpty))
                 ? .contain : .ignore
         )
         .accessibilityLabel(index == 0 ? spokenText : "")
@@ -329,20 +343,13 @@ public struct MessageBubble: View {
                 // 4.5:1 on the background.
                 codeForeground: nil,
                 linkColor: linkColor,
-                blockSurface: MaxTheme.ColorToken.assistantBubble.color
+                // Inside the All bubble (the assistantBubble fill
+                // itself) code blocks take `surface` to read apart.
+                blockSurface: layout.drawsTextBubble
+                    ? MaxTheme.ColorToken.surface.color
+                    : MaxTheme.ColorToken.assistantBubble.color
             )
         }
-    }
-
-    /// The Mac bubble radius is its own token; iOS keeps the shared one
-    /// (`docs/mac-design.md`, "Tokens"). The padding is the shared
-    /// 16 horizontal / 12 vertical on both.
-    private var bubbleRadius: CGFloat {
-        #if os(macOS)
-            MaxTheme.Radius.bubbleMac
-        #else
-            MaxTheme.Radius.bubble
-        #endif
     }
 
     /// The chat text style: `macChatBody` on the Mac, `body` on iOS.
