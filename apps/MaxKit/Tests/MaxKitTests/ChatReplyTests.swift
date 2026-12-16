@@ -117,7 +117,8 @@ final class ChatReplyTests: XCTestCase {
     }
 
     /// Task 890: a stored reply's quote resolves its kind from the
-    /// engine item's price (the item carries no url), and its picture id.
+    /// engine item's price and link, and its picture id; a place card
+    /// with no picture keeps its pin.
     func testAStoredQuoteResolvesKindAndPictureFromTheEngineItem() throws {
         let priced = chatReplyQuote(from: ReplyToOut(
             messageID: engineMessageID(UUID()), author: "max",
@@ -126,16 +127,25 @@ final class ChatReplyTests: XCTestCase {
                 image: CardImageOut(id: "11111111-1111-1111-1111-111111111111"))))
         XCTAssertEqual(priced.cardKind, .product)
         XCTAssertEqual(priced.imageID, "11111111-1111-1111-1111-111111111111")
+        let place = chatReplyQuote(from: ReplyToOut(
+            messageID: engineMessageID(UUID()), author: "max",
+            item: ReplyItemOut(
+                title: "Cafe", price: "", url: "https://maps.apple.com/?q=cafe")))
+        XCTAssertEqual(place.cardKind, .place)
+        XCTAssertNil(place.imageID)
         let plain = chatReplyQuote(from: ReplyToOut(
             messageID: engineMessageID(UUID()), author: "max",
             item: ReplyItemOut(title: "Page")))
         XCTAssertEqual(plain.cardKind, .link)
         XCTAssertNil(plain.imageID)
-        // The engine spells it `original_price` on the wire.
+        // The engine spells it `original_price` on the wire, and the
+        // card's link rides as `url` (task 890 slice 2).
         let wire = try JSONDecoder().decode(
             ReplyItemOut.self,
-            from: Data(#"{"title":"Shoe","original_price":"€90"}"#.utf8))
+            from: Data(
+                #"{"title":"Shoe","original_price":"€90","url":"https://shop.example/1"}"#.utf8))
         XCTAssertEqual(wire.originalPrice, "€90")
+        XCTAssertEqual(wire.url, "https://shop.example/1")
     }
 
     /// Task 921 (release blocker): a journal written by this build —

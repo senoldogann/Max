@@ -9018,6 +9018,17 @@
             ],
             "title": "Original Price"
           },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
           "image": {
             "anyOf": [
               {

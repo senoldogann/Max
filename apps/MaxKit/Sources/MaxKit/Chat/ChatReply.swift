@@ -163,17 +163,22 @@ func replyToField(target: ChatReplyTarget?, conversationID: String) -> ReplyToIn
 /// The quote a stored reply draws, from the engine's resolved target.
 func chatReplyQuote(from out: ReplyToOut) -> ChatReplyQuote {
     let item = out.item
-    // The engine's resolved item carries no card url, so a place card
-    // resolves as a link here; its picture or site icon still draws,
-    // and only the no-picture outline differs (task 890).
-    let priced = !(item?.price ?? "").isEmpty || !(item?.originalPrice ?? "").isEmpty
+    // The same kind rule the card itself uses (task 890): a price makes
+    // a product, a map link a place, anything else a link. An engine
+    // that sends no url leaves only the price to go by.
+    let kind = item.map { item in
+        item.url.flatMap { URL(string: $0) }.map {
+            CardKind(price: item.price ?? "", originalPrice: item.originalPrice, url: $0)
+        } ?? (!(item.price ?? "").isEmpty || !(item.originalPrice ?? "").isEmpty
+            ? CardKind.product : .link)
+    }
     return ChatReplyQuote(
         isOwnerAuthor: out.author == "user" || out.author == "owner",
         snippet: String((out.snippet ?? "").prefix(160)),
         itemTitle: item?.title.flatMap { $0.isEmpty ? nil : $0 },
         itemPrice: item?.price.flatMap { $0.isEmpty ? nil : $0 },
         imageID: item?.image?.id,
-        itemKind: item == nil ? nil : (priced ? CardKind.product : .link).storedName,
+        itemKind: kind?.storedName,
         deleted: out.deleted == true,
         targetID: try? uuid(fromHex: out.messageID)
     )

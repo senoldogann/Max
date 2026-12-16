@@ -152,6 +152,7 @@ def test_the_transcript_resolves_the_card_and_omits_reply_to_otherwise(
             "subtitle": "",
             "price": "$249",
             "original_price": "",
+            "url": "https://shop.example/2",
         },
     }
 

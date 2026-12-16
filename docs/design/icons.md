@@ -41,3 +41,5 @@ Part of [Max design language](../design.md).
     `chevron-down` (collapse the document viewer),
     `panel-right` (Mac inspector), `panel-left` (the iPhone chrome's drawer button, task 901).
   - Result cards without a picture (task 882): `shopping-bag` (product), `map-pin` (place), `globe` (link).
+  - Office file row (task 915): `file-text` (Word), `file-spreadsheet` (Excel), `presentation`
+    (PowerPoint), bare at 20 pt Mac / 22 pt iPhone; trailing `copy`, `check` while copied shows.

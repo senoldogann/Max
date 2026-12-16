@@ -81,13 +81,10 @@ public struct AppearanceSettingsScreen: View {
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 6)
-                        .background {
-                            if store.settings.messageBubbles == style {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(MaxTheme.ColorToken.surface.color)
-                                    .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
-                            }
-                        }
+                        .maxSegmentSelection(
+                            selected: store.settings.messageBubbles == style,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
                         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -100,9 +97,9 @@ public struct AppearanceSettingsScreen: View {
         }
         .padding(2)
         .frame(width: expands ? nil : 252)
-        .background(
-            MaxTheme.ColorToken.surfaceMuted.color,
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .maxGlassSurface(
+            RoundedRectangle(cornerRadius: 10, style: .continuous),
+            fill: .surfaceMuted, interactive: false, fallbackShadow: false
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("appearance-message-bubbles")
