@@ -67,6 +67,27 @@ final class SecretRequestTests: XCTestCase {
         }
     }
 
+    func testDelayedExpiryKeepsTheOwnersSavedReceipt() throws {
+        let saved = try JSONDecoder().decode(
+            SecretRequest.self,
+            from: Data(
+                """
+                {"id":"s1","run_id":"run","label":"Example password","reason":"To sign in",
+                 "site":"example.com","kind":"password","status":"saved","entry_ref":null,
+                 "created_at":"2026-12-16T00:00:00Z"}
+                """.utf8
+            )
+        )
+        let ended = applying(.done, at: now, to: requested("s1", in: running()))
+        let expired = RunEvent.secretResolved(id: "s1", status: .expired, entryRef: nil)
+        let expiryFirst = decidedSecret(saved, in: applying(expired, at: now, to: ended))
+        let receiptFirst = applying(expired, at: now, to: decidedSecret(saved, in: ended))
+
+        XCTAssertEqual(expiryFirst.secretRequests, receiptFirst.secretRequests)
+        XCTAssertEqual(receiptFirst.secretRequests.first?.status, .saved)
+        XCTAssertFalse(receiptFirst.isRunning)
+    }
+
     func testSecretCardIsATimelineRowUnderItsMessage() {
         let transcript = requested("s1", in: running())
         let rows = chatTimelineRows(transcript)
