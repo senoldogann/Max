@@ -27,6 +27,10 @@ MASKED_TAIL = 4
 DEFAULT_PAIRING_CODE_SECONDS = 300.0
 DEFAULT_PAIRING_CONFIRM_SECONDS = 120.0
 type ProviderName = Literal["claude-subscription", "opencode-go", "scripted"]
+#: Reflection ships in shadow (task 544): accepted ops are recorded as
+#: proposed rows and MEMORY.md is not written, until the replay gate
+#: passes and the mode flips to ``on``.
+type ReflectionMode = Literal["shadow", "on"]
 type PushEnvironment = Literal["sandbox", "production"]
 type Source = Literal["env", "file", "default"]
 
@@ -271,6 +275,18 @@ def write_settings_file(path: Path, values: Mapping[str, str | int]) -> None:
         raise
 
 
+def _reflection_mode(env: Mapping[str, str]) -> ReflectionMode:
+    """``MAX_MEMORY_REFLECTION_MODE``: only an exact ``on`` writes memory.
+
+    Engine-only, outside ``SETTINGS``, so it adds no field to
+    ``GET /v1/settings`` while the shared API stays at version 3. Any
+    other value, a typo included, stays ``shadow``: a background pass
+    must never start writing memory because its mode was misspelled,
+    and must never stop the engine from starting either.
+    """
+    return "on" if env.get("MAX_MEMORY_REFLECTION_MODE", "").strip() == "on" else "shadow"
+
+
 def _test_port(env: Mapping[str, str], test_mode: bool) -> int:
     """``MAX_PORT``, test mode only: the UI tests run their maxd beside a real one."""
     given = env.get("MAX_PORT", "").strip()
@@ -310,6 +326,7 @@ class Settings:
     apns_topic: str = ""
     #: Instant commands without a model turn (task 691), on by default.
     instant_commands: bool = True
+    memory_reflection_mode: ReflectionMode = "shadow"
     test_mode: bool = False
     scripted_provider_file: Path | None = None
     approval_timeout_seconds: float = 600.0
@@ -393,6 +410,7 @@ class Settings:
             apns_team_id=str(pick("apns_team_id")),
             apns_topic=str(pick("apns_topic")),
             instant_commands=bool(check_value("instant_commands", pick("instant_commands"))),
+            memory_reflection_mode=_reflection_mode(env),
             test_mode=test_mode,
             scripted_provider_file=Path(scripted).expanduser() if scripted else None,
             approval_timeout_seconds=float(env.get("MAX_APPROVAL_TIMEOUT_SECONDS", "600")),
