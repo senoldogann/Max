@@ -82,6 +82,7 @@ public struct SecretRequestCard: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .maxPointerCursor()
                     .disabled(request.isDeciding)
                     .accessibilityIdentifier("secret-card-cancel")
                 }

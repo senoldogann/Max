@@ -105,6 +105,7 @@ public struct LiveDesktopView: View {
             guard model.errorMessage == nil, model.latestFrameDate != nil else { return }
             expand()
         }
+        .maxPointerCursor(when: model.errorMessage == nil && model.latestFrameDate != nil)
     }
 
     /// The caller's expand path when it has one, else this view's own viewer.

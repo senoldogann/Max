@@ -55,9 +55,8 @@ public struct LiveViewerSheet: View {
                             .scaledToFit()
                             .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                             .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(MaxIconButtonStyle.chrome)
                     .accessibilityLabel(Text(localized("Close live view", table: "Live")))
                     .accessibilityIdentifier("live-viewer-close")
                 }

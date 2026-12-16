@@ -74,13 +74,9 @@
         ) -> some View {
             Button(action: action) {
                 icon.view(size: 18)
-                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(MaxPressedOpacityStyle())
+            .buttonStyle(MaxIconButtonStyle.chrome)
             .disabled(!enabled)
-            .opacity(enabled ? 1 : 0.4)
             .accessibilityLabel(Text(label))
             .help(Text(label))
             .accessibilityIdentifier(id)

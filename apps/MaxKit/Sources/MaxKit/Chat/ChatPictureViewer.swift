@@ -2,8 +2,8 @@ import Foundation
 import SwiftUI
 
 /// A bubble picture opened large (task 623): the picture on black,
-/// as the live viewer's picture sits, with a close circle and a
-/// share circle over it. Full screen on the iPhone; on the Mac a
+/// with plain close and share glyphs in the top corners.
+/// Full screen on the iPhone; on the Mac a
 /// sheet sized to the window, not to the picture's pixels, that `Esc`
 /// closes. Sharing is how the picture saves: the system sheet offers
 /// Save Image on the iPhone and the save and share services on the
@@ -70,6 +70,7 @@ struct ChatPictureViewer: View {
             .gesture(zoomGesture)
             .simultaneousGesture(panGesture)
             .onTapGesture(count: 2) { toggleZoom() }
+            .maxPointerCursor()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(label))
             .accessibilityAddTraits(.isImage)
@@ -79,25 +80,23 @@ struct ChatPictureViewer: View {
             .accessibilityIdentifier("chat-picture-viewer")
     }
 
-    /// The close and share circles over the picture's top corners,
-    /// on the translucent discs the live picture's controls use.
     private var bar: some View {
         HStack {
             Button {
                 dismiss()
             } label: {
-                disc(.close)
+                control(.close)
             }
-            .buttonStyle(MaxPressedOpacityStyle())
+            .buttonStyle(MaxIconButtonStyle.picture)
             .keyboardShortcut(.cancelAction)
             .accessibilityLabel(Text(localized("Close", table: "Shared")))
             .accessibilityIdentifier("chat-picture-close")
             Spacer()
             if let fileURL {
                 ShareLink(item: fileURL) {
-                    disc(MaxIcon.share)
+                    control(MaxIcon.share)
                 }
-                .buttonStyle(MaxPressedOpacityStyle())
+                .buttonStyle(MaxIconButtonStyle.picture)
                 .accessibilityLabel(Text(localized("Share", table: "Chat")))
                 .accessibilityIdentifier("chat-picture-share")
             }
@@ -105,18 +104,12 @@ struct ChatPictureViewer: View {
         .padding(MaxTheme.Spacing.screenMargin)
     }
 
-    private func disc(_ icon: MaxIcon) -> some View {
+    private func control(_ icon: MaxIcon) -> some View {
         icon.view(size: 16)
-            .foregroundStyle(MaxTheme.ColorToken.cardText.color)
             .frame(
                 width: MaxTheme.Spacing.chromeButtonSize,
                 height: MaxTheme.Spacing.chromeButtonSize
             )
-            .background(
-                Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity),
-                in: Circle()
-            )
-            .contentShape(Circle())
     }
 
     private var zoomGesture: some Gesture {

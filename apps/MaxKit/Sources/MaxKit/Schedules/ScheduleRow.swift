@@ -94,16 +94,14 @@ struct ScheduleRow: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: MaxTheme.Spacing.minTouchTarget, height: MaxTheme.Spacing.minTouchTarget)
-                .contentShape(Rectangle())
                 // The glyph is the menu's only content, so the label goes on
                 // it: iOS builds the menu button's element from its label
                 // view, and a label on the menu alone left it unspoken.
                 .accessibilityLabel(menuLabel)
         }
         .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .buttonStyle(MaxIconButtonStyle.quiet)
         // The 44 pt target reaches past the row's text column on the right.
         .padding(.trailing, -10)
         .accessibilityLabel(menuLabel)

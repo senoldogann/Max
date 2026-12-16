@@ -164,7 +164,7 @@ private struct MacIdeaRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.maxPlain)
                 .accessibilityLabel(Text(verbatim: ideaAccessibilityLabel(row)))
                 .accessibilityHint(Text("Opens the chat with this idea"))
                 .accessibilityAction(named: Text("Hide"), onHide)
@@ -188,17 +188,13 @@ private struct MacIdeaRow: View {
 }
 
 /// The placeholder at the top of the list while Max comes up with
-/// new ideas: a spinner in the row tile's place, as on the iPhone.
+/// new ideas: a bare spinner in the row icon's place, as on the iPhone.
 private struct MacIdeasRefreshingRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             ProgressView()
                 .controlSize(.small)
                 .frame(width: 40, height: 40)
-                .background(
-                    MaxTheme.ColorToken.surfaceMuted.color,
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                )
             MaxTheme.text("Coming up with new ideas…", style: .rowSubtitle)
             Spacer(minLength: 0)
         }

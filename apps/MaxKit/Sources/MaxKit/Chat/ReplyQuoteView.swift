@@ -37,6 +37,7 @@ struct ReplyQuoteView: View {
         .background(foreground.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { onTap?() }
+        .maxPointerCursor(when: onTap != nil && !quote.deleted)
         .accessibilityIdentifier("chat-reply-quote")
     }
 

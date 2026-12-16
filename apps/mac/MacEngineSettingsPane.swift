@@ -73,6 +73,7 @@ struct MacEngineSettingsPane: View {
                 Text("Claude subscription").tag(EngineProvider.claudeSubscription)
                 Text("OpenCode Go").tag(EngineProvider.opencodeGo)
             }
+            .maxPointerCursor()
             .accessibilityIdentifier("engine-provider")
             overrideNote(snapshot, key: .provider)
             if session.draft.provider == .opencodeGo {
@@ -156,11 +157,13 @@ struct MacEngineSettingsPane: View {
                 }
                 Spacer()
                 Button("Revert") { session.discardChanges() }
+                    .maxPointerCursor()
                     .disabled(!session.hasChanges || session.phase != .ready)
                     .accessibilityIdentifier("engine-revert")
                 Button("Save and restart") {
                     Task { await session.save() }
                 }
+                .maxPointerCursor()
                 .keyboardShortcut(.defaultAction)
                 .disabled(!session.hasChanges || session.phase != .ready)
                 .accessibilityIdentifier("engine-save")
@@ -206,6 +209,7 @@ struct MacEngineSettingsPane: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 12)
             Button("Try again", action: retry)
+                .maxPointerCursor()
                 .controlSize(.small)
         }
     }
