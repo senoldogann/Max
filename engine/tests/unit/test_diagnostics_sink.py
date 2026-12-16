@@ -23,7 +23,7 @@ from maxd.diagnostics.lines import (
     RunFinalized,
     ToolStep,
 )
-from maxd.diagnostics.run_lines import run_finalized
+from maxd.diagnostics.run_lines import provider_call, run_finalized
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink, line_kind
 from maxd.providers.base import Error, ErrorCode
 
@@ -68,6 +68,21 @@ def _each_kind() -> list[DiagnosticsLine]:
         ),
         RunFinalized("run-1", "timed_out", 600.0, "timed_out"),
     ]
+
+
+def test_provider_call_keeps_prompt_sizes_and_version() -> None:
+    """Task 837: a provider line ties prompt and history sizes to prompt_version."""
+    line = provider_call(
+        "claude-subscription",
+        "run-1",
+        12.5,
+        None,
+        700,
+        prompt_chars=1234,
+        history_chars=567,
+        prompt_version=42,
+    )
+    assert (line.prompt_chars, line.history_chars, line.prompt_version) == (1234, 567, 42)
 
 
 def test_every_line_kind_is_written_and_reads_back(tmp_path: Path) -> None:

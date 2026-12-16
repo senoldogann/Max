@@ -51,6 +51,8 @@ class Conversation:
 class Policy:
     revision: int
     choices: dict[str, str]
+    # Never ask mode (task 830); absent on an older engine reads false.
+    never_ask: bool = False
 
 
 @dataclass(frozen=True)
@@ -160,6 +162,7 @@ def manifest_to_json(manifest: Manifest) -> JsonObject:
         "policy": {
             "revision": manifest.policy.revision,
             "choices": dict[str, Json](manifest.policy.choices),
+            "never_ask": manifest.policy.never_ask,
         },
         "goals": list[Json](manifest.goals),
         "ideas": list[Json](manifest.ideas),
@@ -193,7 +196,9 @@ def manifest_from_json(value: Json) -> Manifest:
         ],
         approvals=objects(field(item, "approvals")),
         policy=Policy(
-            revision=integer(policy, "revision"), choices=text_map(field(policy, "choices"))
+            revision=integer(policy, "revision"),
+            choices=text_map(field(policy, "choices")),
+            never_ask=policy.get("never_ask") is True,
         ),
         goals=objects(field(item, "goals")),
         ideas=objects(field(item, "ideas")),

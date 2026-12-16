@@ -2849,6 +2849,46 @@
         }
       }
     },
+    "/v1/policy/never-ask": {
+      "patch": {
+        "summary": "Patch Never Ask",
+        "description": "Move the Never ask switch (task 830). On needs the device\nproof a loosening takes; off is tightening and instant. The\ngate does not read the mode yet, so this changes no decision.",
+        "operationId": "patch_never_ask_v1_policy_never_ask_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NeverAskPatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-requires-capability": "never_ask"
+      }
+    },
     "/v1/policy/site-rules/{scheme}/{host}": {
       "delete": {
         "summary": "Delete Site Rule",
@@ -7622,6 +7662,50 @@
         "title": "MessageAttachmentOut",
         "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF, a text\nfile or a video (task 574), which have no dimensions the engine reads."
       },
+      "MessageDraftItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "message_draft",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "to": {
+            "type": "string",
+            "maxLength": 240,
+            "title": "To",
+            "default": ""
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 280,
+            "title": "Preview",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "to",
+          "preview"
+        ],
+        "title": "MessageDraftItem",
+        "description": "One entry of the stored array: an iMessage draft Max saved (task 866).\n\nThe card shows the recipient and the start of Max's own text; Send\nsends through the gated ``messages_send`` path, Edit changes the\ntext, and Discard closes the draft without sending."
+      },
       "MessageFailureOut": {
         "properties": {
           "code": {
@@ -7789,6 +7873,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/MailReplyItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageDraftItem"
                     }
                   ],
                   "discriminator": {
@@ -7797,6 +7884,7 @@
                       "cards": "#/components/schemas/CardsItem",
                       "mail_draft": "#/components/schemas/MailDraftItem",
                       "mail_reply": "#/components/schemas/MailReplyItem",
+                      "message_draft": "#/components/schemas/MessageDraftItem",
                       "page": "#/components/schemas/PageItem",
                       "question": "#/components/schemas/QuestionItem"
                     }
@@ -7967,6 +8055,31 @@
         ],
         "title": "NeedsYouOut",
         "description": "The list and its length, which is also the app badge."
+      },
+      "NeverAskPatchBody": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "NeverAskPatchBody",
+        "description": "The Never ask switch (task 830); extra fields are refused and a\nnon-boolean ``enabled`` never coerces. ``proof`` rides beside it\nonly when turning the mode on, like a category loosening."
       },
       "PageItem": {
         "properties": {
@@ -8229,6 +8342,11 @@
             },
             "type": "array",
             "title": "Site Rules"
+          },
+          "never_ask": {
+            "type": "boolean",
+            "title": "Never Ask",
+            "default": false
           }
         },
         "type": "object",

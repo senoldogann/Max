@@ -117,7 +117,9 @@ ERASE_CONFIRMATION = "erase"
 ERASE_TARGET = "erase"
 ERASE_PURPOSE = "erase"
 
-_POLICY_RESET = "UPDATE permission_policy SET revision = revision + 1, " + ", ".join(
+# Never ask resets off with the choices (task 830): an erased install
+# never wakes up not asking.
+_POLICY_RESET = "UPDATE permission_policy SET revision = revision + 1, never_ask = 0, " + ", ".join(
     f"\"{category}\" = 'inherit'" for category in CATEGORIES
 )
 

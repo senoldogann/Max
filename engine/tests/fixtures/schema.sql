@@ -1,4 +1,4 @@
--- user_version 64
+-- user_version 66
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -62,6 +62,9 @@ CREATE INDEX memory_reflection_captures_chat
 
 -- index memory_tombstones_key on memory_tombstones
 CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
+
+-- index message_drafts_conversation on message_drafts
+CREATE INDEX message_drafts_conversation ON message_drafts(conversation_id);
 
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
@@ -171,6 +174,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- index sqlite_autoindex_memory_review_days_1 on memory_review_days
 -- (implicit);
 
+-- index sqlite_autoindex_message_drafts_1 on message_drafts
+-- (implicit);
+
 -- index sqlite_autoindex_messages_1 on messages
 -- (implicit);
 
@@ -262,7 +268,7 @@ CREATE TABLE "approvals" (
         decided_at TEXT,
         decided_by_device INTEGER REFERENCES devices(id),
         decided_credential_kind TEXT
-            CHECK (decided_credential_kind IN ('bearer', 'device_proof'))
+            CHECK (decided_credential_kind IN ('bearer', 'device_proof', 'never_ask'))
     );
 
 -- table attachment_admissions on attachment_admissions
@@ -501,6 +507,19 @@ CREATE TABLE memory_tombstones (
         forgotten_at TEXT NOT NULL
     );
 
+-- table message_drafts on message_drafts
+CREATE TABLE message_drafts (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        recipient TEXT NOT NULL,
+        text TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (status IN ('pending', 'sent', 'discarded')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+
 -- table messages on messages
 CREATE TABLE "messages" (
     id TEXT PRIMARY KEY,
@@ -545,7 +564,8 @@ CREATE TABLE permission_policy (
         "system_settings" TEXT NOT NULL
             CHECK ("system_settings" IN ('inherit', 'allow', 'ask', 'block'))
     , "run_commands" TEXT NOT NULL DEFAULT 'inherit'
-        CHECK ("run_commands" IN ('inherit', 'allow', 'ask', 'block')));
+        CHECK ("run_commands" IN ('inherit', 'allow', 'ask', 'block')), never_ask INTEGER NOT NULL DEFAULT 0
+        CHECK (never_ask IN (0, 1)));
 
 -- table permission_site_rules on permission_site_rules
 CREATE TABLE permission_site_rules (
