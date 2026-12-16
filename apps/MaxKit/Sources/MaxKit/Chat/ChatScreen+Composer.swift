@@ -36,6 +36,7 @@ extension ChatScreen {
                 Composer(
                     text: draftBinding,
                     placeholder: composerPlaceholder,
+                    placeholderColor: session.isReadOnly ? .textSecondary : .textTertiary,
                     onSend: {
                         let text = session.draft
                         let scope = session.skillScope
@@ -107,6 +108,11 @@ extension ChatScreen {
         // The live view's controls act on the run this chat follows;
         // keep the shared model naming it as runs start and end.
         .task(id: session.runningRunID) {
+            if let model = session.liveBrowserModel {
+                session.syncLiveControl(to: model)
+            }
+        }
+        .task(id: session.transcript.hasPendingHelp) {
             if let model = session.liveBrowserModel {
                 session.syncLiveControl(to: model)
             }
@@ -201,7 +207,7 @@ extension ChatScreen {
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         } else if let error = session.dictationError {
             ChatNotice(
-                icon: .alert, iconColor: .destructive, text: ownerFacingErrorText(for: error),
+                icon: .alert, text: ownerFacingErrorText(for: error),
                 alignment: .leading
             )
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)

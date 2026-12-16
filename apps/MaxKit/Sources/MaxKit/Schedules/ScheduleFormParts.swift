@@ -139,10 +139,7 @@ struct WeekdayChips: View {
                 .padding(.horizontal, wraps ? MaxTheme.Spacing.screenMargin : 0)
                 .padding(.vertical, ScheduleFormMetrics.chipVerticalPadding)
                 .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
-                .background(
-                    Self.fill(chosen: chosen).color,
-                    in: Capsule()
-                )
+                .modifier(ScheduleChipGlass(chosen: chosen))
                 .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
@@ -165,11 +162,26 @@ struct ScheduleSheetFailure: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 14, height: 14)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(message, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+/// One weekday chip's glass: the chosen day is prominent glass tinted
+/// `userBubble`, the rest plain glass over the grouped card.
+private struct ScheduleChipGlass: ViewModifier {
+    let chosen: Bool
+
+    func body(content: Content) -> some View {
+        if chosen {
+            content.maxProminentGlassSurface(
+                Capsule(), tint: MaxTheme.ColorToken.userBubble.color
+            )
+        } else {
+            content.maxGlassSurface(Capsule(), fill: .groupedBackground)
+        }
     }
 }

@@ -256,7 +256,7 @@ public struct SchedulesScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 if let failure = session.holdFailure {
-                    MaxTheme.verbatim(failure, style: .caption, color: .destructive)
+                    MaxTheme.verbatim(failure, style: .caption, color: .destructiveText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -331,8 +331,8 @@ private enum ScheduleEditorTarget: Identifiable {
     }
 }
 
-/// The screen with no schedules: the clock in a muted circle and one
-/// sentence on what schedules are for. The add control stays the header's
+/// The screen with no schedules: the bare clock icon and one sentence
+/// on what schedules are for. The add control stays the header's
 /// plus, so the empty screen offers one entry point, not two.
 private struct SchedulesEmptyState: View {
     var body: some View {
@@ -342,9 +342,7 @@ private struct SchedulesEmptyState: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                .frame(width: 64, height: 64)
-                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.text(localized("Max can do things for you on a schedule.", table: "Schedules"), style: .rowTitle)
                 .multilineTextAlignment(.center)

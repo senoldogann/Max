@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The composer's sizes, paddings and shadow (`Composer`), per platform:
-/// the iPhone's raised surface and the Mac's floating pill of
+/// The composer's sizes and paddings (`Composer`), per platform:
+/// the iPhone's glass capsule and the Mac's floating pill of
 /// `docs/mac-design.md`. Split out of the composer at the merge of task
 /// 574's attachments, to keep the view file under 400 lines.
 enum ComposerMetrics {
@@ -44,39 +44,16 @@ enum ComposerMetrics {
         #endif
     }
 
-    /// The surface's corners: half the one-line height, so one line draws as a capsule.
-    /// They stay this size as the draft grows. A capsule's corners grow with its height,
-    /// and at four lines they cut the first and the last line off the surface.
-    static let cornerRadius: CGFloat = oneLineHeight / 2
+    /// The surface's corners: half the one-line height, capped at the card
+    /// radius (task 669), so the Mac pill's 64 pt height does not leave a
+    /// 32 pt radius on a grown draft. They stay this size as the draft
+    /// grows; a capsule's corners would cut the first and last lines off.
+    static let cornerRadius: CGFloat = min(
+        oneLineHeight / 2, MaxTheme.Radius.composerMax
+    )
 
     /// The room above and below the draft's text. With one line of body text the field
     /// is as tall as a touch target, so the first line keeps its place as lines are added
     /// and a long draft never touches the surface's top or bottom edge.
     static let fieldVerticalPadding: CGFloat = 11
-
-    /// The surface shadow: the chrome circles' on iOS, the floating
-    /// pills' softer one on the Mac.
-    static var shadowOpacity: Double {
-        #if os(macOS)
-            MaxTheme.Shadow.pillOpacity
-        #else
-            MaxTheme.Shadow.circleOpacity
-        #endif
-    }
-
-    static var shadowRadius: CGFloat {
-        #if os(macOS)
-            MaxTheme.Shadow.pillRadius
-        #else
-            MaxTheme.Shadow.circleRadius
-        #endif
-    }
-
-    static var shadowY: CGFloat {
-        #if os(macOS)
-            MaxTheme.Shadow.pillY
-        #else
-            MaxTheme.Shadow.circleY
-        #endif
-    }
 }
