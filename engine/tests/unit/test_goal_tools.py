@@ -222,3 +222,41 @@ def test_a_block_refuses_each_new_tool_and_writes_nothing(tmp_path: Path) -> Non
         assert schedules.list(None) == []
 
     asyncio.run(scenario())
+
+
+class _RecordingGate(FullAutoGate):
+    """Allows every action and records the name each card would show."""
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, str | None]] = []
+
+    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        self.seen.append((tool, target.name))
+        return await super().check(run, tool, target)
+
+
+def test_goal_cards_name_the_goal_by_title_not_id(tmp_path: Path) -> None:
+    """Task 859: the approval history showed the raw goal id in the
+    title, because the tools passed the id as the card's goal name."""
+    gate = _RecordingGate()
+    store, _schedules, tools = _tools(tmp_path, gate)
+    goal = store.create(GoalSpec(title="Flights to Mersin", category="Life"))
+
+    async def scenario() -> None:
+        updated = await tools.call(
+            _RUN, "goal_update_progress", {"goal_id": goal.id, "note": "Booked."}
+        )
+        assert not updated.is_error
+        listed = await tools.call(_RUN, "schedule_list", {"goal_id": goal.id})
+        assert not listed.is_error
+        missing = await tools.call(
+            _RUN, "goal_update_progress", {"goal_id": "missing", "note": "No"}
+        )
+        assert missing.is_error
+        assert gate.seen == [
+            ("goal_update_progress", "Flights to Mersin"),
+            ("schedule_list", "Flights to Mersin"),
+            ("goal_update_progress", None),
+        ]
+
+    asyncio.run(scenario())

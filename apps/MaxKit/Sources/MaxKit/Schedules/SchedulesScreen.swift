@@ -333,13 +333,8 @@ private enum ScheduleEditorTarget: Identifiable {
 private struct SchedulesEmptyState: View {
     var body: some View {
         VStack(spacing: 0) {
-            MaxIcon.clockThree.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .accessibilityHidden(true)
+            AvatarCompanionClipView(clip: .emptyWonder, size: MaxStateMetrics.avatarSize, scale: 1.55)
+                .accessibilityIdentifier("schedules-empty-mascot")
             MaxTheme.text(localized("Max can do things for you on a schedule.", table: "Schedules"), style: .rowTitle)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
