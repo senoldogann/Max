@@ -14,7 +14,7 @@ from pathlib import Path
 
 from upgrade_checks import Check
 from upgrade_client import ApiError, Client
-from upgrade_json import as_object, text
+from upgrade_json import JsonObject, as_object, optional_text, text
 from upgrade_manifest import Manifest
 
 IDENTITY = "identity"
@@ -65,11 +65,31 @@ def identity_check(before: Manifest, now: Manifest, template: bytes) -> Check:
     return Check(name, found == expected, f"sha256 {found[:12]}, template {expected[:12]}")
 
 
+def same_engine(seeded: JsonObject, serving: JsonObject) -> bool:
+    """Whether the engine being verified is the one the data was seeded on:
+    the same build id and version. True on the rollback leg, where OLD
+    serves the restored data again."""
+    keys = ("engine_build", "engine_version")
+    return all(optional_text(seeded, key) == optional_text(serving, key) for key in keys)
+
+
+def unchanged_identity_check(before: Manifest, now: Manifest) -> Check:
+    """The IDENTITY.md line when the seeding engine verifies its own data
+    (the rollback leg): the file is where it was, absent or the same bytes."""
+    name = "IDENTITY.md as the seeding engine left it"
+    was, found = before.memory_sha256.get(IDENTITY), now.memory_sha256.get(IDENTITY)
+    return Check(name, was == found, f"before {str(was)[:12]}, now {str(found)[:12]}")
+
+
 def verify_identity(client: Client, before: Manifest, now: Manifest) -> Check:
-    """Read NEW's IDENTITY.md and the template, then check it; a failed read
-    is a failed line, never a silent pass."""
+    """Read the serving engine's IDENTITY.md and check it: against the
+    template when the engine is newer than the seeding one, unchanged when it
+    is the seeding engine itself. A failed read is a failed line, never a
+    silent pass."""
     try:
         current = with_identity(client, now)
     except ApiError as error:
-        return Check("IDENTITY.md readable on the new engine", False, str(error))
+        return Check("IDENTITY.md readable on the serving engine", False, str(error))
+    if same_engine(before.engine_version, client.version):
+        return unchanged_identity_check(before, current)
     return identity_check(before, current, TEMPLATE.read_bytes())
