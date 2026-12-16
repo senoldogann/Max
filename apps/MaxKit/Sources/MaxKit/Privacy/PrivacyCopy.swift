@@ -35,6 +35,25 @@ public func privacyConfirmationMatches(_ typed: String) -> Bool {
     typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == privacyConfirmationWord
 }
 
+/// What the download includes and, in plain words, everything it leaves out
+/// (task 744): the archive's README names the same exclusions. Attachments
+/// and drawn pictures can still be saved from the chat before an erase.
+public func privacyDownloadSentence(locale: Locale) -> String {
+    privacySentence(
+        "Download a zip file with your chats, SOUL.md and MEMORY.md, your goals and schedules, and the settings Max runs with. Attachments, saved skills, drawn pictures, ideas, browser actions, problem reports and Chrome history are not in it. You can still save attachments and drawn pictures from the chat before erasing.",
+        locale: locale
+    )
+}
+
+/// What the erase deletes, including the data the archive leaves out, so the
+/// owner knows what to save separately before erasing (task 744).
+public func privacyEraseSentence(locale: Locale) -> String {
+    privacySentence(
+        "Erase deletes your chats, memory, goals, schedules, attachments, saved skills, drawn pictures, ideas, browser actions, problem reports, Chrome history and backups, and unpairs the iPhone. The archive does not include attachments, saved skills, drawn pictures, ideas, browser actions, problem reports or Chrome history, so save any attachments or drawn pictures you want to keep from the chat first. Your settings and this Mac’s own connection stay, so Max can keep running.",
+        locale: locale
+    )
+}
+
 /// The local file name of a downloaded archive: the engine's own naming
 /// scheme, so a file saved from the phone and one saved from the Mac read
 /// the same. The engine also names the download; this is the name a share

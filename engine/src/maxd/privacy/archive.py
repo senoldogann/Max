@@ -22,7 +22,8 @@ ARCHIVE_FORMAT = "max-export-1"
 _README = """\
 This archive holds your chats, memory, goals, schedules and settings from
 Max on your Mac. Saved skills, ideas, attachments, drawn pictures, browser
-actions and problem reports are not in it; an erase removes those too.
+actions, problem reports and Chrome history are not in it; an erase removes
+those too.
 
 manifest.json      what this file is and when Max made it
 chats.json         every chat and its messages
