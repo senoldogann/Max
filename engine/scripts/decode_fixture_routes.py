@@ -21,6 +21,7 @@ from decode_fixture_table import ROUTES, Route
 from upgrade_client import ApiError, Client, http_json, http_status_json
 from upgrade_data import REPORT_ID, report_body
 from upgrade_json import Json, JsonObject, as_object, integer, objects, text
+from upgrade_runs import wait_for_scripted_text
 
 # The P-256 generator point as an SPKI public key: a throwaway
 # enrollment so the proof-key route answers, never a real device key.
@@ -231,7 +232,7 @@ def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
     _capture_attachment(client, capture, conversation_id)
     capture_attachments(client, capture, conversation_id)
     capture_card_picture(client, capture, data_dir)
-    _capture_chat(client, capture)
+    throwaway = _capture_chat(client, capture)
     _capture_approvals(client, capture)
     _capture_goals_ideas(client, capture)
     call(client, "activity", "/v1/activity?limit=200", None, {})
@@ -250,6 +251,9 @@ def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
     call(client, "memory-changes", "/v1/memory-changes?limit=200", None, {})
     _capture_runs(client, capture, conversation_id)
     _capture_revisions(client, capture)
+    _capture_located_send(client, capture, throwaway)
+    call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
+    _capture_feed_and_models(client, capture)
     _capture_run_resume(capture)
     _capture_secret_settings(client, capture)
     _capture_push_preferences(client, capture)
@@ -257,6 +261,26 @@ def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
     _capture_needs_you(client, capture)
     capture_browser_teach(client, capture)
     _capture_policy_devices(client, capture)
+
+
+def _capture_feed_and_models(client: Client, capture: Capture) -> None:
+    # This catalogue is built in; no credentials or provider requests.
+    _capture_json_get(
+        client, capture, "provider-models", "/v1/providers/claude-subscription/models"
+    )
+    _capture_json_get(client, capture, "feed-prompt", "/v1/feed/prompt")
+    prompt: JsonObject = {"prompt": "Fixture feed."}
+    if "feed-prompt" in capture.omitted_gets:
+        # The prompt and generation routes arrived together. Only the
+        # writes get synthetic bodies when the tagged schema predates them.
+        capture.synthesise_body(
+            "feed-prompt-save", {**prompt, "updated_at": "2026-01-02T03:04:05Z"}
+        )
+        capture.synthesise("feed-generate", "message-send")
+        return
+    capture.call(client, "feed-prompt-save", "/v1/feed/prompt", prompt, {})
+    created = as_object(capture.call(client, "feed-generate", "/v1/feed/generate", None, {}))
+    _wait_run_finished(client, text(created, "run_id"))
 
 
 def _capture_json_get(client: Client, capture: Capture, name: str, path: str) -> None:
@@ -352,8 +376,8 @@ def _capture_attachment(client: Client, capture: Capture, conversation_id: str) 
     capture.record_bytes(route, status, data)
 
 
-def _capture_chat(client: Client, capture: Capture) -> None:
-    """A throwaway conversation: create, rename, send, queue, stream, delete."""
+def _capture_chat(client: Client, capture: Capture) -> str:
+    """Return the throwaway chat for the optional located send after the required runs."""
     call = capture.call
     created = as_object(
         call(
@@ -399,11 +423,10 @@ def _capture_chat(client: Client, capture: Capture) -> None:
         )
     )
     _wait_state(client, throwaway, text(queued, "run_id"), ("done", "error"))
-    _capture_located_send(client, capture, throwaway)
     _events(client, capture, text(sent, "run_id"))
     _capture_run_steps(client, capture, text(sent, "run_id"))
     _capture_live_activity_tokens(client, capture, text(sent, "run_id"))
-    call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
+    return throwaway
 
 
 def _capture_located_send(client: Client, capture: Capture, throwaway: str) -> None:
@@ -627,6 +650,7 @@ def _capture_runs(client: Client, capture: Capture, conversation_id: str) -> Non
         )
     )
     run_id = text(sent, "run_id")
+    wait_for_scripted_text(client, run_id)
     _wait_state(client, conversation_id, run_id, ("running", "done", "error"))
     call(client, "runs-active", "/v1/runs/active", None, {})
     call(client, "run-stop", f"/v1/runs/{run_id}/stop", {}, {})
@@ -846,6 +870,14 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     _capture_json_get(client, capture, "settings", "/v1/settings")
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
+    # The phone's Claude choice is the same two fields; saving it stops the
+    # engine for its restart, so both fixtures are synthesised (task 629).
+    capture.synthesise_body(
+        "settings-claude-choice", {"claude_model": "", "claude_effort": "default"}
+    )
+    capture.synthesise_body(
+        "settings-claude-choice-save", {"claude_model": "", "claude_effort": "default"}
+    )
     # The switch read is the running value; saving it stops the engine
     # for its restart, so both fixtures are synthesised (task 698).
     capture.synthesise_body("settings-instant-commands", {"instant_commands": 1})

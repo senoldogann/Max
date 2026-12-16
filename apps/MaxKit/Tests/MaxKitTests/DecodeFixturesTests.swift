@@ -126,6 +126,16 @@ final class DecodeFixturesTests: XCTestCase {
         let values: Values
     }
 
+    private struct ClaudeChoiceMirror: Decodable {
+        let claudeModel: String
+        let claudeEffort: String
+
+        enum CodingKeys: String, CodingKey {
+            case claudeModel = "claude_model"
+            case claudeEffort = "claude_effort"
+        }
+    }
+
     private struct ConversationChangeMirror: Decodable {
         let changeToken: String
 
@@ -201,6 +211,20 @@ final class DecodeFixturesTests: XCTestCase {
     private struct TurnLocationSettingMirror: Decodable {
         let enabled: Bool
     }
+
+    #if MAX_DECODE_LEGACY_FEED_PROMPT
+    // On tags without the type, still decode both prompt responses. Builds
+    // with the feed card use MaxKit's real decoder in the same switch below.
+    private struct FeedPrompt: Decodable {
+        let prompt: String?
+        let updatedAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case prompt
+            case updatedAt = "updated_at"
+        }
+    }
+    #endif
 
     /// Mirrored because this file also compiles against older apps with no
     /// provider model list (task 629).
@@ -548,6 +572,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "SkillDetails": _ = try decoder.decode(SkillMirror.self, from: data)
         case "SkillProposal": _ = try decoder.decode(SkillProposalMirror.self, from: data)
         case "EngineSettingsOut": _ = try decoder.decode(EngineSettingsMirror.self, from: data)
+        case "ClaudeChoiceOut": _ = try decoder.decode(ClaudeChoiceMirror.self, from: data)
         case "ConversationChangeOut":
             _ = try decoder.decode(ConversationChangeMirror.self, from: data)
         case "EngineSettingsSaved":

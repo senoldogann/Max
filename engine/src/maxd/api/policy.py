@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 
 from maxd.api.auth import require_device_token
 from maxd.approvals.broker import ApprovalBroker
@@ -72,6 +72,11 @@ class PolicyOut(ResponseModel):
     categories: list[PolicyCategoryOut]
     # Additive optional (API stays 3): empty when absent in older apps.
     site_rules: list[SiteRuleOut] = Field(default_factory=list)
+    # Never ask mode (task 830), additive and omitted while off: a new
+    # app decoding an older engine's reply (or this engine's off reply)
+    # reads absent as false, and the per-category effective results
+    # keep reporting the stored choices without the override.
+    never_ask: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class PolicyPatchBody(BaseModel):
@@ -82,6 +87,17 @@ class PolicyPatchBody(BaseModel):
     # A plain string so an unknown choice answers with the wire code
     # ``unknown_choice`` instead of FastAPI's validation detail.
     choice: str
+    proof: ProofBody | None = None
+
+
+class NeverAskPatchBody(BaseModel):
+    """The Never ask switch (task 830); extra fields are refused and a
+    non-boolean ``enabled`` never coerces. ``proof`` rides beside it
+    only when turning the mode on, like a category loosening."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool
     proof: ProofBody | None = None
 
 
@@ -118,6 +134,7 @@ def _out(policy: Policy, response: Response) -> PolicyOut:
             for row in policy.categories
         ],
         site_rules=[SiteRuleOut(scheme=rule.scheme, host=rule.host) for rule in policy.site_rules],
+        never_ask=policy.never_ask,
     )
 
 
@@ -245,6 +262,57 @@ def register_policy(router: APIRouter, store: PolicyStore, broker: ApprovalBroke
             _expected_revision(request),
             body.proof,
             device_id,
+        )
+        return _out(policy, response)
+
+    @router.patch(
+        "/v1/policy/never-ask",
+        openapi_extra={"x-max-requires-capability": "never_ask"},
+    )
+    def patch_never_ask(
+        body: NeverAskPatchBody,
+        request: Request,
+        response: Response,
+        device_id: Annotated[int, Depends(require_device_token)],
+    ) -> PolicyOut:
+        """Move the Never ask switch (task 830). On needs the device
+        proof a loosening takes; off is tightening and instant. The
+        gate does not read the mode yet, so this changes no decision."""
+        if request.headers.get("if-match") is None:
+            raise _problem(428, "precondition_required", "Send If-Match with the policy ETag.")
+        proof = (
+            PolicyProof(device_id, body.proof.challenge_id, body.proof.signature)
+            if body.proof is not None
+            else None
+        )
+        try:
+            policy = store.set_never_ask(body.enabled, _expected_revision(request), proof)
+        except StalePolicyRevisionError:
+            raise _problem(412, "stale_revision", "The permission policy has changed.") from None
+        except PolicyLooseningError:
+            raise _problem(
+                403,
+                "needs_device_proof",
+                "Loosening permissions needs proof on this device.",
+            ) from None
+        except PolicyProofError as error:
+            _LOG.info("policy_proof_rejected", extra={"reason": str(error)})
+            raise _problem(
+                403,
+                "needs_device_proof",
+                "Loosening permissions needs proof on this device.",
+            ) from None
+        except PolicyCorruptError:
+            raise _corrupt() from None
+        # Who moved the switch stays answerable from the log; the
+        # Activity-visible record rides the gate slice (task 830).
+        _LOG.info(
+            "policy_never_ask_changed",
+            extra={
+                "enabled": policy.never_ask,
+                "device_id": device_id,
+                "revision": policy.revision,
+            },
         )
         return _out(policy, response)
 

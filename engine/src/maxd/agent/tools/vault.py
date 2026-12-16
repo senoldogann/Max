@@ -314,7 +314,10 @@ class VaultTools:
         # rest of the run, even if this fill is cut short after the
         # setter ran.
         run.activity.add_secret(secret)
-        run.activity.add_filled_host(host)
+        if entry.kind == "card":
+            run.activity.add_card_filled_host(host)
+        else:
+            run.activity.add_filled_host(host)
         return await self._run_fill(
             run, args, issued, decision, entry.kind, role, host, secret, url, read_at
         )
