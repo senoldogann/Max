@@ -4,7 +4,9 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -306,9 +308,15 @@ async def _run_outcome(
         )
         return RunOutcome(Error("transient", "provider failed"), ""), None
     finally:
-        broker.end_run(run.run_id)
-        if secret_broker is not None:
-            secret_broker.end_run(run.run_id)
+        # Fence both brokers before yielding; their cards outlive the tool lease.
+        secret_fence = (
+            nullcontext() if secret_broker is None else secret_broker.ending_run(run.run_id)
+        )
+        end_secrets = None if secret_broker is None else partial(secret_broker.end_run, run.run_id)
+        with secret_fence:
+            await broker.end_run(
+                run.run_id, drain=run.activity.step_writes.close, after_expiry=end_secrets
+            )
 
 
 async def execute_run(
@@ -337,9 +345,13 @@ async def execute_run(
     # Before any tool can run, so the first stop ends the run at once (task 370).
     run.activity.stop_sink = stop_sink
     scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
-    outcome, attempt = await _run_outcome(
-        settings, provider, broker, secret_broker, record, run, plan, failure
-    )
+    try:
+        outcome, attempt = await _run_outcome(
+            settings, provider, broker, secret_broker, record, run, plan, failure
+        )
+    finally:
+        # The tool lease has closed. Stop waits for this run task too.
+        await run.activity.step_writes.close()
     desktop_failure = failure is not None and failure.desktop
     outcome, finalized, schedule_failures = await _commit_shielded(
         settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure

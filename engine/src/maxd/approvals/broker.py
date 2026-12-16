@@ -1,6 +1,8 @@
 """One event-loop broker for pending interactive approvals."""
 
 import asyncio
+import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -16,11 +18,13 @@ from maxd.approvals.types import (
 )
 from maxd.store.approvals import ApprovalStore
 from maxd.store.device_proof import DeviceProof
+from maxd.teardown import finish_teardown
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
 
 APPROVAL_TIMEOUT_SECONDS = 600.0
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +33,8 @@ class _Pending:
     deadline: float
     waiter: asyncio.Future[ApprovalResolution]
     loop: asyncio.AbstractEventLoop
+    finished: asyncio.Future[None]
+    listening: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,9 +53,9 @@ class ApprovalAnswer:
     scope: ApprovalScope = "once"
 
 
-def _wake_expired(waiter: asyncio.Future[ApprovalResolution]) -> None:
-    if not waiter.done():
-        waiter.set_result("expired")
+def _wake_expired(pending: _Pending, ending: dict[str, int]) -> None:
+    if pending.run_id not in ending and not pending.waiter.done():
+        pending.waiter.set_result("expired")
 
 
 class ApprovalBroker:
@@ -69,6 +75,8 @@ class ApprovalBroker:
         #: Live run grants (task 392) by run id; memory only.
         self._run_grants: dict[str, int] = {}
         self._decision_scopes: dict[str, ApprovalScope] = {}
+        self._ending: dict[str, int] = {}
+        self._expired_at_end: set[str] = set()
 
     @property
     def timeout_seconds(self) -> float:
@@ -77,6 +85,8 @@ class ApprovalBroker:
 
     async def request(self, request: ApprovalRequest) -> ApprovalAnswer:
         """The card's answer, or why no card opened (task 424)."""
+        if request.run_id in self._ending:
+            return ApprovalAnswer(None, "not_running")
         # Register the waiter before opening the card: opening is a
         # database write in a thread, so a locked database waits
         # there, not on the loop (task 397), and the pending row can
@@ -89,7 +99,9 @@ class ApprovalBroker:
         # No deadline while the card opens, as before task 397: the
         # timeout starts once the card is open, so a decision landing
         # during the open is never late for a card just appearing.
-        pending = _Pending(request.run_id, float("inf"), loop.create_future(), loop)
+        pending = _Pending(
+            request.run_id, float("inf"), loop.create_future(), loop, loop.create_future()
+        )
         self._pending[approval_id] = pending
         try:
             approval, refusal = await self._open(approval_id, request)
@@ -103,12 +115,18 @@ class ApprovalBroker:
             self._pending[approval_id] = pending
             try:
                 async with asyncio.timeout_at(pending.deadline):
-                    if self.notify is not None and not pending.waiter.done():
+                    if (
+                        self.notify is not None
+                        and not pending.waiter.done()
+                        and request.run_id not in self._ending
+                    ):
                         # Tell the phone once, inside the deadline and
                         # the cleanup below: a failed push never leaves
                         # a pending card nobody is waiting on. A waiter
                         # already resolved during the open needs no push.
                         await self.notify.approval_needed(approval)
+                    pending = replace(pending, listening=True)
+                    self._pending[approval_id] = pending
                     resolution = await pending.waiter
             except TimeoutError:
                 await asyncio.to_thread(self.store.expire, approval_id)
@@ -124,7 +142,8 @@ class ApprovalBroker:
                 # as expired. The store row already says allowed or
                 # denied (expiring only touches a pending row); the
                 # gate's line must agree with it (task 478).
-                await self._expire_after_cancel(approval_id)
+                if approval_id not in self._expired_at_end:
+                    await self._expire_after_cancel(approval_id)
                 self._record_cancelled(request.run_id, approval_id, pending)
                 raise
             except Exception:
@@ -137,6 +156,8 @@ class ApprovalBroker:
             )
         finally:
             self._pending.pop(approval_id, None)
+            self._expired_at_end.discard(approval_id)
+            pending.finished.set_result(None)
 
     async def _settled_answer(
         self, approval_id: str, run_id: str, pending: _Pending
@@ -258,7 +279,7 @@ class ApprovalBroker:
         if scope == "run" and not allow:
             raise ScopeNotOfferedError("a run grant is an allow, never a deny")
         pending = self._pending.get(approval_id)
-        if pending is None or pending.waiter.done():
+        if pending is None or pending.waiter.done() or pending.run_id in self._ending:
             return None
         if asyncio.get_running_loop().time() >= pending.deadline:
             self.store.expire(approval_id)
@@ -283,20 +304,69 @@ class ApprovalBroker:
         The store expiry is already committed; the gate then refuses
         instead of dispatching.
         """
+
         for approval_id in self.store.expire_category(category):
             pending = self._pending.get(approval_id)
             if pending is not None and not pending.waiter.done():
-                pending.loop.call_soon_threadsafe(_wake_expired, pending.waiter)
+                pending.loop.call_soon_threadsafe(_wake_expired, pending, self._ending)
 
-    def end_run(self, run_id: str) -> None:
+    async def end_run(
+        self,
+        run_id: str,
+        *,
+        drain: Callable[[], Awaitable[None]] | None = None,
+        after_expiry: Callable[[], None] | None = None,
+    ) -> None:
+        """Fence decisions before yielding, then drain writes and expire cards."""
+        self._ending[run_id] = self._ending.get(run_id, 0) + 1
         self._run_grants.pop(run_id, None)
+
+        async def settle() -> None:
+            expired: set[str] = set()
+            try:
+                if drain is not None:
+                    await drain()
+                waiting = {
+                    key for key, p in self._pending.items() if p.run_id == run_id and p.listening
+                }
+                await asyncio.to_thread(self.store.expire_run, run_id)
+                expired = waiting
+            finally:
+                wait = self._end_waiters(run_id, expired)
+            try:
+                if after_expiry is not None:
+                    after_expiry()
+            finally:
+                if wait:
+                    await asyncio.gather(*wait)
+
+        def failed(error: BaseException) -> None:
+            logger.warning(
+                "approval_cleanup_failed", extra={"run_id": run_id, "error": type(error).__name__}
+            )
+
         try:
-            self.store.expire_run(run_id)
+            await finish_teardown(settle(), on_failure=failed)
         finally:
-            for approval_id, pending in tuple(self._pending.items()):
-                if pending.run_id == run_id:
-                    # The run is over: a recorded deciding request that
-                    # no gate read must not outlive it.
-                    self._decision_requests.pop(approval_id, None)
-                    self._decision_scopes.pop(approval_id, None)
-                    pending.waiter.cancel()
+            self._ending[run_id] -= 1
+            if self._ending[run_id] == 0:
+                del self._ending[run_id]
+
+    def _end_waiters(self, run_id: str, expired: set[str]) -> list[asyncio.Future[None]]:
+        ready: list[asyncio.Future[None]] = []
+        loop = asyncio.get_running_loop()
+        for approval_id, pending in tuple(self._pending.items()):
+            if pending.run_id != run_id:
+                continue
+            self._decision_requests.pop(approval_id, None)
+            self._decision_scopes.pop(approval_id, None)
+            if pending.loop is not loop:
+                pending.loop.call_soon_threadsafe(pending.waiter.cancel)
+                continue
+            if pending.listening and approval_id in expired:
+                # This expired card is waiting, not opening or notifying.
+                # Its gate writes the step inline as request() unwinds.
+                self._expired_at_end.add(approval_id)
+                ready.append(pending.finished)
+            pending.waiter.cancel()
+        return ready

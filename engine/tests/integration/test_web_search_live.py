@@ -7,7 +7,9 @@ only Max's search tool over the loopback MCP endpoint; the CLI's own WebSearch i
 offered. The search backend is a fixed in-process hit, not DuckDuckGo: the test checks
 that the real CLI reaches Max's handler and its taint hook, while the live DuckDuckGo
 page can answer with a bot check that correctly leaves the hook unmarked. The
-DuckDuckGo adapter has its own tests.
+DuckDuckGo adapter has its own tests. As in ``run_stream``, each ``ToolCall`` event is
+named with ``note_call_agent`` before dispatch waits for it; without that, dispatch
+refuses the call as untraced and the handler and taint hook never run.
 """
 
 import asyncio
@@ -88,19 +90,21 @@ async def _live(tmp_path: Path, executable: Path) -> tuple[list[object], list[st
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = int(listener.getsockname()[1])
-        token = mcp.tokens.mint(
-            RunContext("live-search", "full_auto", None, "fixture-chat", ConversationTaint(False))
-        )
+        run = RunContext("live-search", "full_auto", None, "fixture-chat", ConversationTaint(False))
+        token = mcp.tokens.mint(run)
         connection = McpConnection(f"http://127.0.0.1:{port}{MCP_PATH}", token)
         app = create_app_with_mcp(Settings(data_dir=tmp_path, port=port), provider, mcp)
         question = "Who won the most recent Formula 1 drivers' championship? Search the web."
         async with _serve(listener, app), asyncio.timeout(_LIVE_TIMEOUT_SECONDS):
-            events: list[object] = [
-                event
-                async for event in provider.stream(
-                    [ChatMessage("user", question)], base_system_prompt(), connection, CLI_DEFAULT
-                )
-            ]
+            events: list[object] = []
+            async for event in provider.stream(
+                [ChatMessage("user", question)], base_system_prompt(), connection, CLI_DEFAULT
+            ):
+                if isinstance(event, ToolCall):
+                    run.activity.note_call_agent(
+                        event.id, event.agent, event.depth, event.agent_type
+                    )
+                events.append(event)
     return events, marked
 
 
