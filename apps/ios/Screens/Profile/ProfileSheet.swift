@@ -11,6 +11,9 @@ struct ProfileSheet: View {
 
     let connection: IOSConnection
     let chatSession: ChatSession?
+    /// The segment the root last asked for: the opening one, and the
+    /// one a push tap asks for while the sheet is already up.
+    let initialSegment: ProfileSegmentedBar.Segment
     /// Opens one conversation from an activity row: the sheet closes first, so
     /// the chat comes up on the screen the feed uses too.
     let onOpenConversation: (String) -> Void
@@ -48,6 +51,7 @@ struct ProfileSheet: View {
     ) {
         self.connection = connection
         self.chatSession = chatSession
+        self.initialSegment = initialSegment
         self.initialSoulFile = initialSoulFile
         self.onOpenConversation = onOpenConversation
         self.unavailableButton = unavailableButton
@@ -133,6 +137,10 @@ struct ProfileSheet: View {
         }
         .background(MaxTheme.ColorToken.background.color)
         .onAppear { onVisibleSegment(segment) }
+        // A push tap while the sheet is up asks for another segment by
+        // rewriting the presented item; the sheet's own segment state
+        // follows it here, or the tap landed nowhere (task 433, M98).
+        .onChange(of: initialSegment) { _, segment in select(segment) }
         .onChange(of: connection.key) { _, _ in rebuildSessions() }
         .onChange(of: segment) { _, segment in
             // Leaving the segment stops its streams, so nothing is held open.
@@ -317,6 +325,10 @@ private struct ProfileSheetAvatar: View {
     let chatSession: ChatSession?
 
     var body: some View {
-        AvatarView(state: chatSession?.avatarState ?? .sleeping, size: MaxTheme.Spacing.avatarSize) { _ in }
+        AvatarView(
+            state: chatSession?.avatarState ?? .sleeping, size: MaxTheme.Spacing.avatarSize
+        ) { state in
+            chatSession?.reactionFinished(state)
+        }
     }
 }

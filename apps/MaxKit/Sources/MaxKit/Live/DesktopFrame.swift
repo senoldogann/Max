@@ -19,16 +19,16 @@ extension DesktopFrameError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .notDesktop:
-            return String(localized: "the frame is not from the desktop stream", bundle: .module)
+            return String(localized: "the frame is not from the desktop stream", table: "Live", bundle: .module)
         case .unsupportedType:
-            return String(localized: "the desktop frame is not H.264", bundle: .module)
+            return String(localized: "the desktop frame is not H.264", table: "Live", bundle: .module)
         case .missingConfigurationLength, .emptyConfiguration,
             .configurationOverrunsPayload, .invalidConfiguration:
-            return String(localized: "the desktop key frame has no usable decoder configuration", bundle: .module)
+            return String(localized: "the desktop key frame has no usable decoder configuration", table: "Live", bundle: .module)
         case .emptyAccessUnit, .invalidAccessUnit:
-            return String(localized: "the desktop frame has no usable picture data", bundle: .module)
+            return String(localized: "the desktop frame has no usable picture data", table: "Live", bundle: .module)
         case .formatDescriptionFailed(let status), .sampleBufferFailed(let status):
-            return String(localized: "the desktop frame could not be prepared for playback (\(Int(status)))", bundle: .module)
+            return String(localized: "the desktop frame could not be prepared for playback (\(Int(status)))", table: "Live", bundle: .module)
         }
     }
 }

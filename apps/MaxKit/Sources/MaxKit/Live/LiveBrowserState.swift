@@ -67,10 +67,12 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
             isEnded = false
             endedError = nil
         case .reconnecting:
+            clearControl()
             isReconnecting = true
             isEnded = false
             endedError = nil
         case .ended(let error):
+            clearControl()
             // A finished stream is never reconnecting: the end is what
             // the view shows, with the error when there is one.
             isReconnecting = false
@@ -89,10 +91,53 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
     /// on screen is the last one and must not read as live.
     public mutating func applyStreamEnded(errorMessage: String? = nil) {
         apply(.ended(error: errorMessage))
-        // The connection closing hands every held run back, so the view
-        // no longer holds anything once its stream is over.
+    }
+
+    private mutating func clearControl() {
+        // A socket owns its hold. A replacement needs a new control answer,
+        // even if its first picture belongs to the same conversation.
         holder = nil
         holderRunID = nil
+    }
+}
+
+/// Which browser frame decodes next. One JPEG decodes at a time, off the
+/// main actor; frames that arrive while it runs are not dropped outright
+/// (the newest of them is often the last one before the page goes still,
+/// and dropping it left the older picture up as if it were current).
+/// Instead the newest arrival waits, replacing any older waiter, and
+/// decodes as soon as the running decode finishes: at most one frame
+/// waits, so a slow decode still never queues up behind the stream.
+struct LiveFrameDecodeGate: Sendable, Equatable {
+    /// The frame whose decode is running; nil while the gate is idle.
+    private(set) var decoding: LiveFrame?
+    /// The newest frame that arrived while `decoding` runs.
+    private var pending: LiveFrame?
+
+    /// Offers one arrived frame. Returns the frame to start decoding
+    /// now, or nil when the offered frame became the waiter instead.
+    mutating func offer(_ frame: LiveFrame) -> LiveFrame? {
+        guard decoding == nil else {
+            pending = frame
+            return nil
+        }
+        decoding = frame
+        return frame
+    }
+
+    /// The running decode finished. Returns the waiting newest frame to
+    /// decode next, or nil when nothing waited and the gate is idle.
+    mutating func finish() -> LiveFrame? {
+        decoding = pending
+        pending = nil
+        return decoding
+    }
+
+    /// A fresh stream starts from no frame: neither the old stream's
+    /// running decode nor its waiter may surface in the new one.
+    mutating func reset() {
+        decoding = nil
+        pending = nil
     }
 }
 
