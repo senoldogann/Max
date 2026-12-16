@@ -168,11 +168,12 @@ class ChromeSession(RunTabs):
         except BrowserDriverError as error:
             _LOG.warning("browser_extensions_start_failed", extra={"error": str(error)})
 
-    async def close(self) -> None:
+    async def close(self) -> bool:
+        """Close Chrome; whether both handles are proven closed."""
         async with self._lock:
-            await self._close()
+            return await self._close()
 
-    async def _close(self) -> None:
+    async def _close(self) -> bool:
         context, playwright = self._context, self._playwright
         self._pages.clear()
         self._startup_page = None
@@ -187,14 +188,14 @@ class ChromeSession(RunTabs):
         # Every step finishes even if the caller is cancelled: the
         # references above are already gone, so nothing could retry
         # a skipped driver stop.
-        await finish_teardown(self._close_steps(context, playwright, cdp))
+        return await finish_teardown(self._close_steps(context, playwright, cdp))
 
     async def _close_steps(
         self,
         context: BrowserContext | None,
         playwright: Playwright | None,
         cdp: CDPSession | None,
-    ) -> None:
+    ) -> bool:
         # A clean end leaves no ledger entry, and a failed forget
         # never skips the closes after it. The forget is a local
         # file write with no peer to wedge, so it keeps main's
@@ -205,10 +206,11 @@ class ChromeSession(RunTabs):
         except Exception as error:
             _LOG.warning("browser_ledger_forget_failed", extra={"error": str(error)})
         await self._cursor.clear()
-        await close_context_and_driver(context, playwright, cdp)
+        closed = await close_context_and_driver(context, playwright, cdp)
         if context is not None and self._config.incognito:
             # Incognito keeps nothing: what that Chrome kept goes (task 556).
             await asyncio.to_thread(empty_profile_folder, self._config.profile_dir)
+        return closed
 
     def _prepare_profile(self) -> None:
         """Empty Incognito and write the zoom before Chrome starts (task 556)."""
