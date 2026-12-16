@@ -5,8 +5,13 @@ import XCTest
 /// `RichCard` no longer has an initial, so no card view can draw one;
 /// this guard keeps every card picture on the one shared `CardPicture`
 /// (picture, site icon, kind icon) and keeps letters out of those views.
+/// Task 890: the reply chip and quote thumbnails joined it — they drew
+/// the initial longest, having neither a loader nor a kind.
 final class CardPictureSourceTests: XCTestCase {
-    private let cardViews = ["CardsBlock.swift", "CardDetailPage.swift", "CardPicture.swift"]
+    private let cardViews = [
+        "CardsBlock.swift", "CardDetailPage.swift", "CardPicture.swift",
+        "ReplyChip.swift", "ReplyQuoteView.swift",
+    ]
 
     private func source(_ name: String) throws -> String {
         let chat = URL(fileURLWithPath: #filePath)
@@ -36,5 +41,11 @@ final class CardPictureSourceTests: XCTestCase {
     func testEveryCardPictureIsTheSharedView() throws {
         XCTAssertTrue(try source("CardsBlock.swift").contains("CardPicture(card: card"))
         XCTAssertTrue(try source("CardDetailPage.swift").contains("CardPicture(card: card"))
+        // The reply thumbnail draws the quoted card's picture by id and
+        // kind through the same view, so a photo shows in the chip.
+        let chip = try source("ReplyChip.swift")
+        XCTAssertTrue(chip.contains("CardPicture("))
+        XCTAssertTrue(chip.contains("imageID: quote.imageID"))
+        XCTAssertTrue(chip.contains("kind: quote.cardKind"))
     }
 }

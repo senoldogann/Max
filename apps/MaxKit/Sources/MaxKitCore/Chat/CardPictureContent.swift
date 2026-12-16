@@ -8,6 +8,25 @@ package enum CardKind: Equatable, Sendable {
     case place
     case link
 
+    /// The name a reply quote stores for this kind (task 890), so its
+    /// thumbnail draws the same outline icon the card would.
+    package var storedName: String {
+        switch self {
+        case .product: "product"
+        case .place: "place"
+        case .link: "link"
+        }
+    }
+
+    package init?(storedName: String) {
+        switch storedName {
+        case "product": self = .product
+        case "place": self = .place
+        case "link": self = .link
+        default: return nil
+        }
+    }
+
     package init(price: String, originalPrice: String?, url: URL) {
         if !price.isEmpty || !(originalPrice ?? "").isEmpty {
             self = .product

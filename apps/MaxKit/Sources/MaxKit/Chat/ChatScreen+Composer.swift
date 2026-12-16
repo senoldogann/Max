@@ -15,7 +15,7 @@ extension ChatScreen {
             } else if SkillSlashDraft(session.draft).isSlashLeading {
                 SkillComposerLane(session: session)
             } else if let target = session.visibleReplyTarget {
-                ReplyChip(target: target) { session.clearReplyTarget() }
+                ReplyChip(target: target, images: session.cardImages) { session.clearReplyTarget() }
             }
             // The picker host owns the photo, video, camera and file
             // presentation (and the Mac's drop and paste on the
