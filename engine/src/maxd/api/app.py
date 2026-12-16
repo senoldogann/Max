@@ -32,6 +32,7 @@ from maxd.live import BrowserLiveHub
 from maxd.live.desktop import desktop_hub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, MemoryConsolidation
+from maxd.memory.review_trigger import MemoryReview, memory_review_policy, wire_memory_review
 from maxd.memory.writer import MemoryWriter
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
@@ -54,6 +55,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.memory_history import MemoryHistoryStore
+from maxd.store.memory_review_state import MemoryReviewStateStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
 from maxd.store.secret_requests import SecretRequestStore
@@ -119,10 +121,19 @@ def create_app_with_approvals(
 
 @dataclass(frozen=True, slots=True)
 class MemoryMaintenance:
-    """The memory tidy state and its own tool endpoint, whose run tokens open nothing else."""
+    """Memory maintenance wiring (task 546 final wiring).
+
+    ``writer`` is the chat tools' memory writer: when given, the keyed
+    memory review replaces the tidy — committed writes on that writer
+    and on the app's owner-save writer trigger review passes, and the
+    tidy is never started. ``state``/``mcp`` are the old tidy and its
+    endpoint, kept only until the removal slices delete them (and the
+    legacy start path below, which tests still exercise directly).
+    """
 
     state: MemoryConsolidation
     mcp: LocalMcp
+    writer: MemoryWriter | None = None
 
 
 def create_app_with_maintenance(
@@ -147,9 +158,45 @@ def create_app_with_maintenance(
 
 
 def _start_memory_maintenance(
-    settings: Settings, launcher: RunLauncher, memory: MemoryMaintenance, files: MemoryFiles
+    settings: Settings,
+    launcher: RunLauncher,
+    memory: MemoryMaintenance,
+    files: MemoryFiles,
+    writer: MemoryWriter,
+    provider: Provider | None,
 ) -> None:
-    """Let memory changes launch tidy runs that lease tokens from the tidy endpoint only."""
+    """Start memory maintenance: keyed review when wired, else the tidy.
+
+    With ``memory.writer`` set (the daemon), review passes replace the
+    tidy: both writers' committed writes (chat, reflection, owner
+    saves) evaluate, dispatch goes through the launcher's
+    ``memory_review`` entry so Stop, stop-all, the watchdog and
+    shutdown reach the pass, and an over-budget or loose-line file at
+    startup rechecks without waiting for a write. Without it, the
+    legacy tidy start remains for the tidy tests until removal.
+    """
+    if memory.writer is not None and provider is not None:
+        review = MemoryReview(
+            data_dir=settings.data_dir,
+            files=files,
+            writer=writer,
+            provider=provider,
+            state=MemoryReviewStateStore(settings.database_path),
+            policy=memory_review_policy(PolicyStore(settings.database_path)),
+            dispatch=lambda work: launcher.memory_review(lambda run: work()),
+            refuse=launcher.refuse_when_closing,
+            choice=lambda: settings.claude_choice,
+            tidy_last_finished=lambda: latest_tidy_finish(settings.database_path),
+        )
+        try:
+            loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        wire_memory_review(writer, review, loop)
+        wire_memory_review(memory.writer, review, loop)
+        if loop is not None:
+            review.changed()
+        return
     tidy = RunToolAccess(
         f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}",
         memory.mcp.tokens,
@@ -298,7 +345,7 @@ def _build_parts(
         system_locale,
     )
     if memory is not None:
-        _start_memory_maintenance(settings, launcher, memory, files)
+        _start_memory_maintenance(settings, launcher, memory, files, memory_writer, provider)
     mcps = tuple(server for server in (mcp, memory.mcp if memory else None) if server)
     return EngineParts(
         live_hub,
@@ -335,7 +382,7 @@ def _build_parts(
         shell_tools.kill_chat_jobs if shell_tools is not None else None,
         browser.reset,
         shell_tools.kill_all_jobs if shell_tools is not None else None,
-        memory.state.changed if memory is not None else None,
+        memory.state.changed if memory is not None and memory.writer is None else None,
     )
 
 
