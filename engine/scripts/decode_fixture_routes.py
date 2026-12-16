@@ -398,6 +398,7 @@ def _capture_chat(client: Client, capture: Capture) -> None:
     _wait_state(client, throwaway, text(queued, "run_id"), ("done", "error"))
     _events(client, capture, text(sent, "run_id"))
     _capture_run_steps(client, capture, text(sent, "run_id"))
+    _capture_live_activity_tokens(client, capture, text(sent, "run_id"))
     call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
 
 
@@ -409,6 +410,27 @@ def _capture_run_steps(client: Client, capture: Capture, run_id: str) -> None:
         capture.call(client, "run-steps", f"/v1/runs/{run_id}/steps", None, {})
     else:
         capture.synthesise_body("run-steps", {"run_id": run_id, "groups": []})
+
+
+def _capture_live_activity_tokens(client: Client, capture: Capture, run_id: str) -> None:
+    """The Live Activity token uploads (task 617), behind ``live_activity``;
+    an older baseline has no such routes, so their 204 answers are built here."""
+    features = as_object(capture.bodies["version"]).get("features")
+    token: JsonObject = {"token": "cd" * 32, "environment": "sandbox"}
+    start = "/v1/devices/me/live-activity-start-token"
+    if isinstance(features, list) and "live_activity" in features:
+        capture.call(client, "live-activity-start-token", start, token, {})
+        capture.call(
+            client, "live-activity-run-token", f"/v1/runs/{run_id}/live-activity-token", token, {}
+        )
+        capture.call(client, "live-activity-start-token-clear", start, None, {})
+    else:
+        for name in (
+            "live-activity-start-token",
+            "live-activity-run-token",
+            "live-activity-start-token-clear",
+        ):
+            capture.synthesise_body(name, {"status": 204}, 204)
 
 
 def _capture_revisions(client: Client, capture: Capture) -> None:
