@@ -41,7 +41,7 @@ ERASE_PATHS: tuple[str, ...] = (
     ".IDENTITY.md.*.tmp",
     ".SOUL.md.*.tmp",
     ".MEMORY.md.*.tmp",
-    ".ideas-*.tmp",
+    ".ideas-*.tmp",  # Includes the optional idea emoji cache on new engines.
     # The Mac app's unsent messages, text recovered from a deleted chat
     # included (ChatCacheStore.swift, PendingChatStore).
     "PendingChat",

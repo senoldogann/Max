@@ -70,7 +70,7 @@ class IdeaDelivery:
                 reason = "zone_unavailable" if local_now(now, zone) is None else "quiet_hours"
                 _mark_pending(db, "pending", reason)
                 return None
-            return _reserve(db, day, utc_stamp(now), {idea.id for idea in ideas.list_open()})
+            return _reserve(db, day, utc_stamp(now), ideas.open_ids())
 
     def remains_open(self, ideas: IdeaStore, idea_id: str) -> bool:
         """Check the reserved batch again before the external send."""
@@ -82,7 +82,7 @@ class IdeaDelivery:
             if row is None:
                 return False
             admitted = set(json.loads(row[0]))
-            return any(idea.id in admitted for idea in ideas.list_open())
+            return not admitted.isdisjoint(ideas.open_ids())
 
     def record(
         self, idea_id: str, outcome: Outcome, apns_status: int | None, now: datetime

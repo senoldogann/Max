@@ -105,6 +105,28 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(String(localized: resource), "Mesaj")
     }
 
+    /// Task 900: the owner saw the Needs you empty state in English on a
+    /// Turkish iPhone. Its title and helper line resolve from the NeedsYou
+    /// table, and the Mac sheet's Close has a Turkish value in the Mac
+    /// catalog (it had none, so it fell back to English too).
+    func testNeedsYouEmptyStateResolvesInTurkish() throws {
+        let turkish = Locale(identifier: "tr")
+        let title = LocalizedStringResource(
+            "Nothing waits on you", table: "NeedsYou", locale: turkish, bundle: .module
+        )
+        XCTAssertEqual(String(localized: title), "Seni bekleyen bir şey yok")
+        let message = LocalizedStringResource(
+            "Approvals, questions and blocked runs will show up here when they need you.",
+            table: "NeedsYou", locale: turkish, bundle: .module
+        )
+        XCTAssertEqual(
+            String(localized: message),
+            "Onaylar, sorular ve engellenen işler sana ihtiyaç duyduğunda burada görünür."
+        )
+        let mac = try catalogStrings(at: "../mac/Localizable.xcstrings")
+        XCTAssertEqual(localizedValue(strings: mac, key: "Close", language: "tr"), "Kapat")
+    }
+
     func testTurkishPluralResolvesFromMaxKitCatalog() {
         // The resource's locale picks the language; String(localized:bundle:locale:)
         // would only format the number and keep the machine's language.

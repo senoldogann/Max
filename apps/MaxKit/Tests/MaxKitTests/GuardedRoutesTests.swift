@@ -197,6 +197,10 @@ final class GuardedRoutesTests: XCTestCase {
                 let rule = SiteRule(scheme: "https", host: "example.com")
                 _ = try await client.removeSiteRule(rule, revision: 1, engine: engine)
             }
+        case "PATCH /v1/policy/never-ask":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.setNeverAsk(false, revision: 1, proof: nil, engine: engine)
+            }
         case "GET /v1/providers/{provider_id}/models":
             return GuardedCall(request: "GET /v1/providers/claude-subscription/models") {
                 client, engine in

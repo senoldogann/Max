@@ -185,6 +185,7 @@ _ALIASES = {
     "schedule-update": "schedules",
     "schedule-approval-mode": "schedules",
     "policy-category": "policy",
+    "policy-never-ask": "policy",
     "permission-request": "permissions",
     "policy-site-rule": "policy",
     "memory-write": "memory",

@@ -289,6 +289,86 @@
         }
       }
     },
+    "Max runs everything without asking first. Block still blocks." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max runs everything without asking first. Block still blocks."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max her şeyi önce sormadan yapar. Engelle yine engeller."
+          }
+        }
+      }
+    },
+    "Max will stop asking before every action, including payments, sending, deleting, running commands, reading your clipboard and uploading files — even when an instruction may have come from a web page. Block still blocks. Turning it off later restores these rows as shown; it does not undo anything Max already did. Max may still stop when it needs something only you have, like a password or a login step." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max will stop asking before every action, including payments, sending, deleting, running commands, reading your clipboard and uploading files — even when an instruction may have come from a web page. Block still blocks. Turning it off later restores these rows as shown; it does not undo anything Max already did. Max may still stop when it needs something only you have, like a password or a login step."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, ödemeler, gönderme, silme, komut çalıştırma, pano okuma ve dosya yükleme dahil her eylemden önce sormayı bırakacak; talimat bir web sayfasından gelmiş olabilecekken bile. Engelle yine engeller. Daha sonra kapatmak bu satırları gösterildiği gibi geri getirir; Max’ın çoktan yaptıklarını geri almaz. Max, parola ya da giriş adımı gibi yalnızca sende olan bir şeye ihtiyaç duyduğunda yine durabilir."
+          }
+        }
+      }
+    },
+    "Never ask" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never ask"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiç sorma"
+          }
+        }
+      }
+    },
+    "Never ask can’t be turned on from this Mac because Touch ID is not available. Turn it on from your iPhone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never ask can’t be turned on from this Mac because Touch ID is not available. Turn it on from your iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch ID olmadığı için Hiç sorma bu Mac’ten açılamaz. iPhone’undan aç."
+          }
+        }
+      }
+    },
+    "Never ask is on, so Ask runs as Allow and only Block can be changed below. Block still blocks. Turn Never ask off to restore the rows exactly as shown." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never ask is on, so Ask runs as Allow and only Block can be changed below. Block still blocks. Turn Never ask off to restore the rows exactly as shown."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiç sorma açık: Sor, İzin ver gibi çalışır ve aşağıda yalnızca Engelle değiştirilebilir. Engelle yine engeller. Satırları gösterildiği gibi geri getirmek için Hiç sorma’yı kapat."
+          }
+        }
+      }
+    },
     "Open System Settings" : {
       "localizations" : {
         "en" : {
@@ -509,6 +589,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu seçim gönderilemez."
+          }
+        }
+      }
+    },
+    "Turn on" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aç"
+          }
+        }
+      }
+    },
+    "Turn on Never ask" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on Never ask"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiç sorma’yı aç"
           }
         }
       }

@@ -22,19 +22,28 @@ final class MacNeedsYouModel {
     /// The list oldest first, as the engine sent it.
     var items: [NeedsYouItem] { list?.items ?? [] }
 
+    /// What the sheet shows; a failed refresh marks the cached list stale
+    /// instead of letting an empty one read as all clear (task 919).
+    var sheetState: NeedsYouSheetState {
+        .resolve(
+            isLoading: isLoading, isUnavailable: isUnavailable, list: list, failure: failure
+        )
+    }
+
     func load(client: MaxClient) async {
         guard !isLoading else { return }
         isLoading = true
-        failure = nil
         defer { isLoading = false }
         do {
             let engine = try await client.serverInfo()
             list = try await client.needsYou(engine: engine)
             isUnavailable = false
+            failure = nil
         } catch {
             if isMissingCapability(error) {
                 list = nil
                 isUnavailable = true
+                failure = nil
             } else {
                 failure = ownerFacingErrorText(for: error)
             }

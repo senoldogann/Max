@@ -192,15 +192,24 @@ def delete_cut_drafts(
     """Delete the pending drafts of the runs an edit or ask-again cuts (task 883).
 
     Called inside the revision's transaction, before the cut messages go:
-    the runs are those of the cut messages and the old run of the owner
-    turn asked again, so a draft whose card the cut removes, or that never
-    got a card, cannot be acted on later. Returns how many rows went.
+    follow the same links as resume_root, from each cut run and the kept
+    owner's old run down to all their attempts. An interrupted resume
+    can save a draft without storing any message (task 896). Returns how
+    many rows went.
     """
     message_ids = (*cut_ids, owner_id)
     placeholders = ", ".join("?" for _ in message_ids)
     return db.execute(
         "DELETE FROM message_drafts WHERE status = 'pending' AND conversation_id = ?"
-        " AND run_id IN (SELECT run_id FROM messages WHERE run_id IS NOT NULL"
-        f" AND conversation_id = ? AND id IN ({placeholders}))",
-        (conversation_id, conversation_id, *message_ids),
+        " AND run_id IN ("
+        " WITH RECURSIVE cut_runs(id) AS ("
+        " SELECT run_id FROM messages WHERE run_id IS NOT NULL"
+        f" AND conversation_id = ? AND id IN ({placeholders})"
+        " UNION"
+        " SELECT child.id FROM cut_runs parent"
+        # SQLite preserves this join order: look up one edge per parent, not all chat runs.
+        " CROSS JOIN run_resumes rr ON rr.original_run_id = parent.id"
+        " CROSS JOIN runs child ON child.id = rr.new_run_id WHERE child.conversation_id = ?"
+        " ) SELECT id FROM cut_runs)",
+        (conversation_id, conversation_id, *message_ids, conversation_id),
     ).rowcount

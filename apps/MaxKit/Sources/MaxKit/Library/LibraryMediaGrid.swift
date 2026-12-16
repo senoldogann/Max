@@ -60,6 +60,9 @@ extension LibraryEntry {
 struct LibraryMediaCell: View {
     let item: LibraryEntry
     let loader: AttachmentLoader
+    /// The who pill shows only under the All filter; a chosen
+    /// filter chip already names the source.
+    let showWho: Bool
     let onTap: () -> Void
 
     @State private var picture: CGImage?
@@ -110,7 +113,7 @@ struct LibraryMediaCell: View {
 
     @ViewBuilder
     private var whoPill: some View {
-        if !item.whoText.isEmpty {
+        if showWho, !item.whoText.isEmpty {
             VStack {
                 Spacer(minLength: 0)
                 HStack {
@@ -133,7 +136,7 @@ struct LibraryMediaCell: View {
 
     private var spokenLabel: String {
         var parts = [item.name]
-        if !item.whoText.isEmpty { parts.append(item.whoText) }
+        if showWho, !item.whoText.isEmpty { parts.append(item.whoText) }
         if item.isVideo {
             parts.append(String(localized: "Video", table: "Chat", bundle: .module))
         }

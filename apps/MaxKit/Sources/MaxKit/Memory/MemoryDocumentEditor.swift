@@ -102,21 +102,11 @@ public struct MemoryDocumentEditor: View {
         #endif
     }
 
-    /// The more menu: the same Edit as the capsule, and a reload for a
-    /// file Max changed while the viewer was open.
+    /// The more menu: a reload for a file Max changed while the viewer
+    /// was open, and nothing else. Edit is offered once, by the visible
+    /// button beside it (task 905).
     private var moreMenu: some View {
         Menu {
-            Button {
-                session.beginEdit()
-                showingEditor = true
-            } label: {
-                Label {
-                    Text(localized("Edit", table: "Shared"))
-                } icon: {
-                    MaxIcon.pencil.image
-                }
-            }
-            .disabled(session.document == nil || session.working || session.conflict)
             Button {
                 Task { await session.load() }
             } label: {
@@ -127,6 +117,7 @@ public struct MemoryDocumentEditor: View {
                 }
             }
             .disabled(session.working)
+            .accessibilityIdentifier("memory-viewer-reload")
         } label: {
             MaxIcon.more.image
                 .renderingMode(.template)

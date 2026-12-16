@@ -1,4 +1,4 @@
--- user_version 67
+-- user_version 68
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -669,7 +669,7 @@ CREATE TABLE "runs" (
         'memory_reflection', 'memory_review'
     ))
 , instant INTEGER NOT NULL DEFAULT 0
-        CHECK (instant IN (0, 1)));
+        CHECK (instant IN (0, 1)), feed_picture_id TEXT);
 
 -- table saved_skills on saved_skills
 CREATE TABLE saved_skills (

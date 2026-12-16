@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// One result card's picture (task 882), the one view the single-card tile,
-/// the sideways row and the product detail all draw.
+/// the sideways row, the product detail and the reply thumbnail (task 890)
+/// all draw.
 ///
 /// The item's own picture fills the slot; a site icon (a picture the engine
 /// stored at icon size) sits whole in the middle; a card with neither draws
@@ -10,16 +11,31 @@ import SwiftUI
 /// arrives. The caller gives the frame and the clip shape. Decorative: the
 /// card's spoken label already names it.
 struct CardPicture: View {
-    let card: RichCard
+    let imageID: String?
+    let kind: CardKind
     let images: CardImageLoader?
     /// The kind icon's side, in points; a site icon draws at twice this.
     let iconSize: CGFloat
 
-    @State private var picture: CGImage?
-    @State private var load: CardPictureLoad = .pending
+    init(card: RichCard, images: CardImageLoader?, iconSize: CGFloat) {
+        self.init(imageID: card.imageID, kind: card.kind, images: images, iconSize: iconSize)
+    }
+
+    init(imageID: String?, kind: CardKind, images: CardImageLoader?, iconSize: CGFloat) {
+        self.imageID = imageID
+        self.kind = kind
+        self.images = images
+        self.iconSize = iconSize
+    }
+
+    /// Keyed by `loadKey` (task 894): a reused view clears the
+    /// previous card's picture the moment its key changes, and a
+    /// fetch that answers late for an old key never publishes.
+    @State private var slot = CardPictureSlot<CGImage>()
 
     private var content: CardPictureContent {
-        CardPictureContent(hasImage: card.imageID != nil, load: load, kind: card.kind)
+        CardPictureContent(
+            hasImage: imageID != nil, load: slot.load(for: loadKey), kind: kind)
     }
 
     var body: some View {
@@ -36,13 +52,13 @@ struct CardPicture: View {
         case .waiting:
             EmptyView()
         case .photo:
-            if let picture {
+            if let picture = slot.picture(for: loadKey) {
                 Image(decorative: picture, scale: 1)
                     .resizable()
                     .scaledToFill()
             }
         case .siteIcon:
-            if let picture {
+            if let picture = slot.picture(for: loadKey) {
                 Image(decorative: picture, scale: 1)
                     .resizable()
                     .interpolation(.high)
@@ -60,19 +76,26 @@ struct CardPicture: View {
     /// answer arriving after first paint must not leave the kind icon up
     /// for good.
     private var loadKey: String {
-        "\(card.imageID ?? "")|\(images?.isAvailable == true)"
+        "\(imageID ?? "")|\(images?.isAvailable == true)"
     }
 
     private func fetch() async {
-        guard let imageID = card.imageID, let images, images.isAvailable else {
-            picture = nil
-            load = .unavailable
+        // The task is cancelled when the key changes; a cancelled
+        // fetch that starts late must not turn the slot back to its
+        // old key, and one that answers late must not publish.
+        guard !Task.isCancelled else { return }
+        let key = loadKey
+        slot.begin(key: key)
+        guard let imageID, let images, images.isAvailable else {
+            slot.markUnavailable(key: key)
             return
         }
-        if picture == nil { load = .pending }
         let found = await images.picture(id: imageID)
-        picture = found
-        load = found.map { .loaded(width: $0.width, height: $0.height) } ?? .unavailable
+        guard !Task.isCancelled else { return }
+        slot.publish(
+            found,
+            load: found.map { .loaded(width: $0.width, height: $0.height) } ?? .unavailable,
+            for: key)
     }
 }
 

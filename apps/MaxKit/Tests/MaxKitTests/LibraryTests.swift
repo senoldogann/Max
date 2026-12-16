@@ -107,6 +107,25 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(libraryItems(items, filter: .you).map(\.id), ["a"])
     }
 
+    // MARK: - Detail mapping
+
+    /// The detail maps the wire content type onto the attachment
+    /// kind the viewers and safe names speak; anything unpreviewed
+    /// stays unknown so it travels as opaque data.
+    func testAttachmentKindMapsFromContentType() throws {
+        func kind(_ contentType: String) throws -> AttachmentKind {
+            try Self.item(
+                id: "a", kind: .media, source: .you,
+                time: "2026-12-11T08:00:00+00:00", contentType: contentType
+            ).attachmentKind
+        }
+        XCTAssertEqual(try kind("image/png"), .image)
+        XCTAssertEqual(try kind("video/mp4"), .video)
+        XCTAssertEqual(try kind("application/pdf"), .pdf)
+        XCTAssertEqual(try kind("text/plain"), .text)
+        XCTAssertEqual(try kind("application/zip"), .unknown("application/zip"))
+    }
+
     // MARK: - Paging cap
 
     /// The window grows by a page but never past the engine's
@@ -122,11 +141,12 @@ final class LibraryTests: XCTestCase {
     // MARK: - Fixtures and helpers
 
     private static func item(
-        id: String, kind: LibraryKind, source: LibrarySource, time: String
+        id: String, kind: LibraryKind, source: LibrarySource, time: String,
+        contentType: String = "application/octet-stream"
     ) throws -> LibraryEntry {
         LibraryEntry(
             id: id, kind: kind, source: source, name: "\(id).bin",
-            contentType: "application/octet-stream", size: 1,
+            contentType: contentType, size: 1,
             createdAt: try isoDate(time), conversationID: nil
         )
     }

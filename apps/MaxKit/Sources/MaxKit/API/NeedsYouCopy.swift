@@ -8,6 +8,19 @@ public enum NeedsYouCopy {
         String(localized: localized("Needs you", table: "NeedsYou"))
     }
 
+    /// The empty state's title, when nothing waits on the owner.
+    public static var emptyTitle: LocalizedStringResource {
+        localized("Nothing waits on you", table: "NeedsYou")
+    }
+
+    /// The empty state's helper line, under its title.
+    public static var emptyMessage: LocalizedStringResource {
+        localized(
+            "Approvals, questions and blocked runs will show up here when they need you.",
+            table: "NeedsYou"
+        )
+    }
+
     /// The kind's own sentence, shown above the row's title.
     public static func sentence(for kind: NeedsYouItemKind) -> String {
         switch kind {

@@ -163,14 +163,8 @@ def _script_image(text: str) -> str | None:
     return _product_image(payload)
 
 
-def images_from_html(html: str, page_url: str) -> list[str]:
-    """Every usable picture address in ``html``, best first.
-
-    The order is Open Graph, Twitter, then JSON-LD ``Product`` images.
-    A candidate that does not resolve to an http(s) address is skipped,
-    so a later one still gets its chance when an earlier one cannot be
-    fetched.
-    """
+def _parsed_head(html: str, page_url: str) -> tuple[_HeadParser, str]:
+    """The head parser and the address its relative candidates resolve against."""
     parser = _HeadParser()
     try:
         parser.feed(html[:MAX_HTML_CHARS])
@@ -179,12 +173,29 @@ def images_from_html(html: str, page_url: str) -> list[str]:
         # A page's own malformed markup is data; it never fails a card.
         pass
     base = _absolute(page_url, parser.base) if parser.base else None
-    resolve_against = base or page_url
+    return parser, base or page_url
+
+
+def _meta_images(parser: _HeadParser, resolve_against: str) -> list[str]:
+    """The head's Open Graph then Twitter addresses, deduplicated."""
     found: list[str] = []
     for candidate in (*parser.og, *parser.twitter):
         address = _absolute(resolve_against, candidate)
         if address and address not in found:
             found.append(address)
+    return found
+
+
+def images_from_html(html: str, page_url: str) -> list[str]:
+    """Every usable picture address in ``html``, best first.
+
+    The order is Open Graph, Twitter, then JSON-LD ``Product`` images.
+    A candidate that does not resolve to an http(s) address is skipped,
+    so a later one still gets its chance when an earlier one cannot be
+    fetched.
+    """
+    parser, resolve_against = _parsed_head(html, page_url)
+    found = _meta_images(parser, resolve_against)
     for script in parser.scripts:
         candidate = _script_image(script)
         if candidate:
@@ -192,6 +203,12 @@ def images_from_html(html: str, page_url: str) -> list[str]:
             if address and address not in found:
                 found.append(address)
     return found[:MAX_CANDIDATES]
+
+
+def social_images_from_html(html: str, page_url: str) -> list[str]:
+    """Only the head's Open Graph then Twitter image addresses, best first."""
+    parser, resolve_against = _parsed_head(html, page_url)
+    return _meta_images(parser, resolve_against)[:MAX_CANDIDATES]
 
 
 def image_from_html(html: str, page_url: str) -> str | None:

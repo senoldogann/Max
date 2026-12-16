@@ -14,6 +14,10 @@ import LocalAuthentication
 /// the signed target names exactly the row the request names.
 public enum DeviceProofTarget: Equatable, Sendable {
     case policy(category: String)
+    /// Turning Never ask on (task 830): the largest loosening the
+    /// policy has, signed `off` to `on` at purpose `policy`. Turning
+    /// it off tightens and needs no proof.
+    case neverAsk
     case conversation(id: String)
     case schedule(id: String)
     /// A schedule being created in Full Auto: it has no id yet, so the
@@ -40,6 +44,7 @@ public enum DeviceProofTarget: Equatable, Sendable {
     public var wireValue: String {
         switch self {
         case .policy(let category): return "policy:\(category)"
+        case .neverAsk: return "policy:never_ask"
         case .conversation(let id): return "conversation:\(id)"
         case .schedule(let id): return "schedule:\(id)"
         case .newSchedule(let prompt, let cron, let timezone, let approvalMode):

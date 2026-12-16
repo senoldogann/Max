@@ -6,9 +6,15 @@ import SwiftUI
 /// reach it says so and keeps search and compose waiting.
 extension IOSRootView {
 
-    /// The dim over the live screen, which also closes the drawer on a tap.
+    /// The dim over the live screen, deepening with the edge pan.
     var drawerScrim: some View {
-        DrawerScrim(onClose: closeDrawer)
+        DrawerScrim(onClose: closeDrawer, progress: drawerProgress)
+    }
+
+    private var drawerProgress: CGFloat {
+        let width = DrawerLayout.drawerWidth(containerWidth: containerWidth)
+        guard width > 0 else { return isDrawerPresented ? 1 : 0 }
+        return mainScreenOffset / width
     }
 
     func drawer(width: CGFloat) -> some View {
@@ -31,7 +37,8 @@ extension IOSRootView {
             onDeleteSideChat: deleteSideChat,
             onSettings: { openSettingsFromDrawer() },
             onNewChat: { openNewChatFromDrawer() },
-            onNeedsYou: openNeedsYou
+            onNeedsYou: openNeedsYou,
+            focusesTitle: isDrawerPresented // not while only being dragged out
         )
         .frame(width: width, alignment: .leading)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -46,7 +53,73 @@ extension IOSRootView {
                     x: MaxTheme.Shadow.drawerX
                 )
         }
+        .offset(x: drawerDragOffset.map { $0 - width } ?? 0)
         .transition(.move(edge: .leading))
+    }
+
+    /// The edge pan (task 927): from the left edge it opens the drawer
+    /// and follows the finger; left on the strip beside the open drawer
+    /// it closes it. A rejected token's screen has no drawer button,
+    /// so it has no edge pan either.
+    var drawerEdgePan: HorizontalPan {
+        HorizontalPan(
+            begins: { pan in
+                !connection.isTokenRejected && DrawerSwipe.beginsEdgePan(
+                    isOpen: isDrawerPresented, drawerWidth: drawerWidth, pan: pan)
+            },
+            onChange: { pan in
+                // Reduce Motion: no follow; the release snaps.
+                guard !reduceMotion else { return }
+                if drawerDragOffset == nil, !isDrawerPresented {
+                    KeyboardDismissal.resignFirstResponder()
+                }
+                drawerDragOffset = DrawerSwipe.edgePanOffset(
+                    isOpen: isDrawerPresented, drawerWidth: drawerWidth,
+                    translationWidth: pan.translation.width)
+            },
+            onEnd: settleDrawerPan
+        )
+    }
+
+    private var drawerWidth: CGFloat {
+        DrawerLayout.drawerWidth(containerWidth: containerWidth)
+    }
+
+    /// The finger lifted, or UIKit cancelled the pan (nil: rest).
+    private func settleDrawerPan(_ end: HorizontalPanUpdate?) {
+        guard let end else { return settleDrawer(open: isDrawerPresented) }
+        let offset = DrawerSwipe.edgePanOffset(
+            isOpen: isDrawerPresented, drawerWidth: drawerWidth,
+            translationWidth: end.translation.width)
+        settleDrawer(open: DrawerSwipe.settlesOpen(
+            isOpen: isDrawerPresented, offset: offset,
+            velocityWidth: end.velocity.width, drawerWidth: drawerWidth))
+    }
+
+    /// Rests the drawer open or shut: the drag offset animates first
+    /// and `isDrawerPresented` flips once it lands. Reduce Motion snaps.
+    private func settleDrawer(open: Bool) {
+        guard !reduceMotion else {
+            drawerDragOffset = nil
+            if open, !isDrawerPresented {
+                openDrawer()
+            } else if !open, isDrawerPresented {
+                closeDrawer()
+            }
+            return
+        }
+        withAnimation(.snappy(duration: 0.28), completionCriteria: .logicallyComplete) {
+            drawerDragOffset = open ? drawerWidth : 0
+        } completion: {
+            // A tap meanwhile cleared the drag and decided the rest; keep it.
+            guard drawerDragOffset == (open ? drawerWidth : 0) else { return }
+            drawerDragOffset = nil
+            if open, !isDrawerPresented {
+                openDrawer()
+            } else if !open, isDrawerPresented {
+                closeDrawer()
+            }
+        }
     }
 
     private func select(_ id: String) {
@@ -112,6 +185,7 @@ extension IOSRootView {
         // hidden in that update kept the keyboard up over the drawer. Resign it
         // here, before the drawer covers it (task 301).
         KeyboardDismissal.resignFirstResponder()
+        drawerDragOffset = nil
         isDrawerPresented = true
         Task {
             await loadDrawerChats()
@@ -138,6 +212,7 @@ extension IOSRootView {
     }
 
     func closeDrawer() {
+        drawerDragOffset = nil
         isDrawerPresented = false
     }
 }
@@ -151,12 +226,14 @@ extension IOSRootView {
 /// row under it (task 301).
 struct DrawerScrim: View {
     let onClose: () -> Void
+    /// How far out the drawer is, 0 shut to 1 open (task 927).
+    var progress: CGFloat = 1
     @Environment(\.colorScheme) private var colorScheme
     /// The strip the drawer leaves in view, measured from this view's width.
     @State private var stripWidth: CGFloat = 0
 
     private var dim: Double {
-        DrawerLayout.scrimOpacity(for: colorScheme)
+        DrawerLayout.scrimOpacity(for: colorScheme) * Double(min(max(progress, 0), 1))
     }
 
     var body: some View {
@@ -183,6 +260,7 @@ struct DrawerScrim: View {
             .onTapGesture(perform: onClose)
             .accessibilityElement()
             .accessibilityLabel("Close the menu")
+            .accessibilityIdentifier("drawer-close")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { onClose() }
     }

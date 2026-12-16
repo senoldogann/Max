@@ -24,6 +24,12 @@ extension ChatSession {
         isForegroundActive = active
         guard active else { return }
         flushPendingPosts()
+        // The mode may have been toggled on another device while the
+        // app was away; the composer's pill refetches at once
+        // (task 830).
+        Task { [weak self] in
+            await self?.refreshNeverAsk(force: true)
+        }
         // One immediate change poll, so a message that arrived while the
         // app was in the background shows at once, not at the next tick.
         changePollTask = Task { [weak self] in
@@ -121,6 +127,11 @@ extension ChatSession {
             )
             flushPendingPosts()
             await pollChangeOnce()
+            // Throttled inside: a Never ask toggle elsewhere reaches
+            // the composer's pill without polling the policy route
+            // at the watch's rate (task 830). Last, so a slow policy
+            // answer never delays the connection signal above.
+            await refreshNeverAsk()
         } catch {
             if let clientError = error as? MaxClientError,
                 case .updateNeeded(let body) = clientError

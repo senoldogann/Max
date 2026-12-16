@@ -36,6 +36,12 @@ is a lighter shade than its dark bubble and carries a dark glyph.
 | `rose` | `#BE123C` / `#E11D48` | `#FFFFFF` | `#BE123C` / `#FDA4AF` | `#FFFFFF` / `#111111` |
 | `amber` | `#B45309` / `#B45309` | `#FFFFFF` | `#B45309` / `#FCD34D` | `#FFFFFF` / `#111111` |
 
+Under the swatches, a Custom bubble color row opens the system color picker (task 906): any color
+becomes the owner's bubble in both appearances, the bubble text flips between white and black by
+WCAG contrast so it always clears 4.5:1, and the accent stays the chosen swatch's. Picking a
+swatch again clears the custom color. It is stored with the rest of `AppearanceSettings`, so it
+survives restart on that device like every other appearance choice.
+
 The header avatar's size is small 56, medium 80 (default), large 96 or extra large 112 pt. Its
 background is System (the transparent mascot alone, nothing behind it) or one swatch: a disc in that
 swatch's bubble color behind the transparent mascot, which sits smaller inside it. The clips and the

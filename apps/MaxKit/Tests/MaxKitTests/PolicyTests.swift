@@ -147,6 +147,63 @@ final class PolicyTests: XCTestCase {
         XCTAssertTrue(older.siteRules.isEmpty)
     }
 
+    /// Task 830: the Never ask field rides the policy read, and an
+    /// engine that omits it (off, or older) decodes as off.
+    func testDecodesNeverAskAndItsAbsence() throws {
+        let wire = #"{"revision":5,"categories":[],"never_ask":true}"#
+        let policy = try JSONDecoder().decode(PermissionPolicy.self, from: Data(wire.utf8))
+        XCTAssertTrue(policy.neverAsk)
+        let older = try JSONDecoder().decode(PermissionPolicy.self, from: Data(sample.utf8))
+        XCTAssertFalse(older.neverAsk)
+    }
+
+    func testSetNeverAskSendsPatchWithTheRevision() async throws {
+        let client = makeClient()
+        PolicyEngine.body = sample
+        _ = try await client.setNeverAsk(false, revision: 7, proof: nil, engine: neverAskEngine)
+        let request = try XCTUnwrap(PolicyEngine.requests.first)
+        XCTAssertEqual(request.method, "PATCH")
+        XCTAssertEqual(request.path, "/v1/policy/never-ask")
+        XCTAssertEqual(request.ifMatch, "\"7\"")
+    }
+
+    /// An engine without the `never_ask` feature never receives the call.
+    func testSetNeverAskRefusesAnEngineWithoutTheFeature() async {
+        let client = makeClient()
+        do {
+            _ = try await client.setNeverAsk(
+                true, revision: 7, proof: nil,
+                engine: VersionOut(apiVersion: 3, engineVersion: "0.1.0")
+            )
+            XCTFail("a missing feature must throw")
+        } catch is EngineCapabilityMissing {}
+        catch { XCTFail("expected EngineCapabilityMissing, got \(error)") }
+        XCTAssertTrue(PolicyEngine.requests.isEmpty)
+    }
+
+    private var neverAskEngine: VersionOut {
+        var engine = VersionOut(apiVersion: 3, engineVersion: "0.1.0")
+        engine.features = ["never_ask"]
+        return engine
+    }
+
+    /// While the mode is on, Ask shows as Allow and Block stays Block;
+    /// only the Block choice stays editable, in both directions.
+    func testNeverAskEffectAndChoiceLock() {
+        XCTAssertEqual(neverAskEffect(.ask, neverAsk: true), .allow)
+        XCTAssertEqual(neverAskEffect(.allow, neverAsk: true), .allow)
+        XCTAssertEqual(neverAskEffect(.block, neverAsk: true), .block)
+        XCTAssertEqual(neverAskEffect(.ask, neverAsk: false), .ask)
+
+        XCTAssertTrue(neverAskLocksChoice(from: .ask, to: .allow, neverAsk: true))
+        XCTAssertTrue(neverAskLocksChoice(from: .inherit, to: .ask, neverAsk: true))
+        XCTAssertFalse(neverAskLocksChoice(from: .ask, to: .block, neverAsk: true))
+        XCTAssertFalse(neverAskLocksChoice(from: .block, to: .ask, neverAsk: true))
+        XCTAssertFalse(neverAskLocksChoice(from: .ask, to: .ask, neverAsk: true))
+        XCTAssertFalse(neverAskLocksChoice(from: .ask, to: .allow, neverAsk: false))
+        XCTAssertEqual(DeviceProofTarget.neverAsk.wireValue, "policy:never_ask")
+    }
+
     func testRemoveSiteRuleSendsDeleteWithTheRevision() async throws {
         let client = makeClient()
         PolicyEngine.body = sample

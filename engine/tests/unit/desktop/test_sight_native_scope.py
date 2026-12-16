@@ -100,3 +100,12 @@ def test_pixels_can_return_for_one_unchanged_window() -> None:
     assert picture.frame == _AREA
     assert picture.jpeg.startswith(b"\xff\xd8")
     assert not picture.ocr_available
+
+
+def test_an_unknown_still_error_is_not_a_permission_diagnosis() -> None:
+    """Task 917: only a negative preflight is evidence for changing Max's grants."""
+    from maxd.desktop.sight_native import _response  # pyright: ignore[reportPrivateUsage]
+
+    with pytest.raises(DesktopError) as caught:
+        _response(lambda finish: finish(None, RuntimeError("private window name")))
+    assert str(caught.value) == "The Mac could not return a screenshot."

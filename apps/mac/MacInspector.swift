@@ -11,8 +11,10 @@ import SwiftUI
 /// edge (task 797), pushing the column on wide windows, overlaying with
 /// a scrim below 934 pt; the segments reflow to the width. This view only draws
 /// the panel and its close `x`; `Esc` and the toggles live with the root
-/// and the rail. The mascot itself stays in the chat header (task
-/// 854); the header's pencil opens the Memory segment to rename.
+/// and the rail. While the panel is open over the chat, the large
+/// mascot sits in the header above the name (owner, 2026-12-16
+/// 21:38, task 897); the header's pencil opens the Memory segment
+/// to rename.
 struct MacInspector: View {
     @Binding var panel: InspectorPanel
     /// A hidden inspector keeps its content alive in some frames, so
@@ -35,6 +37,10 @@ struct MacInspector: View {
     /// connect builds them.
     let memoryDocuments: MemoryDocumentsSession?
     let chatSession: ChatSession
+    /// Whether the header carries the large mascot: while the panel
+    /// is open over the chat (task 897). Off the chat the rail
+    /// mascot is the one, so the header shows none.
+    let showsMascot: Bool
     let highlightedApprovalID: String?
     let onClose: () -> Void
     let onOpenApproval: (String) -> Void
@@ -63,14 +69,19 @@ struct MacInspector: View {
         .accessibilityIdentifier("inspector-panel")
     }
 
-    /// The name bold with its rename pencil, and the connection state
-    /// only when something is wrong (task 854): connected says
-    /// nothing. The pencil opens the Memory segment, where renaming
-    /// lives. While this header shows, the status pill and the rail
-    /// avatar's dot stand down (decision 3317).
+    /// The mascot above the name while the panel is open over the
+    /// chat (task 897), the name bold with its rename pencil, and
+    /// the connection state only when something is wrong (task 854):
+    /// connected says nothing. The pencil opens the Memory segment,
+    /// where renaming lives. While this header shows, the status
+    /// pill and the rail avatar's dot stand down (decision 3317).
     private var header: some View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 6) {
+                if showsMascot {
+                    MacInspectorMascot(session: chatSession)
+                        .transition(.opacity)
+                }
                 HStack(spacing: 6) {
                     MaxTheme.verbatim("Max", style: .profileName)
                     Button {
@@ -330,8 +341,8 @@ extension MacConnectionState {
 }
 
 /// The inspector's icon segments in a glass capsule, the Mac form of the
-/// iPhone profile's bar: the selected segment on a `surfaceMuted`
-/// capsule inside the glass, the others in `textSecondary`, each with its name as a
+/// iPhone profile's bar: the selected segment on the soft glass
+/// selection pill inside the glass, the others in `textSecondary`, each with its name as a
 /// tooltip and spoken label, ⌥⌘1 to ⌥⌘5 in segment order, and the
 /// waiting count badged on Approvals.
 struct MacInspectorSegments: View {
@@ -355,7 +366,7 @@ struct MacInspectorSegments: View {
             if reduceMotion {
                 selection = panel
             } else {
-                withAnimation(.easeOut(duration: 0.15)) { selection = panel }
+                withAnimation(MaxStateGlass.selectionAnimation) { selection = panel }
             }
         } label: {
             panel.icon.image
@@ -370,11 +381,7 @@ struct MacInspectorSegments: View {
                 )
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
-                .background {
-                    if isSelected {
-                        Capsule().fill(MaxTheme.ColorToken.surfaceMuted.color)
-                    }
-                }
+                .maxSegmentSelection(selected: isSelected)
                 .overlay(alignment: .topTrailing) {
                     if panel == .approvals, approvalsBadge > 0 {
                         badge
