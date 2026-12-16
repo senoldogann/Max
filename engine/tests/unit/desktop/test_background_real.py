@@ -266,3 +266,44 @@ def test_owner_input_between_steps_ends_the_real_path(
     assert second is not None and second.startswith("Path: pid")
     assert len(desk.events.hid_posts) == 2
     assert len(desk.events.pid_posts) == 2
+
+
+def test_owner_mouse_input_between_button_events_releases_only_max_button(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 696: returning during a borrowed click aborts rather than falling back."""
+    desk = _away_desk(monkeypatch, tmp_path)
+    post = desk.events.CGEventPost
+
+    def owner_moves_after_press(tap: int, event: object) -> None:
+        post(tap, event)
+        if len(desk.events.hid_posts) == 1:
+            desk.borrow.stop(True)
+            desk.events.location = (31.0, 29.0)
+
+    monkeypatch.setattr(desk.events, "CGEventPost", owner_moves_after_press)
+    with pytest.raises(DesktopError, match=r"You returned.*Look again"):
+        desk.act(Step(action="click", ref="a1"))
+    assert [event[1] for event in desk.events.hid_posts if isinstance(event, tuple)] == [1, 2]
+    assert desk.events.pid_posts == []
+    assert desk.events.warps == []
+    assert not desk.presence.away()
+    assert desk.driver.restore_focus() is None
+
+
+def test_owner_key_during_borrow_stops_before_next_text_chunk(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 696: cleanup is one key-up, not a second typed chunk."""
+    desk = _away_desk(monkeypatch, tmp_path, _TEXT)
+    post = desk.events.CGEventPost
+
+    def owner_types(tap: int, event: object) -> None:
+        post(tap, event)
+        desk.borrow.stop(True)
+
+    monkeypatch.setattr(desk.events, "CGEventPost", owner_types)
+    with pytest.raises(DesktopError, match=r"You returned.*Look again"):
+        desk.act(Step(action="type", ref="a1", text="x" * 50))
+    assert desk.events.hid_posts == [("key", 0, True), ("key", 0, False)]
+    assert desk.events.pid_posts == [] and desk.events.warps == []

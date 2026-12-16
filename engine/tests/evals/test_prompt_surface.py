@@ -126,6 +126,10 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "mail_read",
         "mail_draft",
         "contacts_lookup",
+        # The writing calendar tools of the schedule work: a run creates an
+        # event or a reminder through ToolSearch, as it reads them.
+        "calendar_create_event",
+        "reminders_create",
         "web_fetch",
         # Task 616: the flight search is asked for on demand, so it waits
         # behind the ToolSearch lookup like web_fetch.

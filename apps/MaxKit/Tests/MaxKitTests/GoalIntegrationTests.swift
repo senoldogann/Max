@@ -133,4 +133,24 @@ final class GoalIntegrationTests: XCTestCase {
         let afterDelete = try await client.listGoals()
         XCTAssertFalse(afterDelete.contains { $0.id == created.id })
     }
+
+    /// Found by dot's audit of main d7a237a5 (task 741): a rename from a sheet
+    /// opened before another device completed the goal reopened it.
+    func testStaleRenameKeepsANewerCompletionAgainstRealMaxd() async throws {
+        let client = try makeClient()
+        let opened = try await client.createGoal(
+            GoalSpec(title: "MaxKit stale \(UUID().uuidString)", category: "Work", status: .active, progressNote: "")
+        )
+        addTeardownBlock { [client] in try await client.deleteGoal(id: opened.id) }
+        let session = await MainActor.run { GoalsSession(client: client) }
+        await session.load()
+        _ = try await client.updateGoal(
+            id: opened.id, GoalPatch(title: nil, category: nil, status: .done, progressNote: nil)
+        )
+        let saved = await session.edit(opened, title: opened.title + " renamed", category: "Work", tracking: false)
+        XCTAssertTrue(saved)
+        let stored = try await client.listGoals().first { $0.id == opened.id }
+        XCTAssertEqual(stored?.status, .done)
+        XCTAssertEqual(stored?.title, opened.title + " renamed")
+    }
 }
