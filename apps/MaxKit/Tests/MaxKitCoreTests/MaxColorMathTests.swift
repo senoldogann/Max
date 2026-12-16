@@ -86,6 +86,37 @@ final class MaxColorMathTests: XCTestCase {
         )
     }
 
+    /// Edge colors that pass unrounded but miss 4.5:1 as drawn (task 932,
+    /// dot's review of #1098): white at 0.85 over its 0.08 inset on
+    /// `#0048F6` blends to 4.50197:1, drawn 4.49479:1, and at 0.75 on
+    /// `#0048E4` to 4.50411:1, drawn 4.49290:1. Both must fall back to
+    /// stronger ink and clear 4.5:1 after 8-bit rounding.
+    func testSecondaryInkRoundsBlendsToDrawnChannels() {
+        let cases: [(String, Double, Double, MaxContrast.SecondaryInk)] = [
+            ("#0048F6", 0.85, 0.08, MaxContrast.SecondaryInk(textOpacity: 1, insetOpacity: 0.08)),
+            ("#0048E4", 0.75, 0, MaxContrast.SecondaryInk(textOpacity: 1, insetOpacity: 0)),
+        ]
+        for (bubble, requested, inset, expected) in cases {
+            let text = MaxContrast.readableTextHex(onBubbleHex: bubble)
+            XCTAssertLessThan(
+                MaxContrast.blendedRatio(
+                    textHex: text, bubbleHex: bubble, opacity: requested, insetOpacity: inset
+                ), 4.5, "\(bubble) at \(requested)/\(inset)"
+            )
+            let ink = MaxContrast.secondaryInk(
+                textHex: text, bubbleHex: bubble,
+                requestedOpacity: requested, insetOpacity: inset
+            )
+            XCTAssertEqual(ink, expected, "\(bubble) at \(requested)/\(inset)")
+            XCTAssertGreaterThanOrEqual(
+                MaxContrast.blendedRatio(
+                    textHex: text, bubbleHex: bubble,
+                    opacity: ink.textOpacity, insetOpacity: ink.insetOpacity
+                ), 4.5, "\(bubble) at \(requested)/\(inset)"
+            )
+        }
+    }
+
     /// A stored pick is canonical `#RRGGBB`; anything else is dropped
     /// rather than drawn as black.
     func testNormalizedHex() {
