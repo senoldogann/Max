@@ -273,18 +273,18 @@
         }
       }
     },
-    "Everything stays on this Mac. The work you ask for goes to the model you chose; nothing else leaves it." : {
+    "Everything stays on this Mac. The work you ask for goes to the model you chose. Notification previews go through Apple and can show the start of a reply, a scheduled run's title, and what Max needs from you; nothing else leaves it." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Everything stays on this Mac. The work you ask for goes to the model you chose; nothing else leaves it."
+            "value" : "Everything stays on this Mac. The work you ask for goes to the model you chose. Notification previews go through Apple and can show the start of a reply, a scheduled run's title, and what Max needs from you; nothing else leaves it."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Her şey bu Mac’te kalır. İstediğin iş seçtiğin modele gider; başka hiçbir şey Mac’ten çıkmaz."
+            "value" : "Her şey bu Mac’te kalır. İstediğin iş seçtiğin modele gider. Bildirim önizlemeleri Apple üzerinden gider ve bir yanıtın başlangıcını, zamanlanmış bir işin başlığını ve Max’in senden ne beklediğini gösterebilir; başka hiçbir şey Mac’ten çıkmaz."
           }
         }
       }
