@@ -24,6 +24,17 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(rows[1].pane.settingsURL?.query, "Privacy_ScreenCapture")
     }
 
+    func testContactsRowIsAdditiveAndOptionalForOnboarding() throws {
+        let wire = #"{"accessibility":"granted","screen_recording":"granted","automation":[],"contacts":"limited"}"#
+        let permissions = try JSONDecoder().decode(Permissions.self, from: Data(wire.utf8))
+        let contacts = try XCTUnwrap(permissionRows(permissions, appNames: [:]).last)
+        XCTAssertEqual(contacts.id, "contacts")
+        XCTAssertEqual(contacts.status, .limited)
+        XCTAssertEqual(contacts.pane.settingsURL?.query, "Privacy_Contacts")
+        let steps = onboardingSteps(permissions: permissions, appNames: [:])
+        XCTAssertTrue(onboardingIsComplete(steps))
+    }
+
     func testAutomationTargetUsesTheFixedAutomationPane() throws {
         let wire = """
         {"accessibility":"denied","screen_recording":"granted",
@@ -48,7 +59,8 @@ final class PermissionsTests: XCTestCase {
             automation: [
                 .init(bundleID: "com.apple.Safari", status: .granted),
                 .init(bundleID: "com.example.Gone", status: .denied),
-            ]
+            ],
+            escStop: nil
         )
         let rows = permissionRows(permissions, appNames: ["com.apple.Safari": "Safari"])
         XCTAssertEqual(
@@ -90,6 +102,30 @@ final class PermissionsTests: XCTestCase {
         XCTAssertFalse(permissionRows(old, appNames: [:]).contains { $0.pane == .fullDiskAccess })
     }
 
+    /// Task 440: Calendar and Reminders decode, sit before Automation,
+    /// open their own panes, and show no row from an older engine.
+    func testCalendarAndRemindersRows() throws {
+        let wire = """
+        {"accessibility":"granted","screen_recording":"granted","calendar":"not_asked",
+         "reminders":"denied","automation":[]}
+        """
+        let permissions = try JSONDecoder().decode(Permissions.self, from: Data(wire.utf8))
+        XCTAssertEqual(permissions.calendar, .notAsked)
+        XCTAssertEqual(permissions.reminders, .denied)
+        let rows = permissionRows(permissions, appNames: [:])
+        XCTAssertEqual(rows.map(\.id), ["accessibility", "screen-recording", "calendar", "reminders"])
+        XCTAssertEqual(rows[2].pane.settingsURL?.query, "Privacy_Calendars")
+        XCTAssertEqual(rows[3].pane.settingsURL?.query, "Privacy_Reminders")
+        XCTAssertEqual(PermissionRequestKind(pane: .calendar), .calendar)
+        XCTAssertEqual(PermissionRequestKind(pane: .reminders), .reminders)
+        XCTAssertNil(PermissionRequestKind(pane: .accessibility))
+
+        let older = #"{"accessibility":"granted","screen_recording":"granted","automation":[]}"#
+        let old = try JSONDecoder().decode(Permissions.self, from: Data(older.utf8))
+        XCTAssertNil(old.calendar)
+        XCTAssertNil(old.reminders)
+    }
+
     /// The color sits in the dot; the words are the same everywhere.
     func testStatusPresentationForEachGrantState() {
         let granted = permissionStatusPresentation(for: .granted)
@@ -127,6 +163,15 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(englishString("Not asked", table: "Permissions"), "Not asked")
         XCTAssertEqual(englishString("Full Disk Access", table: "Permissions"), "Full Disk Access")
         XCTAssertEqual(englishString("Lets Max read your Messages.", table: "Permissions"), "Lets Max read your Messages.")
+        XCTAssertEqual(englishString("Calendar", table: "Permissions"), "Calendar")
+        XCTAssertEqual(englishString("Calendars", table: "Permissions"), "Calendars")
+        XCTAssertEqual(englishString("Reminders", table: "Permissions"), "Reminders")
+        XCTAssertEqual(
+            englishString("Lets Max read your calendar.", table: "Permissions"), "Lets Max read your calendar."
+        )
+        XCTAssertEqual(
+            englishString("Lets Max read your reminders.", table: "Permissions"), "Lets Max read your reminders."
+        )
     }
 }
 

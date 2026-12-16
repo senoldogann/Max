@@ -6,7 +6,7 @@ final class ChatTranscriptTests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_000)
 
-    func testStreamedTextBuildsOneReplyAndToolCallsSplitIt() {
+    func testAToolDiscardsTheProvisionalReply() {
         var transcript = startingRun(with: "Find a flight", at: now, in: .idle(messages: []))
         let events: [RunEvent] = [
             .textDelta("Looking "),
@@ -17,12 +17,12 @@ final class ChatTranscriptTests: XCTestCase {
             transcript = applying(event, at: now, to: transcript)
         }
 
-        XCTAssertEqual(transcript.messages.map(\.text), ["Find a flight", "Looking now."])
+        XCTAssertEqual(transcript.messages.map(\.text), ["Find a flight"])
         XCTAssertEqual(transcript.activeToolName, "browser_navigate")
         XCTAssertEqual(resolveAvatarState(avatarSnapshot(of: transcript, isConnected: true)), .browserUse)
 
         transcript = applying(.textDelta("Found one."), at: now, to: transcript)
-        XCTAssertEqual(transcript.messages.map(\.text), ["Find a flight", "Looking now.", "Found one."])
+        XCTAssertEqual(transcript.messages.map(\.text), ["Find a flight", "Found one."])
         XCTAssertNil(transcript.activeToolName)
     }
 

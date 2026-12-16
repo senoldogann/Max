@@ -12,6 +12,8 @@ import pytest
 from maxd.action_identity import ActionIdentity
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
+from maxd.agent.tools.desktop_approval_pointer import waiting_label
+from maxd.agent.tools.gate import GateDecision
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.desktop.input import Step
 from maxd.desktop.pointer import (
@@ -255,7 +257,7 @@ class _Driver:
 
 def _tools(driver: _Driver, process: _Process) -> tuple[DesktopService, ToolRegistry]:
     service = DesktopService(driver, monotonic, _overlay(process))
-    return service, DesktopTools(service, FullAutoGate()).registry()
+    return service, DesktopTools(service, FullAutoGate(), None).registry()
 
 
 def test_desktop_act_shows_each_step_then_thinks() -> None:
@@ -313,6 +315,203 @@ def test_a_hard_deny_mid_batch_rests_the_pointer_and_keeps_its_refusal() -> None
             )
             assert result.is_error
             assert result.refusal == hard_denied("test.editor")
+            assert [command.op for command in process.commands()] == ["move", "rest"]
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+class _HoldingGate:
+    """A gate that holds one desktop step open like a pending approval card."""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.answer: asyncio.Future[GateDecision] | None = None
+
+    async def check(self, run: RunContext, tool: str, target: object) -> GateDecision:
+        if tool != "desktop_act":
+            return GateDecision(True, live=lambda: True)
+        self.started.set()
+        assert self.answer is not None
+        return await self.answer
+
+    def asks_for_risk(self, run: RunContext, tool: str, target: object) -> bool:
+        return False
+
+
+async def _commands_until(process: _Process, count: int) -> list[PointerCommand]:
+    for _ in range(100):
+        commands = process.commands()
+        if len(commands) >= count:
+            return commands
+        await asyncio.sleep(0.01)
+    raise AssertionError("pointer command did not arrive")
+
+
+def _held_tools(
+    process: _Process,
+) -> tuple[DesktopService, ToolRegistry, _HoldingGate]:
+    gate = _HoldingGate()
+    service = DesktopService(_Driver(), monotonic, _overlay(process))
+    return service, DesktopTools(service, gate, None).registry(), gate
+
+
+def test_the_approval_pointer_waits_at_the_ref_then_the_step_runs() -> None:
+    async def scenario() -> None:
+        process = _Process()
+        service, tools, gate = _held_tools(process)
+        try:
+            gate.answer = asyncio.get_running_loop().create_future()
+            assert not (await tools.call(_RUN, "desktop_look", {})).is_error
+            task = asyncio.create_task(
+                tools.call(_RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a2"}]})
+            )
+            await gate.started.wait()
+            waiting = (await _commands_until(process, 1))[0]
+            assert waiting == PointerCommand(
+                op="move", x=140.0, y=62.0, click=False, label="Max · onay bekliyor"
+            )
+            gate.answer.set_result(GateDecision(True, live=lambda: True))
+            result = await task
+            assert not result.is_error, result.text
+            commands = process.commands()
+            assert [command.op for command in commands] == ["move", "move", "thinking"]
+            assert commands[1].click and commands[1].label == "Max · tıklıyor: Send"
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("reason", ["not approved", "expired"])
+def test_a_refused_card_fades_the_approval_pointer(reason: str) -> None:
+    async def scenario() -> None:
+        process = _Process()
+        service, tools, gate = _held_tools(process)
+        try:
+            gate.answer = asyncio.get_running_loop().create_future()
+            assert not (await tools.call(_RUN, "desktop_look", {})).is_error
+            task = asyncio.create_task(
+                tools.call(_RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a2"}]})
+            )
+            await gate.started.wait()
+            await _commands_until(process, 1)
+            gate.answer.set_result(GateDecision(False, reason))
+            result = await task
+            assert result.is_error
+            assert [command.op for command in process.commands()] == ["move", "rest"]
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_stopped_wait_fades_the_approval_pointer() -> None:
+    async def scenario() -> None:
+        process = _Process()
+        service, tools, gate = _held_tools(process)
+        try:
+            gate.answer = asyncio.get_running_loop().create_future()
+            assert not (await tools.call(_RUN, "desktop_look", {})).is_error
+            task = asyncio.create_task(
+                tools.call(_RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a2"}]})
+            )
+            await gate.started.wait()
+            await _commands_until(process, 1)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert [command.op for command in process.commands()] == ["move", "rest"]
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+def test_the_approval_label_speaks_the_owners_language() -> None:
+    assert waiting_label("en-US") == "Max · waiting for approval"
+    assert waiting_label("tr-TR") == "Max · onay bekliyor"
+    assert waiting_label("fi_FI") == "Max · odottaa hyväksyntää"
+    assert waiting_label("de-DE") == "Max · waiting for approval"
+
+
+def test_an_unresolved_ref_shows_no_pointer_and_logs_the_run(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def scenario() -> None:
+        process = _Process()
+        service, tools, gate = _held_tools(process)
+        try:
+            gate.answer = asyncio.get_running_loop().create_future()
+            assert not (await tools.call(_RUN, "desktop_look", {})).is_error
+            task = asyncio.create_task(
+                tools.call(
+                    _RUN,
+                    "desktop_act",
+                    {"steps": [{"action": "menu", "path": ["File", "New"]}]},
+                )
+            )
+            await gate.started.wait()
+            await asyncio.sleep(0.1)
+            assert process.commands() == []
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        finally:
+            await service.close()
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(scenario())
+    records = [r for r in caplog.records if r.message == "desktop_approval_pointer_no_frame"]
+    assert len(records) == 1
+    assert getattr(records[0], "run_id", None) == _RUN.run_id
+
+
+class _WaitingBroker:
+    def __init__(self) -> None:
+        self.run_ids: list[str] = []
+
+    def waiting(self, run_id: str) -> bool:
+        self.run_ids.append(run_id)
+        return True
+
+
+class _BrokerGate(_HoldingGate):
+    def __init__(self) -> None:
+        super().__init__()
+        self.broker = _WaitingBroker()
+
+
+class _OuterGate:
+    def __init__(self, gate: _BrokerGate) -> None:
+        self._gate = gate
+
+    async def check(self, run: RunContext, tool: str, target: object) -> GateDecision:
+        return await self._gate.check(run, tool, target)
+
+    def asks_for_risk(self, run: RunContext, tool: str, target: object) -> bool:
+        return self._gate.asks_for_risk(run, tool, target)
+
+
+def test_a_wrapped_gate_uses_its_brokers_waiting_state() -> None:
+    async def scenario() -> None:
+        process = _Process()
+        inner = _BrokerGate()
+        outer = _OuterGate(inner)
+        service = DesktopService(_Driver(), monotonic, _overlay(process))
+        tools = DesktopTools(service, outer, None).registry()
+        try:
+            inner.answer = asyncio.get_running_loop().create_future()
+            assert not (await tools.call(_RUN, "desktop_look", {})).is_error
+            task = asyncio.create_task(
+                tools.call(_RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a2"}]})
+            )
+            await inner.started.wait()
+            await _commands_until(process, 1)
+            assert inner.broker.run_ids and inner.broker.run_ids[0] == _RUN.run_id
+            inner.answer.set_result(GateDecision(False, "expired"))
+            assert (await task).is_error
             assert [command.op for command in process.commands()] == ["move", "rest"]
         finally:
             await service.close()

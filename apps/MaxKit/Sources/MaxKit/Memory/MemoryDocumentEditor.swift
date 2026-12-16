@@ -1,9 +1,10 @@
 import Foundation
 import SwiftUI
 
-/// The Soul and Memory document viewer, per `docs/design/documents.md` "Document
-/// viewer": a collapse control on the left, the file's title centered, an
-/// Edit capsule on the right, the italic "About this file" note, and the
+/// The Identity, Soul and Memory document viewer, per `docs/design/documents.md`
+/// "Document viewer": a collapse control on the left, the file's title centered,
+/// an Edit capsule and a more menu on the right, the italic "About this file"
+/// note (above the content, never part of the file), and the
 /// rendered Markdown. Editing opens `MemoryDocumentEditPage` in its own
 /// sheet, so the viewer never flips into raw text.
 ///
@@ -58,8 +59,49 @@ public struct MemoryDocumentEditor: View {
                     showingEditor = true
                 }
                 .disabled(session.document == nil || session.working || session.conflict)
+                moreMenu
             }
         }
+    }
+
+    /// The more menu: the same Edit as the capsule, and a reload for a
+    /// file Max changed while the viewer was open.
+    private var moreMenu: some View {
+        Menu {
+            Button {
+                session.beginEdit()
+                showingEditor = true
+            } label: {
+                Label {
+                    Text(localized("Edit", table: "Shared"))
+                } icon: {
+                    MaxIcon.pencil.image
+                }
+            }
+            .disabled(session.document == nil || session.working || session.conflict)
+            Button {
+                Task { await session.load() }
+            } label: {
+                Label {
+                    Text(localized("Reload", table: "Memory"))
+                } icon: {
+                    MaxIcon.refresh.image
+                }
+            }
+            .disabled(session.working)
+        } label: {
+            MaxIcon.moreVertical.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
+                .background(MaxTheme.ColorToken.surface.color, in: Circle())
+                .overlay { Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1) }
+                .contentShape(Circle())
+        }
+        .accessibilityLabel(Text(localized("More", table: "Shared")))
     }
 
     /// "About this file", then what the file holds, both quiet and italic
@@ -147,7 +189,7 @@ private struct MemoryDocumentNotice: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: 14, height: 14)
-                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .accessibilityHidden(true)
                 MaxTheme.verbatim(message, style: .caption)
                     .fixedSize(horizontal: false, vertical: true)
@@ -182,8 +224,7 @@ private struct MemoryCloseButton: View {
                     .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                     .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
-                    .background(MaxTheme.ColorToken.surface.color, in: Circle())
-                    .overlay { Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1) }
+                    .maxGlassSurface(Circle())
                     .contentShape(Circle())
             }
             .buttonStyle(MaxPressedOpacityStyle())
@@ -196,9 +237,10 @@ private struct MemoryCloseButton: View {
     }
 }
 
-/// A theme capsule button, never the system blue text button: a leading
+/// A glass capsule button, never the system blue text button: a leading
 /// glyph when there is one, the label in `namePill`, 44 pt tall on iOS and
-/// the Mac's regular control height there.
+/// the Mac's regular control height there. Save is the one primary
+/// action: prominent glass tinted with its fill.
 private struct MemoryCapsuleButton: View {
     let title: LocalizedStringResource
     let icon: MaxIcon?
@@ -222,7 +264,7 @@ private struct MemoryCapsuleButton: View {
             }
             .padding(.horizontal, 16)
             .frame(minHeight: MemoryCapsuleButton.height)
-            .background(fill.color, in: Capsule())
+            .modifier(MemoryCapsuleGlass(fill: fill))
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
@@ -233,6 +275,21 @@ private struct MemoryCapsuleButton: View {
     #else
         private static let height: CGFloat = 30
     #endif
+}
+
+/// The capsule's glass: the filled Save capsule is the primary action,
+/// prominent glass tinted with `userBubble`; Edit, Cancel and Done are
+/// plain glass over the sheet.
+private struct MemoryCapsuleGlass: ViewModifier {
+    let fill: MaxTheme.ColorToken
+
+    func body(content: Content) -> some View {
+        if fill == .userBubble {
+            content.maxProminentGlassSurface(Capsule(), tint: fill.color)
+        } else {
+            content.maxGlassSurface(Capsule(), fill: fill)
+        }
+    }
 }
 
 /// Renders the headings, lists and inline Markdown used by Max's documents,

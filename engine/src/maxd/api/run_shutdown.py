@@ -5,6 +5,7 @@ the size rule; ``RunLauncher.close`` refuses new work, then calls this.
 """
 
 import asyncio
+from collections.abc import Awaitable
 from dataclasses import dataclass
 
 from maxd.api.run_progress_stop import NoProgressStop
@@ -31,6 +32,17 @@ class LauncherWork:
     push_tasks: set[asyncio.Task[None]]
     tabs: RunTabCloser
     keep_awake: KeepAwake
+
+
+async def gather_settled(awaitables: tuple[Awaitable[object], ...]) -> None:
+    """Gather ``awaitables``, then let their done callbacks run.
+
+    ``gather`` returns without suspending when every awaitable is already
+    done, so a loop that waits for a done callback to empty its set would
+    spin without the event loop ever running that callback.
+    """
+    await asyncio.gather(*awaitables, return_exceptions=True)
+    await asyncio.sleep(0)
 
 
 async def wind_down(work: LauncherWork) -> None:
@@ -63,17 +75,19 @@ async def wind_down(work: LauncherWork) -> None:
         )
         watchdogs = work.watchdogs.active()
         for task in run_tasks:
-            work.shutdown_cancelled.add(task)
-            task.cancel()
+            if not task.done() and task not in work.shutdown_cancelled:
+                work.shutdown_cancelled.add(task)
+                task.cancel()
         for task in watchdogs:
             task.cancel()
-        await asyncio.gather(
-            *run_tasks,
-            *watchdogs,
-            *work.stopper.active(),
-            *work.stop_alls,
-            *work.progress_stops.tasks,
-            return_exceptions=True,
+        await gather_settled(
+            (
+                *run_tasks,
+                *watchdogs,
+                *work.stopper.active(),
+                *work.stop_alls,
+                *work.progress_stops.tasks,
+            )
         )
         if not (
             work.stopper.active() or work.run_tasks or work.stop_alls or work.progress_stops.tasks
@@ -86,7 +100,7 @@ async def wind_down(work: LauncherWork) -> None:
         await asyncio.gather(*work.push_tasks, return_exceptions=True)
     await work.tabs.drain()
     while work.progress_stops.tasks:
-        await asyncio.gather(*tuple(work.progress_stops.tasks), return_exceptions=True)
+        await gather_settled(tuple(work.progress_stops.tasks))
     work.progress_stops.closed = True
     # Done callbacks may not have run yet; release the assertion here
     # so engine shutdown never leaves it held. Their later run_ended

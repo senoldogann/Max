@@ -9,7 +9,6 @@ import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -37,7 +36,6 @@ from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
-from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.activity import ActivityStore
@@ -46,11 +44,11 @@ from maxd.store.chat_queue import claim_next_chat_message
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.run_lifecycle import DUE as _DUE
+from support.run_lifecycle import NOW as _NOW
+from support.run_lifecycle import due_clock
 from support.run_store import finish_run
 from support.waits import HANG_GUARD_SECONDS
-
-_NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
-_DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
 
 
 class _FakeProvider:
@@ -132,7 +130,7 @@ def _seed_scheduled_run(settings: Settings, prompt: str = "Check the inbox") -> 
     assert record is not None
     # Stored queued in its home chat (task 566); claim it so the run
     # is running, as a claimed scheduled run is.
-    claimed = claim_next_chat_message(settings.database_path, record.conversation_id)
+    claimed = claim_next_chat_message(settings.database_path, record.require_conversation_id())
     assert claimed is not None and claimed.id == record.id
     return record.id
 
@@ -156,7 +154,7 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
         ),
         broker,
         RUN_LIMITS,
-        SystemClock().now,
+        due_clock(),
         None,
         disabled_keep_awake(),
     )
@@ -178,6 +176,11 @@ async def _scheduled_run(settings: Settings, timeout: float) -> AsyncGenerator[_
 async def _wait_started(provider: _FakeProvider) -> None:
     async with asyncio.timeout(HANG_GUARD_SECONDS):
         await provider.started.wait()
+
+
+async def _result(provider: _FakeProvider) -> ToolResult:
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        return await provider.results.get()
 
 
 async def _wait_pending(approvals: ApprovalStore, run_id: str) -> Approval:
@@ -239,7 +242,7 @@ def test_a_scheduled_run_waits_then_runs_the_approved_action(tmp_path: Path) -> 
             decided = scheduled.broker.decide(pending.id, True, scheduled.device_id, None)
             assert decided is not None and decided.status == "allowed"
 
-            result = await scheduled.provider.results.get()
+            result = await _result(scheduled.provider)
             assert not result.is_error
             assert scheduled.provider.effects == ["Send reply"]
             finished = await _wait_finished(scheduled.settings, scheduled.run_id)
@@ -275,7 +278,7 @@ def test_a_denied_scheduled_approval_stops_the_run_without_the_action(tmp_path: 
             decided = scheduled.broker.decide(pending.id, False, scheduled.device_id, None)
             assert decided is not None and decided.status == "denied"
 
-            result = await scheduled.provider.results.get()
+            result = await _result(scheduled.provider)
             assert result.is_error
             assert "Do not retry" in result.text
             assert scheduled.provider.effects == []
@@ -290,7 +293,7 @@ def test_a_denied_scheduled_approval_stops_the_run_without_the_action(tmp_path: 
 def test_an_unanswered_scheduled_approval_expires(tmp_path: Path) -> None:
     async def scenario() -> None:
         async with _scheduled_run(Settings(data_dir=tmp_path), 0.02) as scheduled:
-            result = await scheduled.provider.results.get()
+            result = await _result(scheduled.provider)
             assert result.is_error and scheduled.provider.effects == []
             [expired] = scheduled.approvals.list(["expired"], 10)
             assert scheduled.approvals.list(["pending"], 10) == []
@@ -307,7 +310,7 @@ def test_stopping_a_scheduled_run_expires_and_ends_it(tmp_path: Path) -> None:
         async with _scheduled_run(Settings(data_dir=tmp_path), 3) as scheduled:
             await _wait_started(scheduled.provider)
             pending = await _wait_pending(scheduled.approvals, scheduled.run_id)
-            assert await scheduled.launcher.stop(scheduled.run_id) == "stopped"
+            assert await scheduled.launcher.stop(scheduled.run_id, reason="owner") == "stopped"
 
             assert scheduled.provider.results.empty()
             assert scheduled.approvals.list(["pending"], 10) == []

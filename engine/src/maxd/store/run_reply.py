@@ -27,7 +27,7 @@ class ReplyItems:
 def insert_reply(
     db: sqlite3.Connection,
     run_id: str,
-    conversation_id: str,
+    conversation_id: str | None,
     reply: str,
     now: str,
     items: ReplyItems | None = None,
@@ -40,6 +40,9 @@ def insert_reply(
     reported as attached (review-526-r1). Returns the message id, or
     ``None`` when there was nothing to write.
     """
+    if conversation_id is None:
+        # A memory reflection run has no conversation to reply in.
+        return None
     if not reply and not drew_unclaimed(db, run_id):
         return None
     carried = items or ReplyItems()

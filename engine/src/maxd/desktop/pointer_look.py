@@ -6,6 +6,8 @@ import math
 LABEL_CHARS = 56
 #: Seconds the pointer stays after its last step, and the fade's length.
 IDLE_SECONDS = 3.0
+#: How long a desktop_point guide stays before it fades (task 692).
+GUIDE_SECONDS = 8.0
 FADE_SECONDS = 0.4
 #: A glide's ease-out length; a step never waits for the arrow to land.
 GLIDE_SECONDS = 0.7

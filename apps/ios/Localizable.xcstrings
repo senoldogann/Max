@@ -729,6 +729,16 @@
         }
       }
     },
+    "Edit Identity" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimliği düzenle"
+          }
+        }
+      }
+    },
     "Edit Soul" : {
       "localizations" : {
         "en" : {
@@ -1025,6 +1035,22 @@
         }
       }
     },
+    "Max changed its IDENTITY.md" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max changed its IDENTITY.md"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max IDENTITY.md’yi değiştirdi"
+          }
+        }
+      }
+    },
     "Max changed its SOUL.md" : {
       "localizations" : {
         "en" : {
@@ -1085,6 +1111,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max seni bekliyor"
+          }
+        }
+      }
+    },
+    "Max is working" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max çalışıyor"
           }
         }
       }
@@ -1233,6 +1269,16 @@
         }
       }
     },
+    "Name" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ad"
+          }
+        }
+      }
+    },
     "New ideas" : {
       "localizations" : {
         "tr" : {
@@ -1311,6 +1357,16 @@
         }
       }
     },
+    "Not running" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışmıyor"
+          }
+        }
+      }
+    },
     "Nothing finished yet" : {
       "localizations" : {
         "en" : {
@@ -1355,6 +1411,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aç"
+          }
+        }
+      }
+    },
+    "Open Max to see it." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görmek için Max’i aç."
           }
         }
       }

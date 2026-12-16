@@ -58,6 +58,9 @@ from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
 from maxd.store.secret_requests import SecretRequestStore
 from maxd.store.skills import SkillStore
+from maxd.vault.helper import VaultHelper
+from maxd.vault.protocol import VAULT_HELPER_TIMEOUT_SECONDS
+from maxd.vault.store import VaultStore
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +147,7 @@ def create_app_with_maintenance(
 
 
 def _start_memory_maintenance(
-    settings: Settings, launcher: RunLauncher, memory: MemoryMaintenance
+    settings: Settings, launcher: RunLauncher, memory: MemoryMaintenance, files: MemoryFiles
 ) -> None:
     """Let memory changes launch tidy runs that lease tokens from the tidy endpoint only."""
     tidy = RunToolAccess(
@@ -156,12 +159,25 @@ def _start_memory_maintenance(
         latest_tidy_finish(settings.database_path),
         launcher.refuse_when_closing,
     )
+    # Reconstruction rechecks too (task 779): memory already over
+    # budget at startup schedules the tidy without waiting for a write.
+    # The daemon builds the app on its loop; a synchronous construction
+    # (tests) has no loop to launch or recheck on, and changed() would
+    # stamp a failed finish, so it waits for the first write instead.
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    try:
+        memory.state.changed(len(files.snapshot("memory").data))
+    except OSError:
+        logger.exception("memory_consolidation_size_check_failed")
 
 
 def _prepare_stores(
     settings: Settings,
 ) -> tuple[MemoryFiles, DeviceTokenStore, ConversationStore, RunStore]:
-    # Startup: seed SOUL.md and MEMORY.md from defaults/ when missing. A
+    # Startup: seed IDENTITY.md, SOUL.md and MEMORY.md from defaults/ when missing. A
     # missing template fails here, before the app serves anything.
     ensure_private_data_dir(settings.data_dir)
     files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
@@ -178,7 +194,7 @@ def _prepare_stores(
     # will never arrive.
     recover_interrupted_runs(run_store, logger)
     # A crash also leaves the run's system-prompt file behind; it holds
-    # SOUL.md and MEMORY.md, so sweep it before serving anything.
+    # IDENTITY.md, SOUL.md and MEMORY.md, so sweep it before serving anything.
     stale_prompts = remove_stale_system_prompt_files(settings.data_dir)
     if stale_prompts:
         logger.info("stale_system_prompt_removed", extra={"count": stale_prompts})
@@ -208,7 +224,7 @@ def _build_launcher(
         ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS
     )
     go_tools = (
-        public_go_tools(approval_broker, PolicyStore(settings.database_path))
+        public_go_tools(approval_broker, PolicyStore(settings.database_path), browser.owner_control)
         if mcp is None and settings.provider == "opencode-go" and isinstance(provider, OpenCodeGo)
         else None
     )
@@ -232,6 +248,7 @@ def _build_launcher(
         secrets,
         go_tools=go_tools,
         erase_gate=browser.erase_gate,
+        owner_control=browser.owner_control,
     )
     return approval_broker, secrets, launcher
 
@@ -281,7 +298,7 @@ def _build_parts(
         system_locale,
     )
     if memory is not None:
-        _start_memory_maintenance(settings, launcher, memory)
+        _start_memory_maintenance(settings, launcher, memory, files)
     mcps = tuple(server for server in (mcp, memory.mcp if memory else None) if server)
     return EngineParts(
         live_hub,
@@ -304,6 +321,7 @@ def _build_parts(
         ideas,
         mcps,
         AttachmentStore(settings.database_path, settings.attachments_dir),
+        browser,
         browser.owner_control,
         RunWatchers(),
         TeachService(
@@ -313,9 +331,11 @@ def _build_parts(
             seconds=LESSON_SECONDS,
         ),
         mcp is not None and settings.provider == "claude-subscription",
+        browser.escape_stop,
         shell_tools.kill_chat_jobs if shell_tools is not None else None,
         browser.reset,
         shell_tools.kill_all_jobs if shell_tools is not None else None,
+        memory.state.changed if memory is not None else None,
     )
 
 
@@ -346,7 +366,12 @@ def _build_surfaces(
             parts.desktop,
             parts.teach,
             parts.attachments,
+            VaultStore(
+                settings.database_path,
+                VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS),
+            ),
             background_loops(settings, mcp, parts.launcher),
+            esc_enabled=mcp is not None and not settings.test_mode,
         ),
     )
     tailnet = FastAPI(title="Max tailnet API", docs_url=None, redoc_url=None, openapi_url=None)
