@@ -30,6 +30,7 @@ from maxd.api.run_limits import RunKind
 from maxd.api.run_plans import RunPlans
 from maxd.api.scheduled_launch import scheduled_claim
 from maxd.api.scheduled_queue import HookCall, QueueItem, RunNowCall, ScheduledQueue
+from maxd.api.scheduled_retry import ScheduledRetry
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.service import DesktopError
 from maxd.providers.base import ChatMessage, Error
@@ -78,6 +79,7 @@ class ScheduledRuns:
         desktop_ready: Callable[[], None],
         broker: ApprovalBroker,
         queue: ScheduledQueue,
+        retry: ScheduledRetry,
         advances: ChatAdvances,
         scheduler_held: Callable[[], bool],
         plans: RunPlans,
@@ -90,6 +92,7 @@ class ScheduledRuns:
         self._desktop_ready = desktop_ready
         self._broker = broker
         self._queue = queue
+        self._retry = retry
         self._advances = advances
         self._scheduler_held = scheduler_held
         self._plans = plans
@@ -144,7 +147,7 @@ class ScheduledRuns:
             logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
 
     async def watchdog_ended_schedule(self, run: Run, event: Error) -> None:
-        """Feed a watchdog-ended scheduled run to its streak and push.
+        """Account for a watchdog ending and retry an eligible timeout.
 
         A timeout (``timed_out``) and a progress stop (``no_progress``,
         task 370) both end the run here, outside ``execute_run``; without
@@ -162,6 +165,10 @@ class ScheduledRuns:
         schedule_failures = await asyncio.to_thread(
             record_schedule_outcome, self._path, run, event, False
         )
+        if event.code == "timed_out":
+            # The cancelled task ran its done callback before the timeout
+            # committed. Only the winning finalization reaches this hook.
+            await self._retry.timeout_ended(run.id)
         notify = self._broker.notify
         if notify is None:
             return

@@ -261,6 +261,17 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/schedules/{schedule_id}/runs"): (
         "no MaxKit call site reads a schedule's run history yet (task 541)"
     ),
+    ("GET", "/v1/browser/profiles"): "no MaxKit call site lists browser profiles yet",
+    ("POST", "/v1/browser/profiles"): "no MaxKit call site adds a browser profile yet",
+    ("PUT", "/v1/browser/profiles/in-use"): (
+        "no MaxKit call site switches the browser profile in use yet"
+    ),
+    ("PUT", "/v1/browser/profiles/{name}/zoom"): (
+        "no MaxKit call site sets a browser profile's zoom yet"
+    ),
+    ("DELETE", "/v1/browser/profiles/{name}"): (
+        "no MaxKit call site deletes a browser profile yet"
+    ),
 }
 
 
