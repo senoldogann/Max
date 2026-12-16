@@ -126,6 +126,9 @@
   cannot be read. The job gets the same `<context>` block as a run and writes recurring ideas' crons in that zone;
   each idea keeps the zone it was written in (ideas stored before zones were kept were written in UTC).
   The Ideas list publishes only validated batches and keeps up to 20 suggestions in a private local file.
+  A model may choose one fully qualified Unicode emoji per suggestion. Invalid and missing emoji stay unset.
+  The list API returns the emoji or null. Private decorations are kept by idea ID outside the original
+  ideas file so an older engine can still open that file. Missing or damaged decorations do not hide ideas.
   Dismissing an idea removes it and keeps a hash of its kind, prompt (case and spacing ignored) and cron,
   the latest 500 of them, so a later batch cannot bring it back. Accepting a chat starts it with approvals
   for risky actions. Accepting a recurring idea saves a disabled schedule in the idea's zone for the owner
