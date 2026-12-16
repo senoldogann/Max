@@ -137,6 +137,27 @@ class MemoryReflectionStore:
             MessageIn(r[0], "user", None, r[1], datetime.fromisoformat(r[2])) for r in rows
         )
 
+    def chat_saved_key_hashes(self, conversation_id: str) -> frozenset[str]:
+        """Key hashes this chat's in-run saves committed, by evidence time:
+        chat rows carry no conversation id, their evidence is the owner
+        message's time. Hashes only; the caller intersects with file keys."""
+        with closing(self._connect()) as connection:
+            times = {
+                datetime.fromisoformat(row[0])
+                for row in connection.execute(
+                    f"SELECT created_at FROM messages WHERE conversation_id = ? AND {_OWNER}",
+                    (conversation_id,),
+                )
+            }
+            return frozenset(
+                hashed
+                for hashed, evidence in connection.execute(
+                    "SELECT key_hash, evidence_at FROM memory_changes"
+                    " WHERE state = 'committed' AND actor = 'chat' AND evidence_at IS NOT NULL"
+                )
+                if datetime.fromisoformat(evidence) in times
+            )
+
     def passes_on(self, day: date) -> int:
         """Passes claimed on one local day; zero when none were."""
         with closing(self._connect()) as connection:
