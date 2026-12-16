@@ -41,6 +41,7 @@ private struct DrawerViewPreview: View {
             onSearch: { _ in },
             onOpenSideChat: { _ in },
             onRenameSideChat: { _, _ in },
+            onPinSideChat: nil,
             onDeleteSideChat: { _ in },
             onSettings: {},
             onNewChat: {},

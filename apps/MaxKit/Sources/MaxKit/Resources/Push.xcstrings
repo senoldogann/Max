@@ -65,6 +65,22 @@
         }
       }
     },
+    "Max won’t retry this reply here. Tap to copy it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max won’t retry this reply here. Tap to copy it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu yanıtı burada yeniden göndermeyecek. Kopyalamak için dokun."
+          }
+        }
+      }
+    },
     "Reply" : {
       "localizations" : {
         "en" : {
@@ -77,6 +93,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yanıtla"
+          }
+        }
+      }
+    },
+    "Review your reply" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review your reply"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtını gözden geçir"
           }
         }
       }
