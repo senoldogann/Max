@@ -91,6 +91,7 @@ struct MaxMacApp: App {
             MaxWindowContent(minHeight: 480) {
                 MacRootView(
                     approvalNotifier: approvalNotifier,
+                    statusPoller: statusPoller,
                     runNotifier: runNotifier,
                     quickAsk: quickAsk.pending,
                     engineConnectionGeneration: engineInstall.connectionGeneration,

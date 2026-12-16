@@ -21,13 +21,20 @@ extension ChatSession {
     /// (task 717): no proof, no signing, no biometric prompt. The card shows
     /// the final state on success, and says so in the owner's language when
     /// the approval is no longer pending.
-    public func decideApproval(id: String, allow: Bool) async {
+    public func decideApproval(
+        id: String, allow: Bool, scope: ApprovalScope? = nil
+    ) async {
         guard let approval = transcript.approvals.first(where: { $0.id == id }),
             approval.status == .pending, !approval.isDeciding
         else { return }
         transcript = decidingApproval(id: id, in: transcript)
         do {
-            let decided = try await decideApprovalByBearer(client: client, id: id, allow: allow)
+            let decided = try await decideApprovalByBearer(
+                client: client, id: id, allow: allow,
+                scope: approvalDecisionScope(
+                    offered: approval.scopeOffered, allow: allow, requested: scope
+                )
+            )
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)
             transcript = decidedApproval(decided, in: transcript)

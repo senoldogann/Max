@@ -137,6 +137,45 @@ final class PolicyTests: XCTestCase {
         XCTAssertEqual(request.ifMatch, "\"7\"")
     }
 
+    /// Task 246: stored per-site rules ride the policy read, and an
+    /// engine without the field decodes as having none.
+    func testDecodesSiteRulesAndTheirAbsence() throws {
+        let wire = #"{"revision":4,"categories":[],"site_rules":[{"scheme":"https","host":"example.com"},{"scheme":"http","host":"a.example"}]}"#
+        let policy = try JSONDecoder().decode(PermissionPolicy.self, from: Data(wire.utf8))
+        XCTAssertEqual(policy.siteRules.map(\.site), ["https://example.com", "http://a.example"])
+        let older = try JSONDecoder().decode(PermissionPolicy.self, from: Data(sample.utf8))
+        XCTAssertTrue(older.siteRules.isEmpty)
+    }
+
+    func testRemoveSiteRuleSendsDeleteWithTheRevision() async throws {
+        let client = makeClient()
+        PolicyEngine.body = sample
+        _ = try await client.removeSiteRule(
+            SiteRule(scheme: "https", host: "example.com"), revision: 7, engine: siteRuleEngine
+        )
+        let request = try XCTUnwrap(PolicyEngine.requests.first)
+        XCTAssertEqual(request.method, "DELETE")
+        XCTAssertEqual(request.path, "/v1/policy/site-rules/https/example.com")
+        XCTAssertEqual(request.ifMatch, "\"7\"")
+    }
+
+    /// A host that would change the path is refused before any request.
+    func testRemoveSiteRuleRefusesAHostThatWouldChangeThePath() async throws {
+        let client = makeClient()
+        let rule = SiteRule(scheme: "https", host: "../devices/x")
+        do {
+            _ = try await client.removeSiteRule(rule, revision: 7, engine: siteRuleEngine)
+            XCTFail("a path-changing host must throw")
+        } catch MaxClientError.invalidURL {}
+        XCTAssertTrue(PolicyEngine.requests.isEmpty)
+    }
+
+    private var siteRuleEngine: VersionOut {
+        var engine = VersionOut(apiVersion: 3, engineVersion: "0.1.0")
+        engine.features = ["always_allow_site"]
+        return engine
+    }
+
     func testPolicyReadsThePolicyPath() async throws {
         let client = makeClient()
         PolicyEngine.body = sample
