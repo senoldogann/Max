@@ -69,6 +69,7 @@ class StopAll:
         self._take_waiting = take_waiting
         self._retries = retries
         self._stopping_all = 0
+        self.admissions = asyncio.Lock()
         #: Every stop everything that has started, so background work that
         #: is not a run (the Mail reply sweep, task 612) can stop on one.
         self.started = 0
@@ -167,7 +168,10 @@ class StopAll:
         self._stopping_all += 1
         self.started += 1
         try:
-            snapshot = RunStore(self._database_path).list_in_flight()
+            # Include every earlier HTTP admission, even one whose
+            # request was cancelled while waiting for the writer.
+            async with self.admissions:
+                snapshot = RunStore(self._database_path).list_in_flight()
             snapshot_read = True
             for run in snapshot:
                 try:

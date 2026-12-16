@@ -37,7 +37,13 @@ from maxd.engine_closing import EngineClosing
 from maxd.reply_to import ReplyTarget
 from maxd.store import RunStore
 from maxd.store.attachments import AttachmentStore, AttachmentUnavailable
-from maxd.store.chat_queue import MessageIDConflict, existing_message_run, message_id_taken
+from maxd.store.chat_queue import (
+    ChatAdmission,
+    MessageIDConflict,
+    admit_chat_message,
+    existing_message_run,
+    message_id_taken,
+)
 from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
 from maxd.store.reply_targets import ReplyTargetInvalid
 from maxd.turn_location import TurnLocation, read_turn_location_setting
@@ -86,14 +92,9 @@ def _created_run(launcher: RunLauncher, run_id: str) -> CreatedRun:
     )
 
 
-def _admit_message(
-    launcher: RunLauncher,
-    attachments: AttachmentStore,
-    message: MessageInput,
-    request_id: str | None,
-    *,
-    literal: bool = False,
-) -> CreatedRun:
+def _write_message(
+    launcher: RunLauncher, attachments: AttachmentStore, message: MessageInput
+) -> ChatAdmission | None:
     message_hex = message.message_id.hex if message.message_id else None
     database_path = launcher.settings.database_path
     # The engine holds the opt-in, so it also enforces it: a location
@@ -115,22 +116,44 @@ def _admit_message(
             message.conversation_id,
             message.attachment_ids,
         )
-    try:
+    return admit_chat_message(
+        database_path,
+        message.conversation_id,
+        message.text,
+        launcher.settings.provider,
+        message_hex,
+        message.attachment_ids,
+        reply_to=message.reply_to,
+        location=location,
+        source=message.source,
+    )
+
+
+async def _admit_message(
+    launcher: RunLauncher,
+    attachments: AttachmentStore,
+    message: MessageInput,
+    request_id: str | None,
+    *,
+    literal: bool = False,
+) -> CreatedRun:
+    replayed = False
+
+    def commit() -> ChatAdmission | None:
+        nonlocal replayed
+        database_path = launcher.settings.database_path
+        message_hex = message.message_id.hex if message.message_id else None
         replayed = (
             existing_message_run(
                 database_path, message.conversation_id, message.text, message_hex, message.reply_to
             )
             is not None
         )
-        run_id = launcher.interactive(
-            message.conversation_id,
-            message.text,
-            message_hex,
-            message.attachment_ids,
-            literal=literal,
-            reply_to=message.reply_to,
-            location=location,
-            source=message.source,
+        return _write_message(launcher, attachments, message)
+
+    try:
+        run_id = await launcher.submit_message(
+            message.conversation_id, commit, release_replay=not literal
         )
     except EngineClosing as error:
         raise not_started(error) from None
@@ -179,7 +202,7 @@ def register_message_route(
     async def create_message(
         conversation_id: str, body: CreateMessageBody, request: Request
     ) -> CreatedRun:
-        return _admit_message(
+        return await _admit_message(
             launcher,
             attachments,
             MessageInput(
@@ -199,7 +222,7 @@ def register_message_route(
     ) -> CreatedRun:
         # Distinct route so rollback between discovery and retry cannot submit
         # a duplicate to the older POST handler that ignores message_id.
-        return _admit_message(
+        return await _admit_message(
             launcher,
             attachments,
             MessageInput(
@@ -240,7 +263,7 @@ def register_literal_message_route(
     ) -> CreatedRun:
         # Distinct route: a rollback to an engine without the slash envelope
         # refuses instead of falling through to that engine's text endpoint.
-        return _admit_message(
+        return await _admit_message(
             launcher,
             attachments,
             MessageInput(conversation_id, body.text, message_id, ()),
@@ -260,7 +283,7 @@ def register_located_message_route(
     ) -> CreatedRun:
         # Distinct route: an engine without the location field refuses
         # instead of answering as if no location was attached.
-        return _admit_message(
+        return await _admit_message(
             launcher,
             attachments,
             MessageInput(
