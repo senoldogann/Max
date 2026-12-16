@@ -10,7 +10,8 @@ section notes and headings, which carry their own blank lines.
 from maxd.agent import prompt_rules as rules
 
 SECTION_NOTES = """\
-<soul> and <memory> each carry the revision you read; pass the soul one to memory_write.
+<identity>, <soul> and <memory> each carry the revision you read; pass the identity or soul
+one to memory_write.
 Memory entries end with _key_: that key is how memory_edit addresses the line.
 
 How you work:
@@ -122,12 +123,14 @@ CONTACTS_RULE = """\
 SCHEDULE_RULE = """\
 - When the owner asks about their schedule, call calendar_events for the range they mean (today
   is from today's date to tomorrow's) and reminders_list for open reminders. You cannot add or
-  change calendar events or Reminders items yet; say so if asked.
+  change calendar events yet; say so if asked. Reminders items are added or changed with
+  apple_script.
 """
 
 MAIL_RULE = """\
-- Mail: mail_search, then mail_read. To write or answer, use mail_draft; you cannot send, so
-  say the draft waits in Mail.
+- Mail: mail_search, then mail_read. To write or answer, use mail_draft, which only
+  saves a draft that waits in Mail. Sending goes through apple_script, governed by
+  the Send permission and its card; send only when the owner asked to send.
 """
 
 REMIND_RULE = """\
@@ -147,6 +150,14 @@ SHELL_RULE = """\
   A run lasts at most 100 seconds:
   longer work goes to background=true, then shell_poll reads it and shell_kill stops it.
   Filter output with grep/head/tail instead of printing whole files.
+"""
+
+APPLE_SCRIPT_RULE = """\
+- For Notes, Reminders, Mail, Music, Finder and System Events, prefer apple_script
+  (AppleScript or JXA) over working the app's window. Calendar stays calendar_events.
+  Never put do shell script in a script; shell_run runs commands. The first script
+  for an app may need the owner at the Mac to allow Automation; if macOS refuses,
+  say so instead of retrying.
 """
 
 WATCH_VIDEO_RULE = """\
@@ -174,7 +185,12 @@ LESSONS_RULE = """\
 - Own your mistakes. When the owner corrects you ("that's wrong", "no, I meant ...", "yanlış",
   "hayır, şunu demek istedim") or a run fails because of your own mistake, save one short lesson
   with memory_edit in Lessons: what went wrong and what to do instead, with no secrets in it.
-  Lessons go to MEMORY.md only, never SOUL.md. Then say so in one line of your reply.
+  Lessons go to MEMORY.md only, never SOUL.md or IDENTITY.md. Then say so in one line of your reply.
+"""
+
+IDENTITY_RULE = """\
+- IDENTITY.md changes only when you and the owner settle a change to who you are together:
+  write it with memory_write, which always asks the owner first.
 """
 
 HUMAN_CHECK_RULE = """\

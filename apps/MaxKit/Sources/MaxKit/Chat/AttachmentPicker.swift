@@ -375,19 +375,29 @@ struct AttachmentPickerHost<Content: View>: View {
     }
 #endif
 
+/// The most bytes a picked video's copy may take (task 646): four
+/// times the video ceiling, so a source over the ceiling still gets
+/// its re-encode ladder in preparation, but a file of any size is
+/// stopped at the cap instead of copied whole into the temporary
+/// directory first. Past it the pick fails like a failed copy.
+let maxPickedVideoCopyBytes = 4 * 200 * 1024 * 1024
+
 /// Copies `url` into the temporary directory under a unique
-/// name keeping its own, and returns the copy, or nil when the
-/// copy fails (a partial copy is removed). The copy must outlive
-/// preparation's retries, so the session deletes it only when
-/// the chip's work is dropped; it sits flat in the temporary
-/// directory, not in a directory of its own, so that deletion
-/// leaves no empty directory behind.
-func copyPickedVideoToOwnedTempFile(_ url: URL, name: String) -> URL? {
+/// name keeping its own, streamed under `limitBytes`, and returns
+/// the copy, or nil when the copy fails or passes the cap (a
+/// partial copy is removed). The copy must outlive preparation's
+/// retries, so the session deletes it only when the chip's work
+/// is dropped; it sits flat in the temporary directory, not in a
+/// directory of its own, so that deletion leaves no empty
+/// directory behind.
+func copyPickedVideoToOwnedTempFile(
+    _ url: URL, name: String, limitBytes: Int = maxPickedVideoCopyBytes
+) -> URL? {
     let base = (name as NSString).lastPathComponent
     let copy = FileManager.default.temporaryDirectory
         .appendingPathComponent("max-picked-video-\(UUID().uuidString)-\(base)")
     do {
-        try FileManager.default.copyItem(at: url, to: copy)
+        try copyFileWithCap(from: url, to: copy, limitBytes: limitBytes)
     } catch {
         try? FileManager.default.removeItem(at: copy)
         return nil

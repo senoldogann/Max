@@ -143,7 +143,7 @@ struct MacInspector: View {
             }
         case .memory:
             if let memoryDocuments {
-                MemoryInspector(documents: memoryDocuments)
+                MemoryInspector(documents: memoryDocuments, client: client)
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

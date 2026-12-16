@@ -68,6 +68,12 @@ class BrowserCapture:
         self._max_height = 0
         self._sequence = 0
         self._next_due = 0.0
+        # The newest frame inside its pacing interval, kept raw until
+        # the interval elapses: a still page sends no later frame to
+        # replace it, so dropping it lost the final picture (task 780).
+        # The timer delivers it when due; a newer frame replaces it.
+        self._paced_frame: dict[str, object] | None = None
+        self._paced_task: asyncio.Task[None] | None = None
         self._ack_tasks: set[asyncio.Task[None]] = set()
         self._watchdog: asyncio.Task[None] | None = None
         # No run has a page right now: watchers are told once, not per probe.
@@ -203,6 +209,7 @@ class BrowserCapture:
         )
 
     async def _stop_capture(self) -> None:
+        self._drop_paced_frame()
         cdp, self._cdp = self._cdp, None
         self._captured_page = None
         self._captured_run = None
@@ -257,6 +264,10 @@ class BrowserCapture:
             return
         was_blank = self._blank
         self._blank = blank
+        if blank:
+            # The paced frame is the page that just went blank: the
+            # stale prior picture, never delivered after the idle state.
+            self._drop_paced_frame()
         if blank or was_blank:
             self._announce_idle(blank)
 
@@ -296,8 +307,17 @@ class BrowserCapture:
             self._ack_tasks.add(task)
             task.add_done_callback(self._ack_tasks.discard)
         now = time.monotonic()
-        if not self._capturing or self._blank or now < self._next_due:
+        if not self._capturing or self._blank:
             return
+        if now < self._next_due:
+            self._paced_frame = params
+            if self._paced_task is None or self._paced_task.done():
+                self._paced_task = asyncio.create_task(self._deliver_paced_frame())
+            return
+        self._drop_paced_frame()
+        self._deliver_frame(params, now)
+
+    def _deliver_frame(self, params: dict[str, object], now: float) -> None:
         frame = self._frame_from_event(params)
         if frame is None:
             return
@@ -307,6 +327,30 @@ class BrowserCapture:
         self._next_due = next_due
         for watcher in list(self._watchers):
             watcher.offer(encoded)
+
+    async def _deliver_paced_frame(self) -> None:
+        """Deliver the kept frame when its pacing interval elapses.
+
+        The wait is recomputed from the due time, so a frame replaced
+        while waiting still goes out at the same due time, and a due
+        time pushed out by an immediate delivery is honoured. Capture
+        stopping or the page going blank drops the frame and cancels
+        this task, so a wake-up with nothing kept simply ends.
+        """
+        while self._paced_frame is not None:
+            delay = self._next_due - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+                continue
+            params, self._paced_frame = self._paced_frame, None
+            if self._capturing and not self._blank:
+                self._deliver_frame(params, time.monotonic())
+
+    def _drop_paced_frame(self) -> None:
+        self._paced_frame = None
+        task, self._paced_task = self._paced_task, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
 
     async def _ack(self, cdp: CDPSession, session_id: int) -> None:
         try:

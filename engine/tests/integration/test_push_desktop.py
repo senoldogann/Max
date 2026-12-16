@@ -9,7 +9,6 @@ the launcher are the real ones. The reasons are the three that
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -29,16 +28,16 @@ from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamE
 from maxd.run_watchers import RunWatchers
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
-from maxd.schedules.scheduler import SystemClock
 from maxd.settings import PushEnvironment, Settings
 from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.push_preferences import PushPreferenceStore
+from support.run_lifecycle import DUE as _DUE
+from support.run_lifecycle import NOW as _NOW
+from support.run_lifecycle import due_clock
 from support.waits import HANG_GUARD_SECONDS
 
-_NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
-_DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
 _PROMPT = "Reply to the invoice in Mail"
 _APPROVAL_SECONDS = 600.0
 _DEVICE = "ab" * 32
@@ -146,7 +145,7 @@ def _build(
         ),
         broker,
         RUN_LIMITS,
-        SystemClock().now,
+        due_clock(),
         None,
         disabled_keep_awake(),
     )
@@ -200,7 +199,8 @@ def _blocked_bodies(sender: _RecordingSender) -> list[str]:
     return [
         str(_alert(sent[3])["body"])
         for sent in sender.sent
-        if _alert(sent[3]).get("title-loc-key") == "Max is blocked"
+        if sent[3].get("kind") != "background"
+        and _alert(sent[3]).get("title-loc-key") == "Max is blocked"
     ]
 
 

@@ -117,7 +117,7 @@ def test_a_stopped_run_releases(tmp_path: Path) -> None:
         assert run_id is not None
         await _until(lambda: len(provider.started) == 1)
         assert assertion.calls == ["take"]
-        assert await launcher.stop(run_id) == "stopped"
+        assert await launcher.stop(run_id, reason="owner") == "stopped"
         await _until(lambda: assertion.calls == ["take", "release"])
         await launcher.close()
 

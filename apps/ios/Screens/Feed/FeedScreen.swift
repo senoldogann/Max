@@ -1,8 +1,8 @@
 import SwiftUI
 import MaxKit
 
-/// The feed: finished scheduled work, newest first, as 56 pt clock tiles
-/// tinted by status with a two-line title, the summary and the relative
+/// The feed: finished scheduled work, newest first, as bare clock icons
+/// with a status dot, a two-line title, the summary and the relative
 /// finish time, separated by full-width dividers. Tapping a row opens its
 /// conversation in Chat, scrolled to that run (task 567); pulling refreshes.
 ///
@@ -63,7 +63,7 @@ struct FeedScreen: View {
     }
 }
 
-/// One feed row: the status-tinted clock tile, the title, the summary and
+/// One feed row: the clock icon with its status dot, the title, the summary and
 /// the relative finish time.
 struct FeedRow: View {
 
@@ -73,7 +73,7 @@ struct FeedRow: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
-                RowTile(icon: row.icon, tint: row.tint)
+                RowIcon(icon: row.icon, statusDot: row.statusDot)
                 VStack(alignment: .leading, spacing: 6) {
                     MaxTheme.verbatim(row.title, style: .rowTitle)
                         .lineLimit(2)

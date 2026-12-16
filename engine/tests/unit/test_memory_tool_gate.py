@@ -50,6 +50,7 @@ class OwnerEditsWhileAsking:
 def _files(tmp_path: Path) -> MemoryFiles:
     templates = tmp_path / "defaults"
     templates.mkdir()
+    (templates / "IDENTITY.md").write_text("template identity\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("template soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("template memory\n", encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)
@@ -237,14 +238,16 @@ def test_a_result_hands_back_the_revision_for_the_next_write(tmp_path: Path) -> 
     asyncio.run(scenario())
 
 
-def test_a_soul_change_is_reported_with_its_run_and_nothing_else_is(tmp_path: Path) -> None:
+def test_a_standing_change_is_reported_with_its_file_and_run(tmp_path: Path) -> None:
     async def scenario() -> None:
         files = _files(tmp_path)
         tools = MemoryTools(
             files, FullAutoGate(), tmp_path / "backups", tmp_path / "data" / "maxd.sqlite3"
         )
-        changed: list[tuple[str, str]] = []
-        tools.on_soul_change(lambda run_id, chat_id: changed.append((run_id, chat_id)))
+        changed: list[tuple[str, str, str]] = []
+        tools.on_standing_change(
+            lambda file, run_id, chat_id: changed.append((file, run_id, chat_id))
+        )
         registry = tools.registry()
         other = RunContext("other", "full_auto", None, "fixture-chat", ConversationTaint(False))
         stale = _write(files, "soul", "stale")
@@ -252,8 +255,15 @@ def test_a_soul_change_is_reported_with_its_run_and_nothing_else_is(tmp_path: Pa
         assert (await registry.call(other, "memory_write", stale)).is_error
         assert not (await registry.call(_RUN, "memory_append", {"text": "Likes tea."})).is_error
         assert not (await registry.call(other, "memory_write", _write(files, "soul", "B"))).is_error
+        identity_text = files.snapshot("identity").data.decode("utf-8") + "- **Vibe:** calm\n"
+        identity = _write(files, "identity", identity_text)
+        assert not (await registry.call(_RUN, "memory_write", identity)).is_error
 
-        assert changed == [("fixture", _RUN.conversation_id), ("other", "fixture-chat")]
+        assert changed == [
+            ("soul", "fixture", _RUN.conversation_id),
+            ("soul", "other", "fixture-chat"),
+            ("identity", "fixture", _RUN.conversation_id),
+        ]
 
     asyncio.run(scenario())
 
@@ -313,7 +323,7 @@ def test_a_missing_or_malformed_revision_says_where_it_comes_from(tmp_path: Path
         ]
         for arguments in calls:
             result = await registry.call(_RUN, "memory_write", arguments)
-            assert result.is_error and "16-hex revision attribute of the <soul>" in result.text
+            assert result.is_error and "16-hex revision attribute of the <identity>" in result.text
             assert "last memory tool result" in result.text
 
     asyncio.run(scenario())
