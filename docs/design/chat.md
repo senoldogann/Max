@@ -4,9 +4,18 @@ Part of [Max design language](../design.md).
 
 ## Screens and components
 
-- **Chat:** assistant messages are plain left-aligned text on `background` at the column width, no
-  bubble and no avatar (task 682); owner messages are right-aligned bubbles in the chat theme's color,
-  soft grey in the default `ink` theme. A longer reply shows as two or three parts at the paragraph
+- **Chat:** which side wears a bubble is the Message bubbles appearance setting (task 805,
+  `docs/design/themes.md`). Mine only (the default) is the original look: assistant messages are plain
+  left-aligned text on `background` at the column width, no bubble and no avatar (task 682); owner
+  messages are right-aligned bubbles in the chat theme's color, soft grey in the default `ink` theme.
+  All gives the assistant's text an `assistantBubble` bubble too (radius 20, padding 10 vertical /
+  14 horizontal, at most 88% of the column); None leaves the owner's text plain, right-aligned in
+  `textPrimary`. Changing the setting restyles the open chat at once. Rich cards never share a line
+  with message text in any style: a reply's cards render as their own block under the text, as wide as
+  the column, never beside the text or inside the text bubble — on the iPhone a horizontally scrolling
+  strip, on the Mac the card row with hover, pointer and arrow-key paging (`docs/design/result-cards.md`).
+  Mail cards and questions sit in the same block; pictures and attachments ride with the text. A longer
+  reply shows as two or three parts at the paragraph
   gap, reading as one continuous text (separate messages sit 12 pt apart),
   each part about one screen, arriving one after another behind the typing dots with the new part's
   top scrolled to the top of the visible area; history and Reduce Motion show every part at once, and
