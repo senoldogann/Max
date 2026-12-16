@@ -2,19 +2,26 @@
 
 import asyncio
 import sqlite3
+import threading
 from collections.abc import AsyncIterator
 from contextlib import closing
 from pathlib import Path
 
 import httpx
+import pytest
+from fastapi import FastAPI
 from pytest import MonkeyPatch
 
 from maxd.api import create_app
 from maxd.api.auth import API_VERSION
+from maxd.api.message_routes import register_message_route
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import MIGRATIONS, ConversationStore, DeviceTokenStore, Message, RunStore, connect
+from maxd.store.attachments import AttachmentStore
+from support.run_resume import wait_idle
+from support.run_stop import entered, stop_launcher, stop_limits, stop_settings
 from support.turns import owner_text
 from support.waits import HANG_GUARD_SECONDS
 
@@ -296,3 +303,97 @@ async def _start_failure_terminalizes_claim_and_preserves_accepted_response(
         messages = (await client.get(path, headers=headers)).json()
         assert messages[-3]["text"] == "blocked" and messages[-3]["failure"] is not None
         assert messages[-1]["text"] == "reply to after blocked"
+
+
+def _hold_write(
+    monkeypatch: MonkeyPatch, transaction: int, release: threading.Event
+) -> asyncio.Future[int]:
+    loop = asyncio.get_running_loop()
+    main = threading.get_ident()
+    ready: asyncio.Future[int] = loop.create_future()
+    attempts = 0
+
+    def hold(*_args: object) -> None:
+        if not release.is_set():
+            loop.call_soon_threadsafe(ready.set_result, threading.get_ident())
+        if threading.get_ident() != main:  # Fail on main without hanging.
+            release.wait(HANG_GUARD_SECONDS)
+
+    def traced(path: Path) -> sqlite3.Connection:
+        def trace(sql: str) -> None:
+            nonlocal attempts
+            if sql == "BEGIN IMMEDIATE":
+                attempts += 1
+                if attempts == transaction:
+                    with closing(connect(path)) as writer:
+                        writer.execute("BEGIN IMMEDIATE")
+                        hold()
+                        writer.rollback()
+
+        db = connect(path)
+        db.set_trace_callback(trace)
+        return db
+
+    if transaction == 3:
+        monkeypatch.setattr("maxd.store.chat_queue.notify_run_changed", hold)
+    else:
+        monkeypatch.setattr("maxd.store.chat_queue.connect", traced)
+    return ready
+
+
+@pytest.mark.parametrize("transaction", [1, 2, 3], ids=["admit", "claim", "claimed"])
+@pytest.mark.parametrize("action", ["next", "stop", "close"])
+def test_a_busy_chat_writer_does_not_hold_the_loop_or_lose_a_cancelled_send(
+    tmp_path: Path, monkeypatch: MonkeyPatch, transaction: int, action: str
+) -> None:
+    """Task 752: keep serving a queued send, Stop and shutdown across both writer waits."""
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        db = settings.database_path
+        held = HeldReply()
+        launcher = stop_launcher(settings, held, stop_limits(60, 60), None)
+        chat = ConversationStore(db).create_conversation("chat")
+        path = f"/v1/conversations/{chat.id}/messages"
+        app = FastAPI()
+        register_message_route(app.router, launcher, AttachmentStore(db, settings.attachments_dir))
+        release = threading.Event()
+        ready = _hold_write(monkeypatch, transaction, release)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            first = asyncio.create_task(client.post(path, json={"text": "first"}))
+            try:
+                assert await ready != threading.get_ident()
+                first.cancel()
+                second = asyncio.create_task(client.post(path, json={"text": "second"}))
+                await entered()
+                assert not second.done()
+                if action != "next":
+                    second.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await second
+                stop = asyncio.create_task(launcher.stop_all()) if action == "stop" else None
+                close = asyncio.create_task(launcher.close()) if action == "close" else None
+                await entered()
+                assert not ((stop and stop.done()) or (close and close.done()))
+            finally:
+                release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            if stop:
+                assert len(await stop) == 1 and not held.histories
+            elif close:
+                await close
+                [run] = RunStore(db).list_in_flight()
+                assert RunStore(db).stream_batch(run.id, 0) == ("queued", False, [])
+                assert not held.histories
+                return
+            else:
+                await held.first_started.wait()
+                assert (await second).json()["run_state"] == "queued"
+                held.finish_first.set()
+                await wait_idle(launcher)
+                assert held.histories == [["first"], ["first", "reply to first", "second"]]
+            await launcher.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), HANG_GUARD_SECONDS))

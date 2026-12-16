@@ -240,6 +240,9 @@ class RunTabs(TabBookkeeping):
             self._pages.drop(run_id, page)
             if page is current:
                 self._issued_refs.pop(run_id, None)
+            # Every page-scoped record goes with the tab, not only at
+            # run end (task 724, finding 3).
+            await self._forget_page(run_id, page)
             await close_pages((page,))
             await self._ledger.sync(self._context, self._pages.all_pages(), self._startup_page)
 

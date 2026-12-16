@@ -179,7 +179,9 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         consolidation = MemoryConsolidation(
             settings.data_dir, memory_files, policy, COOLDOWN, memory_tools.writer
         )
-        memory_tools.on_memory_change(consolidation.changed)
+        # Task 546: no tidy trigger. The consolidation object remains
+        # only for its (now unreachable) endpoint until removal; the
+        # app wires keyed memory review on both writers instead.
         trail = ReplayTrail()
         registry = tool_registry(
             settings,
@@ -224,7 +226,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             claude_provider,
             mcp,
             broker,
-            MemoryMaintenance(consolidation, tidy),
+            MemoryMaintenance(consolidation, tidy, memory_tools.writer),
             secret_broker,
             shell_tools,
         )

@@ -45,7 +45,9 @@ Part of [Max design language](../design.md).
   the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
   policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where
   it was refused, drawn like a resolved approval card: the `surface` card, the category's bare icon (the shield when
-  the refusal carries no category), the step named as its card would have named it, and the reason in a `caption`
+  the refusal carries no category), the step named as its card would have named it — a generic card kind names the action from the
+  tool's activity label instead ("Using your Mac stopped"), falling back to the tool name, logged, when no label
+  exists yet — and the reason in a `caption`
   `textSecondary` line under it, where a resolved card says "Denied" — a policy block naming its categories. No
   buttons: there is nothing to decide. Equal adjacent rows collapse into one. An empty chat shows a spinner while it loads and, in a new chat, the
   mascot centred above a quiet "Bugün ne yapalım?", bobbing gently while
@@ -102,8 +104,11 @@ Part of [Max design language](../design.md).
   dropped, and remembers the place per device. One tap shows a `maximize-2` button, a double tap opens the viewer,
   and the `chevron-down` button folds it to a 44 pt "Live" pill that drags the same way and expands on tap. It hides
   when the run ends, and Reduce Motion stills its animations.
-- **Attachments:** the composer's `plus` opens the attach menu and picked files wait as chips above the field
-  (`docs/composer-attachments.md`); a stored image draws once, as the picture above, and a photo just sent
+- **Attachments:** the composer's `plus` opens the attach menu and picked pictures and video posters wait
+  as square tiles above the field (88 pt iPhone, 96 pt Mac, 16 pt corners, dark close circle, thin
+  upload bar; task 803), other files as one glyph, name and size line each under the tiles
+  (`docs/composer-attachments.md`); while Max replies the send circle is the `list-ordered` queue glyph
+  instead of the arrow, because sending then queues; a stored image draws once, as the picture above, and a photo just sent
   uses the same small bounds before the chat syncs. A video shows as a placeholder 160 pt wide on the
   iPhone and 240 pt on the Mac — its cached poster when
   it has one, else glyph, name and size — with plain play and expand icons, and

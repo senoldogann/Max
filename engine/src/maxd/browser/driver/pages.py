@@ -27,8 +27,10 @@ class RunPages[P]:
         self._generations: dict[str, int] = {}
         self._order: list[str] = []
         # Each run's tabs in the order they opened: a tab's number is its
-        # place here plus one, stable while the run lives (task 615).
-        self._numbered: dict[str, list[P]] = {}
+        # place here plus one, stable while the run lives (task 615). A
+        # tab that is gone leaves an empty slot, not its page: the number
+        # stays taken, the reference does not (task 724, finding 3).
+        self._numbered: dict[str, list[P | None]] = {}
 
     def get(self, run_id: str) -> P | None:
         """The run's current tab, or ``None`` when it has none that still lives."""
@@ -76,11 +78,17 @@ class RunPages[P]:
 
     def tabs(self, run_id: str) -> tuple[tuple[int, P], ...]:
         """The run's open tabs with their numbers, in the order they opened."""
-        return tuple(
-            (number, page)
-            for number, page in enumerate(self._numbered.get(run_id, ()), start=1)
-            if self.owns(run_id, page) and not self._is_closed(page)
-        )
+        numbered = self._numbered.get(run_id, [])
+        listed: list[tuple[int, P]] = []
+        for number, page in enumerate(numbered, start=1):
+            if page is None:
+                continue
+            if self.owns(run_id, page) and not self._is_closed(page):
+                listed.append((number, page))
+            else:
+                # Gone on its own or dropped: keep the number, drop the page.
+                numbered[number - 1] = None
+        return tuple(listed)
 
     def select(self, run_id: str, page: P) -> bool:
         """Make one of the run's own tabs its current tab; another run's never.
@@ -107,9 +115,16 @@ class RunPages[P]:
             return False
         current = stack[-1] if stack else None
         self._remove(run_id, page)
+        self._unnumber(run_id, page)
         if current is page:
             self._bump(run_id)
         return True
+
+    def _unnumber(self, run_id: str, page: P) -> None:
+        numbered = self._numbered.get(run_id, [])
+        for index, item in enumerate(numbered):
+            if item is page:
+                numbered[index] = None
 
     def _remove(self, run_id: str, page: P) -> None:
         for pages in (self._pages.get(run_id), self._background.get(run_id)):
@@ -128,6 +143,9 @@ class RunPages[P]:
         live = [page for page in stack if not self._is_closed(page)]
         if not live:
             return None
+        for page in stack:
+            if all(page is not item for item in live):
+                self._unnumber(run_id, page)
         stack[:] = live
         self._bump(run_id)
         self.touch(run_id)

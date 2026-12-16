@@ -169,6 +169,22 @@
         }
       }
     },
+    "Add to queue" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to queue"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sıraya ekle"
+          }
+        }
+      }
+    },
     "Allow for this run" : {
       "localizations" : {
         "en" : {
