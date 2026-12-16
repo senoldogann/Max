@@ -3,12 +3,8 @@
 Accessibility first, as before. A step that needs events then goes one of
 three ways per step: through cua-driver in the background when available,
 taking neither the owner's pointer nor focus; on the owner's real pointer
-and keyboard only while the owner is away, target brought forward and
-pointer put back; otherwise pid-targeted events, as before. Presence is
-checked before each step, so an owner who returns mid-batch gets their
-pointer back at the next boundary. The guards (refused apps, Max itself,
-protected documents, the approval gate) run in the driver before dispatch;
-nothing here weakens them, and the cua path never brings the target forward.
+and keyboard only while away and monitored; otherwise pid-targeted events.
+The driver checks approval and protection before dispatch.
 """
 
 import re
@@ -21,7 +17,7 @@ from typing import Protocol
 
 from maxd.desktop import cua, cua_check, native_input
 from maxd.desktop.ax import AX
-from maxd.desktop.escape_stop import silence_escape
+from maxd.desktop.escape_stop import BorrowedInput, borrowed_input, silence_escape
 from maxd.desktop.focus import bring_forward_needed, choose_input_path
 from maxd.desktop.front import control_window_frame, same_frame, system_focus
 from maxd.desktop.input import Step
@@ -79,6 +75,7 @@ def config_from_env(env: Mapping[str, str]) -> BackgroundConfig:
 class Presence(Protocol):
     def away(self) -> bool: ...
     def note_own_input(self, began: float, ended: float) -> None: ...
+    def note_owner_return(self) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,11 +97,10 @@ class StepInput:
     front_pid: int | None
     bring_forward: Callable[[], AxNode | None]
     live: Callable[[], bool]
+    leave_owner_focus: Callable[[], None]
 
 
 class InputPaths:
-    """The cua driver, the owner's presence, and per-step dispatch."""
-
     def __init__(self, config: BackgroundConfig, presence: Presence | None = None,
                  resolver: Callable[[], cua.BackgroundDriver | cua.NoDriver] | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:  # fmt: skip
@@ -114,8 +110,6 @@ class InputPaths:
                                                             config.away_after_s)  # fmt: skip
         self.resolver = resolver or (lambda: cua_check.driver_or_why(config.cua_path))
         self.clock = clock
-        #: Resolved lazily; a NoDriver answer (failed start included) is
-        #: rechecked after a minute, a closed driver resolved next step.
         self.cua_state: cua.BackgroundDriver | cua.NoDriver | None = None
         self._no_driver_at: float | None = None
 
@@ -127,15 +121,11 @@ class InputPaths:
         return None if state is None or isinstance(state, cua.NoDriver) else state
 
     def close(self) -> None:
-        """Close the driver, if one is running; safe to call twice."""
         if (state := self._take_driver()) is not None:
             _call_if_present(state, "close")
 
     def end_batch(self) -> None:
-        """Stop the driver's serve socket between batches, so no other
-        same-user process can drive apps through it while it lives; the
-        driver is unusable afterwards and resolved fresh next step. A
-        cached NoDriver survives, or every batch re-pays a failed start."""
+        """Stop the driver's serve socket between batches; keep cached refusals."""
         if isinstance(self.cua_state, cua.NoDriver):
             return
         if (state := self._take_driver()) is not None and not _call_if_present(
@@ -232,7 +222,6 @@ class InputPaths:
         return f"Path: {path} ({reason})"
 
     def _fallback(self, ctx: StepInput, why: str) -> str:
-        """Cua cannot take this step and sent nothing: real if away, else pid."""
         if self.presence.away():
             sent, ctx = self._real(ctx)
             if sent is None:
@@ -245,13 +234,10 @@ class InputPaths:
     def _cua_step(self, driver: cua.BackgroundDriver, ctx: StepInput) -> str:
         window = ctx.front.window_frame(ctx.pid)
         if window is None:
-            # Nothing was sent; the fallback paths can still reach it.
             raise cua.DriverRefused("The app has no on-screen window for the "
                                 "background driver.", "no_on_screen_window")  # fmt: skip
         window_id, bounds = window
         if ctx.element is not None:
-            # The chosen window is the app's first layer-0 window; the
-            # control must sit in it, or the step lands in another one.
             frame = control_window_frame(ctx.ax, ctx.element)
             if frame is None or not same_frame(frame, bounds):
                 raise cua.DriverRefused("The control is not in the app's front window.",
@@ -288,8 +274,6 @@ class InputPaths:
     def _pixel(self, driver: cua.BackgroundDriver, ctx: StepInput, window_id: int,
                bounds: tuple[float, float, float, float],
                point: tuple[float, float]) -> tuple[int, int]:  # fmt: skip
-        """Capture the window, then place ``point`` in its pixels: the
-        driver reads x and y in its last capture's frame."""
         with tempfile.TemporaryDirectory(prefix="max-cua-") as folder:
             shot = driver.call("get_window_state", cua.capture_args(
                 ctx.pid, window_id, bounds[2], bounds[3], f"{folder}/w.png"))  # fmt: skip
@@ -297,8 +281,6 @@ class InputPaths:
 
     def _cua_type(self, driver: cua.BackgroundDriver, ctx: StepInput,
                   window_id: int, text: str) -> None:  # fmt: skip
-        # Same refusal as the event paths: newline/tab can submit or
-        # move focus mid-step.
         if "\n" in text or "\t" in text:
             raise DesktopError("This field cannot insert multiline or tabbed text safely.")
         sent = 0
@@ -310,7 +292,6 @@ class InputPaths:
             except cua.DriverRefused as refused:
                 if sent == 0:
                     raise
-                # Part of the text is in; another path would type it twice.
                 raise DesktopError(f"cua-driver typed {sent} of {len(text)} chars "
                     f"and refused the rest ({refused.code}). Look again.") from refused  # fmt: skip
             sent += len(chunk)
@@ -335,6 +316,7 @@ class InputPaths:
             assert ctx.node is not None and step.delta is not None
             point = native_input.pointer_target(ctx.ax, ctx.element, ctx.node, True)
             if real:  # a HID scroll lands under the cursor; warp there first
+                checked()
                 native_input.warp_pointer(ctx.events, point)
             native_input.scroll_event(ctx.events, poster, ctx.pid, point, step.delta)
         elif step.action == "type":
@@ -352,51 +334,62 @@ class InputPaths:
         self._send_events(ctx, native_input.PidPoster(ctx.events))
 
     def _real(self, ctx: StepInput) -> tuple[str | None, StepInput]:
-        """The owner's real pointer and keyboard, owner away: target in
-        front, pointer put back, span noted as our own input. Returns
-        ``(None, ctx)`` when sent, else ``(why not, ctx)`` unsent; ctx is
-        the brought-forward context either way, so a pid fallback never
-        re-fronts from a stale one. Presence is rechecked after fronting."""
+        """Borrow only while armed and away; never retry a partially sent step."""
         location = native_input.pointer_location(ctx.events)
         if location is None:
-            # Nothing to warp back to; go to the pid, not a lost pointer.
             return "pointer location unreadable", ctx
-        if ctx.front_pid != ctx.pid:
-            ctx = self._brought(ctx)
-        if not self.presence.away():
-            return "owner returned before the step was sent", ctx
-
-        def still_front() -> None:
-            # Before each chunk and chord: HID keys land wherever key
-            # focus is, and panels take it without changing the front
-            # pid. Presence cannot be asked — our keys reset its clock.
-            focused_pid, focused_element = system_focus(ctx.ax)
-            typing = ctx.step.action == "type"
-            if (ctx.front.front_pid() != ctx.pid or focused_pid != ctx.pid
-                    or (typing and focused_element != ctx.element)):  # fmt: skip
-                raise DesktopError(
-                    "The front app changed while typing on the real keyboard; "
-                    "stopped, part of the text may be in. Look again." if typing else
-                    "The front app changed before the key was sent on the real "
-                    "keyboard; nothing was sent. Look again.")  # fmt: skip
-
-        began = self.clock()
-        try:
-            self._send_events(ctx, native_input.HidPoster(ctx.events), still_front, real=True)
-        finally:
-            native_input.warp_pointer(ctx.events, location)
-            self.presence.note_own_input(began, self.clock())
+        with borrowed_input() as lease:
+            if lease is None:
+                return "owner input monitor unavailable", ctx
+            began = self.clock()
+            dispatched = False
+            try:
+                _check_borrow(ctx, lease)
+                if ctx.front_pid != ctx.pid:
+                    ctx = self._brought(ctx)
+                _check_borrow(ctx, lease)
+                if not self.presence.away():
+                    return "owner returned before the step was sent", ctx
+                poster = native_input.HidPoster(ctx.events, lambda: _check_borrow(ctx, lease))
+                dispatched = True
+                self._send_events(ctx, poster, lambda: _check_front(ctx), real=True)
+                _check_borrow(ctx, lease)
+            finally:
+                if lease.ended.is_set():
+                    self.presence.note_owner_return()
+                    ctx.leave_owner_focus()
+                elif dispatched:
+                    native_input.warp_pointer(ctx.events, location)
+                if dispatched:
+                    self.presence.note_own_input(began, self.clock())
         return None, ctx
 
 
+def _check_borrow(ctx: StepInput, lease: BorrowedInput) -> None:
+    if lease.ended.is_set():
+        reason = "You returned to the Mac" if lease.owner_returned else "The input monitor stopped"
+        raise DesktopError(f"{reason}; Max let go of the keyboard and mouse. Look again.")
+    _require_live(ctx)
+
+
+def _check_front(ctx: StepInput) -> None:
+    focused_pid, focused_element = system_focus(ctx.ax)
+    typing = ctx.step.action == "type"
+    if (ctx.front.front_pid() != ctx.pid or focused_pid != ctx.pid
+            or (typing and focused_element != ctx.element)):  # fmt: skip
+        raise DesktopError(
+            "The front app changed while typing on the real keyboard; "
+            "stopped, part of the text may be in. Look again." if typing else
+            "The front app changed before the key was sent on the real "
+            "keyboard; nothing was sent. Look again.")  # fmt: skip
+
+
 def _require_live(ctx: StepInput) -> None:
-    """Raise the stopped error when the run ended; send nothing."""
     if not ctx.live():
         raise DesktopError(ACTION_STOPPED)
 
 
 def _call_if_present(state: cua.BackgroundDriver, name: str, best_effort: bool = False) -> bool:
-    """Call ``state.<name>()`` when the driver has it; whether it ran."""
     method = getattr(state, name, None)
     if not callable(method):
         return False
