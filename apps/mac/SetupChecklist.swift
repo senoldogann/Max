@@ -274,13 +274,22 @@ struct SetupChecklist: View {
                 .accessibilityIdentifier("ask-\(step.id)")
             }
         } else if step.showsSettingsButton, let url = step.pane.settingsURL {
-            Button("Open System Settings") {
-                openURL(url)
+            HStack(spacing: 8) {
+                // Full Disk Access names MaxAgent, inside the bundle:
+                // one click shows it in Finder (task 870).
+                if step.pane == .fullDiskAccess {
+                    ShowMaxAgentInFinderButton(
+                        accessibilityIdentifier: "permission-row-\(step.id)-show-agent"
+                    )
+                }
+                Button("Open System Settings") {
+                    openURL(url)
+                }
+                .maxPointerCursor()
+                .controlSize(.small)
+                .accessibilityLabel("Open System Settings for \(step.pane.label)")
+                .accessibilityIdentifier("permission-row-\(step.id)-grant")
             }
-            .maxPointerCursor()
-            .controlSize(.small)
-            .accessibilityLabel("Open System Settings for \(step.pane.label)")
-            .accessibilityIdentifier("permission-row-\(step.id)-grant")
         }
     }
 
@@ -371,6 +380,7 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .inputMonitoring: return .zap
     case .calendar: return .calendar
     case .reminders: return .listChecks
+    case .microphone: return .microphone
     }
 }
 

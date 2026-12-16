@@ -3716,6 +3716,60 @@
         }
       }
     },
+    "/v1/settings/claude-choice": {
+      "get": {
+        "summary": "Get Claude Choice",
+        "operationId": "get_claude_choice_v1_settings_claude_choice_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeChoiceOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Put Claude Choice",
+        "operationId": "put_claude_choice_v1_settings_claude_choice_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeChoiceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeChoiceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/pairing": {
       "post": {
         "summary": "Create Code",
@@ -5708,6 +5762,45 @@
         ],
         "title": "ChromeImportOut",
         "description": "What importing the owner's Chrome sign-ins did.\n\n``readable_cookies`` is how many cookies Max's Chrome could read\nback from the profile after the copy \u2014 the check that ends the\nimport. Cookie values are never part of it."
+      },
+      "ClaudeChoiceBody": {
+        "properties": {
+          "claude_model": {
+            "type": "string",
+            "title": "Claude Model"
+          },
+          "claude_effort": {
+            "type": "string",
+            "title": "Claude Effort"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "claude_model",
+          "claude_effort"
+        ],
+        "title": "ClaudeChoiceBody",
+        "description": "The phone write: only the Claude model and effort, both required."
+      },
+      "ClaudeChoiceOut": {
+        "properties": {
+          "claude_model": {
+            "type": "string",
+            "title": "Claude Model"
+          },
+          "claude_effort": {
+            "type": "string",
+            "title": "Claude Effort"
+          }
+        },
+        "type": "object",
+        "required": [
+          "claude_model",
+          "claude_effort"
+        ],
+        "title": "ClaudeChoiceOut",
+        "description": "The one phone-readable Claude choice: model and effort, nothing else."
       },
       "ClaudeSettingsBody": {
         "properties": {

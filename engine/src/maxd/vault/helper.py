@@ -1,29 +1,19 @@
-"""The vault helper client: one async subprocess invocation per request.
+"""Vault helper wire client, dormant without an explicit starter.
 
-The helper is a signed binary inside Max.app; MaxAgent passes its path
-in ``MAX_VAULT_HELPER_PATH`` (read at call time). Each call writes
-exactly one JSON object to the helper's stdin, closes stdin, reads
-stdout until EOF and requires exit code 0 and exactly one JSON object
-in the reply. Values never appear in argv, and no request, response or
-log line ever carries a value or a blob: logs carry only the op, the
-exit code and stderr's byte count, never stderr's text.
+Production has no caller-verified helper transport yet (task 309). An
+ambient path cannot supply one. Missing transport, a non-zero exit, a
+malformed reply and a timeout mean unavailable without fallback.
 
-Every helper error code maps to a typed exception (see ``errors``);
-a missing or empty path, a non-zero exit, a malformed reply or a
-timeout is ``VaultUnavailableError``. There is no fallback and no
-in-memory cache of values.
-
-The client is async throughout: maxd is asyncio, so the subprocess
-runs through ``asyncio.create_subprocess_exec`` and never blocks the
-event loop. On a timeout the process is killed and awaited before
-the timeout surfaces.
+The client sends one JSON object over stdin and awaits the reply without
+blocking the engine. A timeout kills and reaps the process. Logs carry
+operation and exit metadata only, never request or response contents.
 """
 
 import asyncio
 import contextlib
 import json
 import logging
-import os
+from collections.abc import Awaitable, Callable
 from typing import Protocol, cast
 
 from maxd.vault.errors import (
@@ -35,7 +25,6 @@ from maxd.vault.errors import (
 from maxd.vault.protocol import (
     VAULT_BLOB_MAX_BYTES,
     VAULT_ERROR_CODES,
-    VAULT_HELPER_PATH_ENV,
     VaultErrorCode,
 )
 
@@ -64,11 +53,15 @@ class VaultHelperProtocol(Protocol):
         ...
 
 
+type VaultProcessStarter = Callable[[], Awaitable[asyncio.subprocess.Process]]
+
+
 class VaultHelper:
     """A thin subprocess adapter speaking the helper protocol (see ``protocol``)."""
 
-    def __init__(self, *, timeout: float) -> None:
+    def __init__(self, *, timeout: float, start: VaultProcessStarter | None = None) -> None:
         self._timeout = timeout
+        self._start = start
 
     async def get(self, account: str) -> str:
         """The blob stored for ``account``."""
@@ -110,19 +103,11 @@ class VaultHelper:
 
     async def _invoke(self, request: dict[str, object]) -> dict[str, object]:
         """One helper invocation; returns the parsed reply object."""
-        path = os.environ.get(VAULT_HELPER_PATH_ENV, "")
-        if not path:
-            raise VaultUnavailableError(
-                "vault helper path is not set (MAX_VAULT_HELPER_PATH is missing or empty)"
-            )
+        if self._start is None:
+            raise VaultUnavailableError("vault helper has no verified caller channel")
         payload = (json.dumps(request) + "\n").encode("utf-8")
         try:
-            process = await asyncio.create_subprocess_exec(
-                path,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
+            process = await self._start()
         except OSError as error:
             raise VaultUnavailableError(f"vault helper could not start: {error}") from error
         try:
