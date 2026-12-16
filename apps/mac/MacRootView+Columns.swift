@@ -183,6 +183,7 @@ extension MacRootView {
                     .accessibilityHidden(true)
             }
         }
+        .modifier(ApprovalSettingsRoute(presented: $showSettings))
         .animation(
             reduceMotion ? nil : .easeOut(duration: 0.2), value: showInspector
         )
