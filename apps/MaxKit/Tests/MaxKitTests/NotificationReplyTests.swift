@@ -213,6 +213,18 @@ final class NotificationReplyTests: XCTestCase {
         )
     }
 
+    /// Task 899: formatting the failed-reply banner must not extend its excerpt.
+    func testPreviewCannotBringLaterWordsIntoANotice() {
+        let reply = "**Yes**" + String(repeating: " ", count: 113) + "outside"
+        let entry = QueuedNotificationReply(conversationID: "c1", text: reply, queuedAt: Date())
+        let notice = NotificationReplyNotice(reason: .notSent, reply: entry)
+        let body = notice.body(locale: Locale(identifier: "en"))
+        XCTAssertTrue(body.contains("Yes"))
+        XCTAssertFalse(body.contains("**"))
+        XCTAssertFalse(body.contains("outside"))
+        XCTAssertEqual(notice.reply.text, reply)
+    }
+
     func testADrainRefusalAndAnExpiryPostNotices() async throws {
         let now = Date()
         let old = QueuedNotificationReply(
