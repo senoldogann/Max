@@ -251,6 +251,7 @@ def capture_scripted(client: Client, capture: Capture, data_dir: Path) -> None:
     _capture_revisions(client, capture)
     _capture_run_resume(capture)
     _capture_secret_settings(client, capture)
+    _capture_push_preferences(client, capture)
     _capture_browser_profile(capture)
     _capture_needs_you(client, capture)
     capture_browser_teach(client, capture)
@@ -534,6 +535,9 @@ def _capture_policy_devices(client: Client, capture: Capture) -> None:
         {"If-Match": f'"{integer(policy, "revision")}"'},
     )
     call(client, "policy-challenge", "/v1/policy/challenges", {}, {})
+    # No rule can be seeded while creation is gated off, and a
+    # baseline predates the route; the answer is the same policy.
+    capture.synthesise_body("policy-site-rule", policy)
     _capture_devices(client, capture)
     call(
         client,
@@ -721,6 +725,29 @@ def capture_schedules(client: Client, capture: Capture) -> None:
             }
         ],
     )
+
+
+# The four switches as the route answers them with nothing waiting.
+_PUSH_PREFERENCES: JsonObject = {
+    "kinds": [
+        {"kind": kind, "enabled": True, "locked": None}
+        for kind in ("approval", "finished", "blocked", "question")
+    ]
+}
+
+
+def _capture_push_preferences(client: Client, capture: Capture) -> None:
+    """Push switches: live where advertised, synthesised on a baseline."""
+    features = as_object(capture.bodies["version"]).get("features")
+    live = isinstance(features, list) and "push_preferences" in features
+    if live:
+        capture.call(client, "push-preferences", "/v1/push-preferences", None, {})
+        capture.call(
+            client, "push-preference-set", "/v1/push-preferences/blocked", {"enabled": True}, {}
+        )
+    else:
+        capture.synthesise_body("push-preferences", _PUSH_PREFERENCES)
+        capture.synthesise_body("push-preference-set", _PUSH_PREFERENCES)
 
 
 # One secret card as the routes answer it. The seeded engine has no
