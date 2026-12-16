@@ -1,4 +1,4 @@
--- user_version 65
+-- user_version 66
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -62,6 +62,9 @@ CREATE INDEX memory_reflection_captures_chat
 
 -- index memory_tombstones_key on memory_tombstones
 CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
+
+-- index message_drafts_conversation on message_drafts
+CREATE INDEX message_drafts_conversation ON message_drafts(conversation_id);
 
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
@@ -169,6 +172,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_memory_review_days_1 on memory_review_days
+-- (implicit);
+
+-- index sqlite_autoindex_message_drafts_1 on message_drafts
 -- (implicit);
 
 -- index sqlite_autoindex_messages_1 on messages
@@ -499,6 +505,19 @@ CREATE TABLE memory_tombstones (
         state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
         batch_id TEXT NOT NULL,
         forgotten_at TEXT NOT NULL
+    );
+
+-- table message_drafts on message_drafts
+CREATE TABLE message_drafts (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        recipient TEXT NOT NULL,
+        text TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (status IN ('pending', 'sent', 'discarded')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
     );
 
 -- table messages on messages
