@@ -21,7 +21,15 @@ def test_every_item_type_gets_a_message_with_every_key(tmp_path: Path) -> None:
 
     entries = item_fixtures({"messages": [row]}, "[MessageOut]", head, tmp_path)
 
-    types = ("cards", "question", "page", "mail_draft", "mail_reply", "message_draft")
+    types = (
+        "cards",
+        "question",
+        "page",
+        "mail_draft",
+        "mail_reply",
+        "message_draft",
+        "office_file",
+    )
     assert [entry["route"] for entry in entries] == [
         f"item messages [].items[].type={kind}" for kind in types
     ]
