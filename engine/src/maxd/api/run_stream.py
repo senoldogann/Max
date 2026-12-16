@@ -28,6 +28,7 @@ from maxd.agent.tools.taint import mark_tainted
 from maxd.api.go_run import GoTools
 from maxd.api.run_silence import SilenceTimeout, watched_events
 from maxd.api.text_job import TextJobInvalid
+from maxd.desktop.clipboard_text import CLIPBOARD_FENCE_PREFIX
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -152,11 +153,12 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """Keep tool identity without skill proposal text, replay values or Contacts queries."""
+    """Keep tool identity without skill proposal text, replay or clipboard data, or Contacts."""
     if isinstance(event, ToolCall) and event.name in {
         "browser_action_run",
         "skill_propose",
         "contacts_lookup",
+        "desktop_clipboard_write",
     }:
         return ToolCall(event.id, event.name, agent=event.agent, depth=event.depth)
     return event
@@ -226,6 +228,9 @@ class ToolLedger:
         # Without a matching call we cannot tell whether the result is private.
         if call is None:
             return
+        # The fence is a second check on a clipboard read's result (task 631).
+        if call.name == "desktop_clipboard_read" or event.text.startswith(CLIPBOARD_FENCE_PREFIX):
+            return
         if call.name == "skill_propose":
             return
         if call.name == "contacts_lookup":
@@ -257,6 +262,7 @@ async def _keep_event(
         # Before anything awaits: the MCP call this names may
         # already be running, and its step reads the agent here.
         run.activity.note_call_agent(event.id, event.agent, event.depth, event.agent_type)
+        run.activity.note_call_timing(event.id, event.model_gap_ms, event.ttft_ms)
     kept = plan.keep(event)
     if isinstance(kept, ToolCall):
         # The digest records the kept call, so a redacted
@@ -296,6 +302,7 @@ async def stream_run(
 ) -> RunOutcome:
     store = RunStore(settings.database_path)
     text: list[TextDelta] = []
+    ttft_ms: int | None = None
     tail_start = 0
     question_start: int | None = None
     ledger = ToolLedger(plan.keep_tool_digest)
@@ -341,6 +348,7 @@ async def stream_run(
                     code = "no_progress"
                     return stopped
                 if isinstance(event, Done):
+                    ttft_ms = event.ttft_ms
                     # A private reply is committed later, in the shielded
                     # commit step (_commit_outcome), with the run's outcome.
                     if plan.finish_private_reply is not None:
@@ -364,6 +372,10 @@ async def stream_run(
                     continue
                 kept = await _keep_event(store, run, plan, ledger, event)
                 if isinstance(kept, TextDelta):
+                    if kept.starts_turn:
+                        # A turn break with no tool call before it is a retry that took
+                        # back the text before it; after a tool call it is the same index.
+                        tail_start = len(text)
                     text.append(kept)
                 elif isinstance(kept, ToolCall):
                     question_start = tail_start if kept.name == "ask_owner" else None
@@ -390,4 +402,4 @@ async def stream_run(
     finally:
         # A call the stream has not named by now never will be: refuse it at once.
         run.activity.close_stream()
-        write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code))
+        write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code, ttft_ms))

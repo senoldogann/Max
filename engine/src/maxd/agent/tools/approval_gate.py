@@ -31,6 +31,7 @@ from maxd.agent.tools.gate_categories import (
     refuses_instead_of_asking,
     step_risks,
 )
+from maxd.agent.tools.gate_clipboard import clipboard_write_live
 from maxd.agent.tools.gate_outcome import (
     GateOutcome,
     hard_deny_text,
@@ -190,6 +191,8 @@ class ApprovalGate:
         live, live_refusal = self._live_for(rule)(
             run, tool, categories, primary, target, None, tainted_at_check=tainted
         )
+        if tool == "desktop_clipboard_write":
+            live = clipboard_write_live(live, run.taint.is_set, tainted)
         allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         if primary is None:
             return allowed

@@ -44,6 +44,9 @@ _MEMORY_WRITE_NAMES = {"identity": "IDENTITY.md", "soul": "SOUL.md", "memory": "
 #: SOUL.md and IDENTITY.md writes are ``soul_write``/``identity_write``.
 #: Sorted by tool name (a test keeps it so): one line per new tool.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
+    # A script is a command_run step with no target (task 324): the
+    # script text is the owner's content, never a step's target.
+    "apple_script": "command_run",
     # A question is part of the answer itself, like a card: no step.
     "ask_owner": None,
     "browser_act": "page_act",
@@ -81,11 +84,21 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "contacts_lookup": "app_read",
     "desktop_act": "app_act",
     "desktop_apps": "app_read",
+    "desktop_clipboard_read": "app_read",
+    "desktop_clipboard_write": "app_act",
     "desktop_look": "app_read",
     "desktop_point": "app_read",
     "desktop_search": "app_read",
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
+    # Files on the owner's Mac (task 322); the step names the file's name
+    # only, never its folder or its text.
+    "file_edit": "file_write",
+    "file_list": "file_read",
+    "file_read": "file_read",
+    "file_trash": "file_trash",
+    "file_undo": "file_write",
+    "file_write": "file_write",
     "fill_secret": "page_act",
     "find_help": None,
     # Kiwi.com's flight search is a public web read; the step names the
@@ -288,6 +301,8 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             return "MEMORY.md"
         case "mail_search" | "mail_read" | "mail_draft":
             return "Mail"
+        case "file_read" | "file_list" | "file_write" | "file_edit" | "file_trash" | "file_undo":
+            return file_target(arguments.get("path"))
         case _:
             return None
 

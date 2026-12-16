@@ -97,6 +97,8 @@ def test_every_registered_tool_is_classified() -> None:
         ("desktop_look", "app_read"),
         ("desktop_act", "app_act"),
         ("desktop_apps", "app_read"),
+        ("desktop_clipboard_read", "app_read"),
+        ("desktop_clipboard_write", "app_act"),
         ("calendar_events", "calendar_read"),
         ("reminders_list", "calendar_read"),
         ("mail_search", "app_read"),
