@@ -84,8 +84,8 @@ From `engine/`:
     `~/Library/Application Support/Max`, override with `MAX_DATA_DIR`), but macOS then attaches the
     grants to the terminal, so desktop work needs the agent.
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
-  - The vault helper path comes from `MAX_VAULT_HELPER_PATH` (set by MaxAgent); when it is missing or
-    empty the vault is unavailable, with no fallback and no cached values.
+  - The vault helper is unavailable until a caller-verified transport is wired. The legacy
+    `MAX_VAULT_HELPER_PATH` variable does not start it. There is no fallback or value cache.
   - The shell spawn helper path comes from `MAX_SHELL_HELPER_PATH` (set by MaxAgent from its own
     bundle location, `Contents/Helpers/MaxShellHelper` in Max.app); when it is missing, empty or
     not executable the shell tools are unavailable, with no fallback spawn. Running maxd directly

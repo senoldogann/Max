@@ -24,6 +24,9 @@ public struct ChatScreen: View {
     // Internal, not private: the composer area in
     // `ChatScreen+Composer.swift` reads the locale too.
     @Environment(\.locale) var locale
+    // Internal: the dictation notice in `ChatScreen+Composer.swift`
+    // opens the microphone settings through it (task 870).
+    @Environment(\.openURL) var openURL
     /// The open drawer hides the composer and the jump-to-end circle; they keep
     /// their place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) var isBehindDrawer
