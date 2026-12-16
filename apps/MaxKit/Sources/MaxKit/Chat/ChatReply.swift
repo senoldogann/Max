@@ -39,6 +39,49 @@ public struct ChatReplyQuote: Codable, Hashable, Sendable {
         self.targetID = targetID
     }
 
+    /// The letter the stable app's quote tile drew (task 921): written
+    /// on encode for old readers, whose `ChatReplyQuote` requires
+    /// `initial`, and never read or drawn by this build. Without it a
+    /// pending quoted reply written here makes the stable store abort
+    /// loading the whole journal after a rollback, and its send queue
+    /// fails closed.
+    var legacyInitial: String {
+        let source = itemTitle.flatMap { $0.isEmpty ? nil : $0 } ?? snippet
+        return source.first.map { String($0).uppercased() } ?? "?"
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case isOwnerAuthor, snippet, itemTitle, itemPrice, imageID
+        case itemKind, initial, deleted, targetID
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        isOwnerAuthor = try container.decode(Bool.self, forKey: .isOwnerAuthor)
+        snippet = try container.decode(String.self, forKey: .snippet)
+        itemTitle = try container.decodeIfPresent(String.self, forKey: .itemTitle)
+        itemPrice = try container.decodeIfPresent(String.self, forKey: .itemPrice)
+        imageID = try container.decodeIfPresent(String.self, forKey: .imageID)
+        itemKind = try container.decodeIfPresent(String.self, forKey: .itemKind)
+        // `initial` is the stable app's letter tile: accepted, ignored.
+        _ = try container.decodeIfPresent(String.self, forKey: .initial)
+        deleted = try container.decode(Bool.self, forKey: .deleted)
+        targetID = try container.decodeIfPresent(UUID.self, forKey: .targetID)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(isOwnerAuthor, forKey: .isOwnerAuthor)
+        try container.encode(snippet, forKey: .snippet)
+        try container.encodeIfPresent(itemTitle, forKey: .itemTitle)
+        try container.encodeIfPresent(itemPrice, forKey: .itemPrice)
+        try container.encodeIfPresent(imageID, forKey: .imageID)
+        try container.encodeIfPresent(itemKind, forKey: .itemKind)
+        try container.encode(legacyInitial, forKey: .initial)
+        try container.encode(deleted, forKey: .deleted)
+        try container.encodeIfPresent(targetID, forKey: .targetID)
+    }
+
     /// The quoted card's kind for its thumbnail: the stored kind, else
     /// what its price alone proves (a priced card is a product).
     var cardKind: CardKind {
