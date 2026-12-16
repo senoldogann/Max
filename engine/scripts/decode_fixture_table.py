@@ -370,6 +370,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("DELETE", "/v1/browser/profiles/{name}"): (
         "no MaxKit call site deletes a browser profile yet"
     ),
+    ("GET", "/v1/message-drafts/{draft_id}"): (
+        "the iPhone/Mac message draft card actions land in the next slice"
+    ),
 }
 
 

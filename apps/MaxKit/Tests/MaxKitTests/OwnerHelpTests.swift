@@ -51,10 +51,15 @@ final class OwnerHelpTests: XCTestCase {
         let kind = pushKind(userInfo: payload)
         XCTAssertEqual(kind, .ownerHelp(conversationID: "c1", runID: "r1"))
         XCTAssertEqual(kind.map(pushDestination), .conversation("c1", runID: "r1"))
-        // Help needs the owner's answer, so it banners even with
-        // the app in the foreground (task 884).
+        // Help needs the owner's answer, but its card is already in
+        // the app, so it is quiet in the foreground and banners only
+        // in the background (task 884).
         XCTAssertEqual(
             pushPresentation(kind: kind, appInForeground: true, openConversationID: "c1"),
+            .quiet
+        )
+        XCTAssertEqual(
+            pushPresentation(kind: kind, appInForeground: false, openConversationID: "c1"),
             .banner
         )
     }

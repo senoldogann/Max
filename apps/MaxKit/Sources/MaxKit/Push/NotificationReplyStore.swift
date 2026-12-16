@@ -195,9 +195,38 @@ public struct NotificationReplyQueue: Sendable {
         abs(now.timeIntervalSince(reply.queuedAt)) > lifetime
     }
 
-    /// The queued replies, oldest first, expired ones left out.
+    /// Replies still to send: expired and failed left out (task 930).
     public func pending(now: Date = Date()) -> [QueuedNotificationReply] {
-        store.load().filter { !Self.isExpired($0, now: now) }
+        store.load().filter { $0.failedAt == nil && !Self.isExpired($0, now: now) }
+    }
+
+    /// Failed replies (task 930): kept until retried or dismissed.
+    public func failed() -> [QueuedNotificationReply] {
+        store.load().filter { $0.failedAt != nil }
+    }
+
+    /// Marks one entry failed, keeping its words.
+    @discardableResult
+    public func markFailed(messageID: UUID, at now: Date = Date()) -> QueuedNotificationReply? {
+        update(messageID) { $0.failedAt = now }
+    }
+
+    /// Puts a failed entry back among the waiting, stamped now.
+    @discardableResult
+    public func requeue(messageID: UUID, at now: Date = Date()) -> QueuedNotificationReply? {
+        update(messageID) { $0.failedAt = nil; $0.queuedAt = now }
+    }
+
+    private func update(
+        _ messageID: UUID, _ change: (inout QueuedNotificationReply) -> Void
+    ) -> QueuedNotificationReply? {
+        guard var entry = store.load().first(where: { $0.messageID == messageID }) else { return nil }
+        change(&entry)
+        do { try store.save(entry) } catch {
+            storeLogger.error("a notification reply could not be updated: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        return entry
     }
 
     /// Stores a reply and, past the cap, takes the oldest out. Returns the
@@ -215,13 +244,13 @@ public struct NotificationReplyQueue: Sendable {
         _ reply: QueuedNotificationReply, protecting: Set<UUID> = []
     ) throws -> [QueuedNotificationReply] {
         try store.save(reply)
-        let stored = store.load()
-        var excess = stored.count - Self.maxCount
+        // The cap bounds waiting entries; pushed-out ones turn failed.
+        let waiting = store.load().filter { $0.failedAt == nil }
+        var excess = waiting.count - Self.maxCount
         var dropped: [QueuedNotificationReply] = []
-        for entry in stored where excess > 0 {
+        for entry in waiting where excess > 0 {
             guard !protecting.contains(entry.messageID) else { continue }
-            store.remove(messageID: entry.messageID)
-            dropped.append(entry)
+            if markFailed(messageID: entry.messageID) != nil { dropped.append(entry) }
             excess -= 1
         }
         return dropped
@@ -232,18 +261,13 @@ public struct NotificationReplyQueue: Sendable {
         store.remove(messageID: messageID)
     }
 
-    /// Takes the expired entries out and returns them, so the caller
-    /// tells the owner they were never sent. An entry in `protecting`
-    /// is dispatching and stays (task 754), as in `enqueue`.
-    public func removeExpired(
+    /// Marks expired waiting entries failed (task 930) and returns
+    /// them; a dispatching entry in `protecting` stays (task 754).
+    public func expire(
         now: Date = Date(), protecting: Set<UUID> = []
     ) -> [QueuedNotificationReply] {
-        let expired = store.load().filter {
-            Self.isExpired($0, now: now) && !protecting.contains($0.messageID)
-        }
-        for entry in expired {
-            store.remove(messageID: entry.messageID)
-        }
-        return expired
+        store.load()
+            .filter { $0.failedAt == nil && Self.isExpired($0, now: now) && !protecting.contains($0.messageID) }
+            .filter { markFailed(messageID: $0.messageID, at: now) != nil }
     }
 }

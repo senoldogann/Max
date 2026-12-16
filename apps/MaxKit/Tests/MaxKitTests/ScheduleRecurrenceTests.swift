@@ -170,15 +170,36 @@ final class ScheduleRecurrenceTests: XCTestCase {
         XCTAssertEqual(scheduleCronWeekday(wednesday, calendar: mondayFirst), 3)
     }
 
-    /// Every weekday chip shows on the grouped card in both appearances,
-    /// so an unchosen one still reads as something to tap.
+    /// Every weekday chip shows on the grouped card in both appearances
+    /// (task 873, slice 3): the state-glass wash blended over the card is
+    /// never the card's own color, chosen or not, and the `textPrimary`
+    /// words clear 4.5:1 on that blended wash.
     func testWeekdayChipsShowOnTheCardInLightAndDark() {
         let card = MaxTheme.ColorToken.groupedSurface.pair
+        let words = MaxTheme.ColorToken.textPrimary.pair
         for chosen in [false, true] {
-            let chip = WeekdayChips.fill(chosen: chosen).pair
-            XCTAssertNotEqual(chip.light, card.light, "chosen: \(chosen)")
-            XCTAssertNotEqual(chip.dark, card.dark, "chosen: \(chosen)")
+            let style = MaxStateGlass.style(active: chosen)
+            for (wash, ground, text) in [
+                (style.wash.pair.light, card.light, words.light),
+                (style.wash.pair.dark, card.dark, words.dark),
+            ] {
+                let blended = Self.blended(wash, over: ground, opacity: style.washOpacity)
+                XCTAssertNotEqual(blended, ground, "chosen: \(chosen)")
+                XCTAssertGreaterThanOrEqual(
+                    MaxContrast.ratio(text, blended), 4.5, "chosen: \(chosen)")
+            }
         }
+    }
+
+    /// One hex color at `opacity` over another, as the wash renders.
+    private static func blended(_ hex: String, over ground: String, opacity: Double) -> String {
+        let top = MaxHex.components(hex)
+        let bottom = MaxHex.components(ground)
+        func mix(_ a: Double, _ b: Double) -> Double { a * opacity + b * (1 - opacity) }
+        return MaxHex.string(
+            red: mix(top.red, bottom.red),
+            green: mix(top.green, bottom.green),
+            blue: mix(top.blue, bottom.blue))
     }
 
     // MARK: - Next run and status

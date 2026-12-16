@@ -44,6 +44,7 @@ public struct PendingApprovalCard: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("approval-row-summary")
+            ApprovalReasonLine(reason: approval.askReason)
             // Full detail rows, never truncated (review-424).
             if let details = approval.details, !details.isEmpty {
                 ApprovalDetailsView(

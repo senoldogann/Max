@@ -274,7 +274,9 @@ def _event_body(slot: EnumSlot, value: str) -> JsonObject:
                 "type": "approval_requested",
                 "approval_id": "approval-1",
                 "category": "send",
-                "categories": ["send"],
+                "categories": ["web_browsing", "send"],
+                "title_key": "web_fetch_send",
+                "ask_reason": "tainted",
                 "summary": "Fixture.",
             },
             "approval_resolved": {

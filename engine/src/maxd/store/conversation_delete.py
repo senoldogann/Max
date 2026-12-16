@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal, cast
 
 from maxd.store.db import connect, initialize_database
-from maxd.store.media import card_media_ids, delete_orphaned_media
+from maxd.store.media import card_media_ids, delete_orphaned_media, feed_media_ids
 from maxd.store.run_wake import notify_run_changed
 
 logger = logging.getLogger(__name__)
@@ -55,13 +55,14 @@ def _ids(connection: sqlite3.Connection, query: str, conversation_id: str) -> li
 
 
 def _orphaned_media_files(connection: sqlite3.Connection, conversation_id: str) -> list[str]:
-    """Delete the pictures only this conversation's cards reference.
+    """Delete the pictures only this conversation's cards or Feed runs reference.
 
     Runs inside the delete transaction, before the messages go: the
-    ids this chat's cards name, minus every id another chat's cards
-    still name, lose their ``media`` rows here; the file names come
-    back for unlinking after the commit, as attachments do (the shared
-    scan and safety checks live in ``maxd.store.media``).
+    ids this chat's cards and present runs name, minus every id another
+    chat's cards or Feed runs still name, lose their ``media`` rows here;
+    the file names come back for unlinking after the commit, as
+    attachments do (the shared scan and safety checks live in
+    ``maxd.store.media``).
     """
     own = card_media_ids(
         row[0]
@@ -69,7 +70,7 @@ def _orphaned_media_files(connection: sqlite3.Connection, conversation_id: str) 
             "SELECT items_json FROM messages WHERE conversation_id = ? AND items_json IS NOT NULL",
             (conversation_id,),
         ).fetchall()
-    )
+    ) | feed_media_ids(connection, conversation_id=conversation_id)
     return delete_orphaned_media(connection, own, exclude_conversation=conversation_id)
 
 
@@ -81,10 +82,11 @@ def delete_conversation(
 ) -> DeleteConversationResult:
     """Delete a conversation in one transaction: its approvals, run
     events, messages and runs go with it, so no row is left referencing
-    the chat or its runs. A stored card picture (task 626) only this
-    chat's cards referenced loses its row in the same transaction and
-    its file under ``media_root`` after the commit; without a root the
-    row still goes and the media store's orphan sweep takes the file.
+    the chat or its runs. A stored card or Feed picture (task 626, 928)
+    only this chat's cards or runs referenced loses its row in the same
+    transaction and its file under ``media_root`` after the commit;
+    without a root the row still goes and the media store's orphan sweep
+    takes the file.
 
     A chat with a queued or running run is refused (``active``) and the
     client stops the run first. The check runs inside the same
@@ -105,8 +107,10 @@ def delete_conversation(
         if exists is None:
             return "missing"
         active = connection.execute(
-            "SELECT 1 FROM runs WHERE conversation_id = ? AND status IN ('queued', 'running')",
-            (conversation_id,),
+            "SELECT 1 FROM runs WHERE conversation_id = ? AND status IN ('queued', 'running')"
+            " UNION ALL SELECT 1 FROM message_drafts"
+            " WHERE conversation_id = ? AND status = 'sending'",
+            (conversation_id, conversation_id),
         ).fetchone()
         if active is not None:
             return "active"

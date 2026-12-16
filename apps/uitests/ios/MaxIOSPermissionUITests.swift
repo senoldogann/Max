@@ -51,6 +51,7 @@ final class MaxIOSPermissionUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
+        try PermissionFlow.assertNoNeverAskPill(in: app)
         try E2EHarness.openSettingsFromDrawer(in: app)
         let row = app.descendants(matching: .any)["settings-row-permissions"].firstMatch
         try check(
@@ -59,6 +60,7 @@ final class MaxIOSPermissionUITests: XCTestCase {
         )
         PermissionFlow.activate(row)
         try PermissionFlow.awaitScreen(in: app)
+        try PermissionFlow.assertNeverAskSwitchOff(in: app)
         return app
     }
 }

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import MaxKit
 
@@ -119,11 +120,55 @@ final class AppearanceSettingsTests: XCTestCase {
         )
     }
 
+    /// A custom bubble color (task 906) drives the bubble in both
+    /// appearances with contrast-picked text, while the accent stays
+    /// the preset's; without one the preset drives everything.
+    func testCustomBubbleColorMapsToTokens() {
+        let yellow = AppearanceTokens(
+            settings: AppearanceSettings(chatTheme: .blue, customBubbleColor: "#ffff00")
+        )
+        XCTAssertEqual(yellow.userBubble, MaxTheme.ColorPair(light: "#FFFF00", dark: "#FFFF00"))
+        XCTAssertEqual(yellow.onUserBubble, MaxTheme.ColorPair(light: "#000000", dark: "#000000"))
+        XCTAssertEqual(yellow.accent, MaxTheme.ChatSwatch.blue.accent)
+
+        let navy = AppearanceTokens(
+            settings: AppearanceSettings(customBubbleColor: "#102040")
+        )
+        XCTAssertEqual(navy.onUserBubble, MaxTheme.ColorPair(light: "#FFFFFF", dark: "#FFFFFF"))
+        XCTAssertGreaterThanOrEqual(
+            MaxContrast.ratio(navy.onUserBubble.light, navy.userBubble.light), 4.5
+        )
+
+        XCTAssertNil(AppearanceSettings().customBubbleColor)
+        XCTAssertNil(
+            AppearanceSettings(customBubbleColor: "plaid").customBubbleColor,
+            "a malformed color is dropped, not stored"
+        )
+        XCTAssertEqual(yellow.customBubbleColor, "#FFFF00")
+        XCTAssertNil(AppearanceTokens.default.customBubbleColor)
+    }
+
+    /// Custom bubble colors stay out of the never-evicting color cache
+    /// (task 920, dot's review of #1069); a preset's dynamic pair is cached.
+    func testCustomBubbleColorsStayOutOfTheColorCache() {
+        for hex in ["#767676", "#12AB34", "#7C3AED", "#B45309", "#0F766E"] {
+            let tokens = AppearanceTokens(settings: AppearanceSettings(customBubbleColor: hex))
+            _ = Color(pair: tokens.userBubble)
+            _ = Color(pair: tokens.onUserBubble)
+            XCTAssertFalse(themeColorCacheContains(tokens.userBubble), hex)
+            XCTAssertFalse(themeColorCacheContains(tokens.onUserBubble), hex)
+        }
+        let preset = MaxTheme.ChatSwatch.blue.bubble
+        _ = Color(pair: preset)
+        XCTAssertTrue(themeColorCacheContains(preset))
+    }
+
     // MARK: - Coding
 
     func testSettingsRoundTripThroughJSON() throws {
         let settings = AppearanceSettings(
-            mode: .dark, chatTheme: .violet, messageBubbles: .all,
+            mode: .dark, chatTheme: .violet, customBubbleColor: "#12AB34",
+            messageBubbles: .all,
             avatarSize: .extraLarge, avatarBackground: .swatch(.amber)
         )
         let data = try JSONEncoder().encode(settings)
@@ -191,6 +236,16 @@ final class AppearanceSettingsTests: XCTestCase {
             from: Data(#"{"messageBubbles":"striped"}"#.utf8)
         )
         XCTAssertEqual(unknown.messageBubbles, .onlyMine)
+
+        // A custom color from before the field existed is nil, and a
+        // malformed stored one drops to nil instead of failing the load.
+        XCTAssertNil(before.customBubbleColor)
+        let malformed = try JSONDecoder().decode(
+            AppearanceSettings.self,
+            from: Data(#"{"customBubbleColor":"plaid","chatTheme":"teal"}"#.utf8)
+        )
+        XCTAssertNil(malformed.customBubbleColor)
+        XCTAssertEqual(malformed.chatTheme, .teal)
     }
 
     // MARK: - Store
@@ -215,6 +270,26 @@ final class AppearanceSettingsTests: XCTestCase {
             defaults.string(forKey: AppearanceSettingsStore.legacyModeKey),
             "the mode-only key is not written once the JSON exists"
         )
+    }
+
+    /// A picked bubble color (task 906) persists in the JSON and drives the
+    /// bubble after a reload, while the accent stays the preset's. Found by
+    /// the merge queue: the store test above expected the preset bubble
+    /// while also setting a custom color.
+    @MainActor
+    func testStorePersistsCustomBubbleColor() throws {
+        let defaults = try makeDefaults()
+        let store = AppearanceSettingsStore(defaults: defaults, arguments: [])
+        store.settings.chatTheme = .teal
+        store.settings.customBubbleColor = "#12AB34"
+
+        let reloaded = AppearanceSettingsStore(defaults: defaults, arguments: [])
+        XCTAssertEqual(reloaded.settings.customBubbleColor, "#12AB34")
+        XCTAssertEqual(
+            reloaded.tokens.userBubble, MaxTheme.ColorPair(light: "#12AB34", dark: "#12AB34")
+        )
+        XCTAssertEqual(reloaded.tokens.accent, MaxTheme.ChatSwatch.teal.accent)
+        XCTAssertEqual(try storedSettings(defaults), store.settings)
     }
 
     /// Only the mode-only key: it becomes the mode, everything else

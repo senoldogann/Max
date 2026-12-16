@@ -71,14 +71,14 @@ jobs:
           find tests -name 'test_*.py' -not -path 'tests/perf/*' | sort \
             | awk -v s="$SHARD" -v n="$SHARDS" 'NR % n == s' > "$RUNNER_TEMP/files"
           wc -l < "$RUNNER_TEMP/files"
-          xargs uv run --with pytest-xdist pytest -q -p no:cacheprovider -n 4 --dist worksteal \
+          xargs uv run --with pytest-xdist==3.9.0 pytest -q -p no:cacheprovider -n 4 --dist worksteal \
             -m 'not mac and not live and not perf' < "$RUNNER_TEMP/files"
 
   maxkit-core:
     name: MaxKitCore tests (linux)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container: swift:6.2-noble@sha256:27e5cc21c07d96c69772d5ac5051c96fbb5c0ea4732ffcc598f173d8a29e4670
+    container: public.ecr.aws/docker/library/swift:6.2-noble@sha256:27e5cc21c07d96c69772d5ac5051c96fbb5c0ea4732ffcc598f173d8a29e4670
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

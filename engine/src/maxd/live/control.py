@@ -18,6 +18,7 @@ from maxd.live.messages import (
     LiveDesktopAckMessage,
     LiveHandOverMessage,
     LiveInputMessage,
+    LivePresenceMessage,
     LiveWatchMessage,
 )
 from maxd.live.remote_input import InputBatch
@@ -30,6 +31,13 @@ class Watch:
     height: int
     #: Which run's page to follow; ``None`` follows the newest run with a page.
     run_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Presence:
+    """The client reports itself in the foreground, or out of it."""
+
+    foreground: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,10 +144,16 @@ def _parse_watch(fields: Mapping[str, object]) -> Watch | str:
 
 def parse_control(
     fields: Mapping[str, object],
-) -> Watch | Stop | KeyFrame | DesktopAck | Control | Input | str:
+) -> Watch | Presence | Stop | KeyFrame | DesktopAck | Control | Input | str:
     watch = fields.get("watch")
     stop = fields.get("stop") is True
     key = fields.get("request_key_frame") is True
+    if "presence" in fields:
+        try:
+            message = LivePresenceMessage.model_validate(fields)
+        except ValidationError:
+            return 'expected {"presence": "foreground" or "background"}'
+        return Presence(message.presence == "foreground")
     if "desktop_ack" in fields:
         try:
             ack = LiveDesktopAckMessage.model_validate(fields)
@@ -153,7 +167,10 @@ def parse_control(
     if "input" in fields:
         return _parse_input(fields)
     if sum((watch is not None, stop, key)) != 1:
-        return "expected watch browser, watch desktop, request key frame, stop, control, or input"
+        return (
+            "expected watch browser, watch desktop, request key frame, "
+            "stop, control, input, or presence"
+        )
     if stop:
         return Stop()
     if key:

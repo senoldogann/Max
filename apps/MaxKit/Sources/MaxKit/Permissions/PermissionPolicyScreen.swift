@@ -62,6 +62,10 @@ public struct PermissionPolicyScreen: View {
     /// Whether loosening choices are enabled, read on load and after a
     /// failed change: a deleted dead key disables them again.
     @State var availability: PolicyLooseningAvailability = .unavailable
+    /// The Never ask confirmation sheet is up (task 830).
+    @State var confirmingNeverAsk = false
+    /// A Never ask toggle is on its way; the switch and rows wait.
+    @State var changingNeverAsk = false
 
     public init(client: MaxClient, surface: PermissionPolicySurface) {
         self.client = client
@@ -74,6 +78,9 @@ public struct PermissionPolicyScreen: View {
     public var body: some View {
         content
             .task { await load() }
+            .sheet(isPresented: $confirmingNeverAsk) {
+                neverAskConfirmationSheet
+            }
             .accessibilityIdentifier("permission-policy-settings")
     }
 
@@ -119,7 +126,7 @@ public struct PermissionPolicyScreen: View {
     }
 
     /// Re-reads whether this device can sign a loosening right now.
-    private func refreshAvailability() {
+    func refreshAvailability() {
         availability = policyLooseningAvailability(
             surface: surface,
             keyPresence: keyStore.keyPresence(),
@@ -129,7 +136,7 @@ public struct PermissionPolicyScreen: View {
 
     /// The owner's words for a failed call: the Mac talks to Max on the
     /// same Mac, the phone to a Mac somewhere else.
-    private func failureText(for error: Error) -> String {
+    func failureText(for error: Error) -> String {
         switch surface {
         case .mac: return localEngineErrorText(for: error)
         case .phone: return ownerFacingErrorText(for: error)
@@ -138,16 +145,26 @@ public struct PermissionPolicyScreen: View {
 
     // MARK: - Loading and changing
 
+    /// Shows an answered policy and records it, with its revision,
+    /// for the composer's Never ask pill (task 933). Every answered
+    /// policy goes through here.
+    func adopt(_ answered: PermissionPolicy) {
+        policy = answered
+        NeverAskIndicatorStore.shared.record(answered, endpoint: client.endpoint)
+    }
+
     func load() async {
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
         refreshAvailability()
         do {
-            policy = try await client.policy()
+            adopt(try await client.policy())
             failure = nil
         } catch {
             if !Task.isCancelled {
+                // Unverified until a read answers: pill says checking.
+                NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
                 failure = failureText(for: error)
             }
         }
@@ -179,16 +196,21 @@ public struct PermissionPolicyScreen: View {
     func change(
         _ category: PolicyCategory, to choice: PolicyChoice, revision: Int
     ) async {
-        guard choice != category.choice, changing == nil, removing == nil else { return }
+        guard choice != category.choice, changing == nil, removing == nil,
+            !changingNeverAsk,
+            !neverAskLocksChoice(
+                from: category.choice, to: choice, neverAsk: policy?.neverAsk ?? false
+            )
+        else { return }
         changing = category.id
         defer { changing = nil }
         do {
             if isLoosening(category: category, newChoice: choice) {
-                policy = try await loosen(category, to: choice, revision: revision)
+                adopt(try await loosen(category, to: choice, revision: revision))
             } else {
-                policy = try await client.setPolicyChoice(
+                adopt(try await client.setPolicyChoice(
                     choice, for: category.id, revision: revision, proof: nil
-                )
+                ))
             }
             notice = nil
         } catch let error as MaxClientError {
@@ -211,12 +233,12 @@ public struct PermissionPolicyScreen: View {
     /// the whole policy, and a stale revision or a rule another device
     /// already removed reloads it and says so.
     func remove(_ rule: SiteRule, revision: Int) async {
-        guard removing == nil, changing == nil else { return }
+        guard removing == nil, changing == nil, !changingNeverAsk else { return }
         removing = rule
         defer { removing = nil }
         do {
             let engine = try await loadedEngine()
-            policy = try await client.removeSiteRule(rule, revision: revision, engine: engine)
+            adopt(try await client.removeSiteRule(rule, revision: revision, engine: engine))
             notice = nil
         } catch is EngineCapabilityMissing {
             notice = policySiteRuleRemoveUnavailableMessage(locale: locale)
@@ -315,16 +337,17 @@ public struct PermissionPolicyScreen: View {
         )
     }
 
-    private func handleChangeFailure(_ error: MaxClientError) async {
+    func handleChangeFailure(_ error: MaxClientError) async {
         guard case .policy(let refusal) = error else {
             notice = failureText(for: error)
             return
         }
         if policyRefusalReloads(refusal.reason) {
             if let latest = try? await client.policy() {
-                policy = latest
+                adopt(latest)
                 notice = policyStaleRevisionMessage(locale: locale)
             } else {
+                NeverAskIndicatorStore.shared.recordFailure(endpoint: client.endpoint)
                 notice = failureText(for: error)
             }
             return

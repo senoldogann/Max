@@ -236,7 +236,7 @@ final class ChatLiveBrowserTests: XCTestCase {
             chatStatusLine(for: transcript, pendingCardVisible: true, locale: english),
             ChatStatusLine(
                 text: "Browsing example.com", needsApproval: false,
-                scrollsToPendingCard: false, isRunActive: true
+                scrollsToPendingCard: false
             )
         )
         let waiting = chatStatusLine(for: transcript, pendingCardVisible: false, locale: english)
@@ -262,6 +262,52 @@ final class ChatLiveBrowserTests: XCTestCase {
             for: transcript, pendingCardVisible: false, locale: turkish)
         XCTAssertEqual(secretWaiting?.text, "Bilgi gerekiyor")
         XCTAssertEqual(secretWaiting?.scrollsToPendingCard, true)
+    }
+
+    /// Task 918 (dot's review of #1066): the shimmer stops while any
+    /// card waits on the owner, visible or off-screen, and resumes
+    /// after the answer; the visible-card wording stays.
+    func testShimmerStopsWhileAnyCardWaitsOnTheOwner() {
+        let events: [(String, RunEvent, String)] = [
+            (
+                "approval",
+                .approvalRequested(
+                    ApprovalRequestedEvent(
+                        id: "a1", category: .send, categories: [.send],
+                        summary: "Send the reply")),
+                "Approval needed"
+            ),
+            (
+                "secret",
+                .secretRequested(
+                    SecretRequestedEvent(
+                        id: "s1", label: "Example password", reason: "To sign in",
+                        site: "example.com", kind: .password)),
+                "Information needed"
+            ),
+            (
+                "help", .helpRequested(HelpRequestedEvent(id: "h1", kind: .login)),
+                "Information needed"
+            ),
+        ]
+        for (kind, event, waitingText) in events {
+            let transcript = applying(event, at: now, to: browsingRun())
+            let visible = chatStatusLine(
+                for: transcript, pendingCardVisible: true, locale: english)
+            XCTAssertEqual(visible?.text, "Browsing example.com", kind)
+            XCTAssertEqual(visible?.isRunActive, false, kind)
+            let offScreen = chatStatusLine(
+                for: transcript, pendingCardVisible: false, locale: english)
+            XCTAssertEqual(offScreen?.text, waitingText, kind)
+            XCTAssertEqual(offScreen?.isRunActive, false, kind)
+        }
+        var transcript = applying(events[0].1, at: now, to: browsingRun())
+        transcript = applying(
+            .approvalResolved(id: "a1", status: .allowed), at: now, to: transcript)
+        XCTAssertEqual(
+            chatStatusLine(for: transcript, pendingCardVisible: true, locale: english)?
+                .isRunActive,
+            true)
     }
 
     /// A run cut off by a lost connection stops running but keeps its last

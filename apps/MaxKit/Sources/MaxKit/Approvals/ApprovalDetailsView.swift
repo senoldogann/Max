@@ -102,9 +102,10 @@ public struct ApprovalFullTextReader: View {
                         style: .body, color: .textPrimary
                     )
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(
-                        MaxTheme.ColorToken.surfaceMuted.color, in: Capsule()
-                    )
+                    // The secondary action wears glass like every other
+                    // floating capsule (task 873, slice 3), with the flat
+                    // `surfaceMuted` it replaces as the opaque fallback.
+                    .maxGlassSurface(Capsule(), fill: .surfaceMuted)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

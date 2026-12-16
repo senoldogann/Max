@@ -31,6 +31,8 @@ struct SettingsSheet: View {
     /// The report row: opens the report sheet from the root.
     let onReportProblem: () -> Void
 
+    @State private var path: [SettingsItem]
+
     /// The engine's optional features, read once when the sheet opens: a row
     /// behind one is listed only when the engine has it. Nil before the answer
     /// and when Max is not reachable, which keeps such a row out.
@@ -55,8 +57,11 @@ struct SettingsSheet: View {
         onUnpaired: @escaping () -> Void,
         unavailableButton: IOSUnavailableButton?,
         reportCenter: IOSReportCenter,
-        onReportProblem: @escaping () -> Void
+        onReportProblem: @escaping () -> Void,
+        showPermissions: Bool = false
     ) {
+        let permissions = SettingsCatalog.groups.flatMap { $0 }.filter { $0.id == "Permissions" }
+        _path = State(initialValue: showPermissions ? permissions : [])
         self.connection = connection
         self.onUnpaired = onUnpaired
         self.unavailableButton = unavailableButton
@@ -65,7 +70,7 @@ struct SettingsSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: MaxTheme.Spacing.settingsSectionGap) {
                     ForEach(settingGroups.indices, id: \.self) { index in

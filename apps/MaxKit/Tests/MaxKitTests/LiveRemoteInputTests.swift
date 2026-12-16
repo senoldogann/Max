@@ -22,6 +22,19 @@ final class LiveRemoteInputTests: XCTestCase {
         )
     }
 
+    func testPresenceEncoding() throws {
+        // Task 884: the shape `LivePresenceMessage` in the engine
+        // accepts, nothing beside the one key.
+        XCTAssertEqual(
+            try LiveControlMessage.presence(foreground: true).encoded(),
+            #"{"presence":"foreground"}"#
+        )
+        XCTAssertEqual(
+            try LiveControlMessage.presence(foreground: false).encoded(),
+            #"{"presence":"background"}"#
+        )
+    }
+
     func testInputBatchEncoding() throws {
         let events: [LiveInputEvent] = [
             .move(x: 0.5, y: 0.25),
@@ -222,6 +235,23 @@ final class LiveRemoteInputTests: XCTestCase {
         XCTAssertFalse(
             LiveClient.isInputRefusal(
                 #"{"code":"screen_recording_required","error":"x"}"#
+            )
+        )
+    }
+
+    func testPresenceRefusalFromAnOldEngineIsDropped() {
+        // Task 884: an engine that predates LivePresenceMessage answers
+        // a presence report with this uncoded error and keeps the socket
+        // open; the client drops it, so no banner or state change.
+        XCTAssertTrue(
+            LiveClient.isPresenceRefusal(
+                #"{"error":"expected watch browser, watch desktop, request key frame, stop, control, or input"}"#
+            )
+        )
+        XCTAssertFalse(LiveClient.isPresenceRefusal(#"{"error":"boom"}"#))
+        XCTAssertFalse(
+            LiveClient.isPresenceRefusal(
+                #"{"code":"x","error":"expected watch browser, watch desktop, request key frame, stop, control, or input"}"#
             )
         )
     }

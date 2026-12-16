@@ -229,9 +229,18 @@ discover it in the diff.
   accessibility identifier, never text-only state. It is the one
   always-visible sign that cards are off; it must survive a chat switch
   and an app relaunch, reading the same policy the gate reads. Freshness
-  across devices rides a `policy_changed` live event (revision and
-  mode) with a refetch when the app becomes active, so toggling on one
-  device cannot leave the other's pill lying. An older app shows the
+  across devices is a policy refetch when the chat appears and when
+  the app becomes active, plus a throttled refetch from the
+  connection watch's poll (every 15 s at most), so toggling on one
+  device reaches the other's pill within that bound; a
+  `policy_changed` live event would tighten it but is not built. A
+  toggle on the same device moves the pill at once through shared
+  indicator state keyed by policy revision, so a stale answer never
+  overwrites a newer one (task 933). The pill is absent only on a
+  verified off (or an engine known not to have the mode): unknown at
+  launch, a failed read, or a verification older than 30 s shows a
+  quiet "Never ask: checking" pill instead, so a mode that may be on
+  is never silent absence. An older app shows the
   stored rows with no pill and a false effective policy; that is the
   accepted mixed-version cost, and its category edits still work under
   the mode. The while-on row lock is presentation only: the engine

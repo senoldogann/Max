@@ -33,6 +33,7 @@ type FeedTitleKind = Literal["prompt", "scheduled"]
 _QUERY = """
 WITH recent AS (
     SELECT r.id, r.schedule_id, r.conversation_id, r.finished_at, r.status,
+           r.feed_picture_id,
            COALESCE(
                (SELECT m.text FROM messages m WHERE m.run_id = r.id AND m.role = 'user'
                     ORDER BY m.rowid LIMIT 1),
@@ -57,7 +58,7 @@ SELECT r.id, COALESCE(r.schedule_id, ''), r.conversation_id, r.finished_at, r.st
        r.first_text, r.schedule_prompt,
        e.type, json_extract(e.data, '$.text'), json_extract(e.data, '$.code'),
        json_extract(e.data, '$.message'), json_extract(e.data, '$.starts_turn'),
-       json_extract(e.data, '$.resets_at')
+       json_extract(e.data, '$.resets_at'), r.feed_picture_id
 FROM recent r
 LEFT JOIN run_events e ON e.run_id = r.id AND (
     (r.status = 'done' AND e.type = 'text_delta') OR (r.status = 'error' AND e.type = 'error')
@@ -79,6 +80,7 @@ type _Row = tuple[
     str | None,
     int | None,
     int | None,
+    str | None,
 ]
 
 
@@ -94,6 +96,7 @@ class FeedItem:
     summary: str
     error_code: str | None
     error_detail: RunErrorDetail | None
+    picture_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -103,6 +106,7 @@ class _Result:
     conversation_id: str
     finished_at: str
     status: FeedStatus
+    picture_id: str | None
     first_text: str | None
     schedule_prompt: str | None
     chunks: list[str] = field(default_factory=list)
@@ -132,6 +136,7 @@ class _Result:
             error_detail(self.error_code, self.failure, self.resets_at)
             if self.error_code
             else None,
+            self.picture_id,
         )
 
 
@@ -154,6 +159,7 @@ def list_feed(database_path: Path, limit: int) -> list[FeedItem]:
                 error,
                 starts_turn,
                 resets_at,
+                picture_id,
             ) = cast(_Row, raw)
             result = results.get(run)
             if result is None:
@@ -163,6 +169,7 @@ def list_feed(database_path: Path, limit: int) -> list[FeedItem]:
                     chat,
                     finished,
                     "done" if status == "done" else "failed",
+                    picture_id,
                     first_text,
                     schedule_prompt,
                 )
@@ -206,6 +213,22 @@ def write_feed_prompt(database_path: Path, prompt: str | None) -> FeedPrompt:
             (prompt, stamp),
         )
     return FeedPrompt(prompt, stamp)
+
+
+def is_feed_item_run(database_path: Path, run_id: str) -> bool:
+    """Whether ``run_id`` is a finished-work or Generate run shown in the feed."""
+    with closing(connect(database_path)) as db:
+        row = db.execute(
+            "SELECT 1 FROM runs WHERE id = ? AND (schedule_id IS NOT NULL OR feed = 1)",
+            (run_id,),
+        ).fetchone()
+    return row is not None
+
+
+def set_feed_picture(database_path: Path, run_id: str, picture_id: str) -> None:
+    """Store the media id of a feed item's picture on its run."""
+    with closing(connect(database_path)) as db, db:
+        db.execute("UPDATE runs SET feed_picture_id = ? WHERE id = ?", (picture_id, run_id))
 
 
 def active_feed_run(database_path: Path) -> str | None:

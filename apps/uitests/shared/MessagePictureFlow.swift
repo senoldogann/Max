@@ -3,7 +3,8 @@ import XCTest
 
 /// The message-picture flow (task 623), shared by the Mac and iOS
 /// suites: a chat whose message carries a picture shows the picture
-/// in its bubble, a tap opens it large, and the close button puts it
+/// as a tile above the bubble (task 903), a tap opens it large, and
+/// the close button puts it
 /// away. Asserted by accessibility identifier and state, never by
 /// words.
 ///

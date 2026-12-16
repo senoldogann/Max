@@ -366,3 +366,18 @@ def test_the_batching_line_forbids_parallel_act_calls() -> None:
         "a risky step still goes on its own, in a later call after you read the batch's result;"
         " never send two act calls in parallel." in flat
     )
+
+
+def test_a_shell_failure_never_diagnoses_desktop_permissions() -> None:
+    """Task 917: a shell screen grab failed and Max told the owner to change grants."""
+    from maxd.agent.prompt_claude import SUB_AGENT_PROMPT
+
+    for prompt in (BASE_SYSTEM_PROMPT, base_system_prompt("opencode-go"), SUB_AGENT_PROMPT):
+        flat = " ".join(prompt.split())
+        assert "Shell commands lack Screen Recording, Accessibility and Automation" in flat
+        assert "Never infer missing Max grants or suggest a restart from shell failure" in flat
+        assert "Never use shell for Mac screenshots" in flat
+        assert "If no Mac screenshot tool is listed, say capture is unavailable" in flat
+    assert "desktop_look reads app content, not a screenshot" in " ".join(
+        BASE_SYSTEM_PROMPT.split()
+    )

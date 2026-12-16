@@ -5,7 +5,7 @@ import logging
 import sqlite3
 from collections.abc import Callable
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,6 +17,7 @@ from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
 from maxd.api.go_run import GoTools
 from maxd.api.run_crash import FinalWriteFailed
+from maxd.api.run_feed_picture import resolve_feed_picture
 from maxd.api.run_go_plan import tool_lease, valid_go_plan
 from maxd.api.run_step_sink import step_sink
 from maxd.api.run_stream import RunOutcome, stream_run
@@ -38,6 +39,7 @@ from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.conversation_taint import ConversationMissingError, ConversationTaintStore
+from maxd.store.feed import set_feed_picture
 from maxd.store.goals import ScheduleStore
 
 if TYPE_CHECKING:
@@ -235,7 +237,9 @@ async def _stream_with_lease(
                     approval_waiting=lambda: broker.waiting(run.run_id),
                     silence_limit=SILENCE_LIMIT_SECONDS,
                 )
-                return outcome, attempt
+                # Inside the lease: the gate judges the fetches while the run is live.
+                picture = await resolve_feed_picture(settings, broker, plan, run, outcome)
+                return replace(outcome, picture_id=picture), attempt
     except TimeoutError:
         if not deadline.expired():
             raise
@@ -389,7 +393,7 @@ async def _commit_shielded(
     """
     commit = asyncio.ensure_future(
         _commit_outcome(
-            settings.database_path,
+            settings,
             record,
             outcome,
             plan.finish_private_reply,
@@ -425,7 +429,7 @@ async def _commit_shielded(
 
 
 async def _commit_outcome(
-    database_path: Path,
+    settings: Settings,
     record: Run,
     outcome: RunOutcome,
     finish_private_reply: Callable[[], str] | None,
@@ -437,8 +441,15 @@ async def _commit_outcome(
     Returns the outcome as committed: a private reply's own commit turns
     it into the reply that commit returned, or into ``malformed``.
     """
+    database_path = settings.database_path
+    picture_id = outcome.picture_id
     if finish_private_reply is not None and isinstance(outcome.event, Done):
         outcome = await _finish_private_reply(record.id, outcome, finish_private_reply)
+    if picture_id is not None:
+        try:
+            await asyncio.to_thread(set_feed_picture, database_path, record.id, picture_id)
+        except (sqlite3.Error, OSError):
+            logger.warning("feed_picture_store_failed", extra={"run_id": record.id})
     reply, items_json, items_schema = stored_reply(outcome.reply, outcome.items)
     finalized = await asyncio.to_thread(
         finalize,

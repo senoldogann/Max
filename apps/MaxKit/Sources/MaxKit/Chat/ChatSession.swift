@@ -32,6 +32,9 @@ public final class ChatSession {
     /// The card the next message replies to, drawn as the chip above the
     /// composer; see `ChatSessionReply.swift`.
     public internal(set) var replyTarget: ChatReplyTarget?
+    /// Whether the reply focus layer (task 926) is up; closing it only
+    /// drops back to the chip, sending or clearing takes it down.
+    public internal(set) var isReplyFocusPresented = false
     /// Why the last dictation start failed, shown under the composer.
     public internal(set) var dictationError: DictationError?
     /// Push-to-talk dictation into the draft. It never sends.
@@ -43,6 +46,20 @@ public final class ChatSession {
     public internal(set) var approvalMode: ApprovalMode?
     /// Why the last approval-mode change failed, shown by the switch that set it.
     public internal(set) var approvalModeError: String?
+    /// The shared Never ask indicator state (task 933), which the
+    /// Permissions screen also writes; tests replace it with their
+    /// own store. See `ChatSessionNeverAsk.swift`.
+    var neverAskStore: NeverAskIndicatorStore
+    /// What the composer's pill shows for this session's engine.
+    public var neverAskIndicator: NeverAskIndicator {
+        neverAskStore.indicator(forEndpoint: client.endpoint)
+    }
+    /// When the policy was last fetched for the pill, so the
+    /// watch poll refetches only when it is due.
+    @ObservationIgnored var neverAskLastAttempt: Date?
+    /// One policy fetch at a time, without losing a forced request
+    /// that arrives during one.
+    @ObservationIgnored var neverAskGate = RefreshGate()
     /// The connection as one value: reachability and the flags the
     /// screen reads derive from it (task 430), so they cannot disagree.
     var connection: ChatSessionConnection = .starting
@@ -223,6 +240,13 @@ public final class ChatSession {
     var loadedPendingPosts = false
     /// Queued notification replies shown in this chat (task 461).
     @ObservationIgnored var shownNotificationReplyIDs: Set<UUID> = []
+    /// Failed replies whose retry is in flight (task 930): no double send.
+    var retryingNotificationReplyIDs: Set<UUID> = []
+    /// Notice removal for a landed/dismissed failed reply; tests record.
+    @ObservationIgnored var notificationReplyNotices: any NotificationReplyNoticePosting =
+        SystemNotificationReplyNotices()
+    /// One retry post of a failed reply; nil uses this session's client.
+    @ObservationIgnored var notificationReplySend: ((QueuedNotificationReply) async throws -> Void)?
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?
@@ -354,6 +378,7 @@ public final class ChatSession {
         lastReached: LastReachedStore?
     ) {
         self.client = client
+        self.neverAskStore = .shared
         self.cardImages = CardImageLoader(client: client)
         self.attachmentLoader = AttachmentLoader(client: client)
         self.dictation = dictation
