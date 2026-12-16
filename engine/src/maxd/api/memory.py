@@ -65,7 +65,7 @@ def register_memory(
     router: APIRouter,
     files: MemoryFiles,
     writer: MemoryWriter,
-    on_memory_saved: Callable[[int], None] | None = None,
+    on_memory_saved: Callable[[int], None] | None,
 ) -> None:
     # The one writer the app built over the real database path; a
     # second writer on a hard-coded file name would split history.
