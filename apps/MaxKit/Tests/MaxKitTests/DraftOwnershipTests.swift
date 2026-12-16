@@ -35,7 +35,7 @@ final class DraftOwnershipTests: StaleLoadTestCase {
         session.beginEditingMessage(ownerID)
         session.setDraft("changed")
 
-        let sending = Task { await session.sendFromComposer(spoken: false, language: "en") }
+        let sending = Task { await session.sendFromComposer(language: "en") }
         let request = try await held("POST /v1/conversations/A/messages/\(ownerHex)/edit")
         // While maxd answers, the owner cancels and writes something else.
         session.cancelEditingMessage()
