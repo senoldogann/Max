@@ -59,11 +59,9 @@ public struct CardDetailView: View {
             #if os(macOS)
                 CardDetailRoundButton(icon: .arrowLeft, label: localized("Previous card", table: "Chat")) { _ = step(-1) }
                     .disabled(index == 0)
-                    .opacity(index == 0 ? 0.4 : 1)
                     .accessibilityIdentifier("card-detail-previous")
                 CardDetailRoundButton(icon: .arrowRight, label: localized("Next card", table: "Chat")) { _ = step(1) }
                     .disabled(index >= list.cards.count - 1)
-                    .opacity(index >= list.cards.count - 1 ? 0.4 : 1)
                     .accessibilityIdentifier("card-detail-next")
             #endif
             Spacer()

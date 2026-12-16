@@ -67,8 +67,6 @@ struct MainScreenChrome: ViewModifier {
     }
 
     private var chrome: some View {
-        // One glass container for the two circles and the name pill, so
-        // neighbouring pieces blend instead of stacking.
         MaxGlassContainer {
             ZStack(alignment: .top) {
                 HStack(spacing: 0) {
@@ -134,6 +132,8 @@ struct MainScreenChrome: ViewModifier {
                     minHeight: MaxTheme.Spacing.minTouchTarget
                 )
         }
+        .menuStyle(.button)
+        .buttonStyle(MaxIconButtonStyle.chrome)
         .accessibilityLabel(String(localized: "Chat options"))
         .accessibilityIdentifier("chrome-context")
     }
