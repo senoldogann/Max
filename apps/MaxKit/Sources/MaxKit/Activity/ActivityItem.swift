@@ -377,5 +377,8 @@ public func activityDetailText(for item: ActivityItem, locale: Locale) -> String
 /// activity wire carries no categories, so a policy block's line
 /// names no category here.
 public func activityRefusalText(for item: ActivityItem, locale: Locale) -> String? {
-    item.refusal.map { stepRefusalLineText($0, locale: locale) }
+    item.refusal.map {
+        stepRefusalLineText(
+            $0, actionKind: item.actions.first { $0 != .replied }, locale: locale)
+    }
 }
