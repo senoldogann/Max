@@ -69,12 +69,15 @@ final class ReplySpeechTests: XCTestCase {
             #"{"type":"done"}"#,
         ])
         defer { session.stopWatching() }
+        var feedback: [ChatHaptic] = []
+        session.haptic = { feedback.append($0) }
         session.setDraft("uçuş bul")
         await session.send(spoken: false, language: "tr-TR")
         await finishSend(session)
 
         XCTAssertTrue(speaker.sentences.isEmpty)
         XCTAssertEqual(speaker.stopCount, 0)
+        XCTAssertEqual(feedback, [.replyFinished])
     }
 
     func testErrorStopsSpeechAndDropsTheTail() async {

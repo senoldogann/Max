@@ -39,7 +39,7 @@ final class RunNotifier {
 
     /// One poll's feed answer: notify about the runs that finished since the
     /// last one. The first answer only seeds the ids.
-    func applyPolled(_ items: [FeedItem]) async {
+    func applyPolled(_ items: [FeedItem], origin: String, isCurrent: () -> Bool) async {
         guard hasSeeded else {
             hasSeeded = true
             seenIDs.formUnion(items.map(\.id))
@@ -63,12 +63,12 @@ final class RunNotifier {
         }
         guard !toPost.isEmpty else { return }
         guard await NotificationPermission.granted() else { return }
-        for item in toPost {
-            await post(item)
+        for item in toPost where isCurrent() {
+            await post(item, origin: origin)
         }
     }
 
-    private func post(_ item: FeedItem) async {
+    private func post(_ item: FeedItem, origin: String) async {
         let text = runFinishedNotification(item, locale: .current)
         let content = UNMutableNotificationContent()
         content.title = text.title
@@ -78,6 +78,7 @@ final class RunNotifier {
         content.userInfo = [
             Self.conversationIDKey: item.conversationID,
             Self.runIDKey: item.id,
+            ApprovalNotifier.localOriginKey: origin,
         ]
         let request = UNNotificationRequest(
             identifier: "run-\(item.id)", content: content, trigger: nil

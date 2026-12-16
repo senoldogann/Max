@@ -42,13 +42,15 @@ extension ApprovalNotifier {
     /// A click on a finished run's banner or on a reply notice: the reply
     /// action sends the typed answer to the run's chat; any other click
     /// opens that chat, at the run when the banner names one.
-    func respondToRun(actionID: String, conversationID: String?, runID: String?, replyText: String?) async {
+    func respondToRun(
+        actionID: String, conversationID: String?, runID: String?, replyText: String?, origin: String?
+    ) async {
         guard let conversationID, !conversationID.isEmpty else {
             NSApp.activate()
             return
         }
         if actionID == notificationReplyActionID {
-            await reply(conversationID: conversationID, text: replyText ?? "")
+            await reply(conversationID: conversationID, text: replyText ?? "", origin: origin)
         } else {
             openRun(conversationID: conversationID, runID: runID)
         }
@@ -56,21 +58,44 @@ extension ApprovalNotifier {
 
     /// Sends an answer typed on a finished run's banner, or queues it for
     /// the next poll that connects when maxd's token cannot be read yet.
-    private func reply(conversationID: String, text: String) async {
-        guard let client = connectedClient() else {
-            await replies.reply(conversationID: conversationID, text: text, queue: replyQueue, send: nil)
-            return
-        }
-        await replies.reply(conversationID: conversationID, text: text, queue: replyQueue) { reply in
-            try await sendNotificationReply(reply, with: client)
-        }
+    private func reply(conversationID: String, text: String, origin: String?) async {
+        let bound = notificationConnection.client(for: origin) != nil
+        let held = origin == nil || (!bound && notificationConnection.origin != nil)
+        await replies.reply(
+            conversationID: conversationID, text: text, queue: replyQueue,
+            localOrigin: origin, waitingNotice: held ? .needsReview : .waiting,
+            send: bound ? sendBoundReply : nil
+        )
     }
 
-    /// Sends the queued replies, oldest first, on a poll that connected.
-    func drainQueuedReplies() async {
-        guard let queue = replyQueue, let client = connectedClient() else { return }
-        await replies.drain(queue: queue) { reply in
-            try await sendNotificationReply(reply, with: client)
+    func drainQueuedReplies(origin: String) async {
+        guard let queue = replyQueue, notificationConnection.client(for: origin) != nil else { return }
+        await replies.drain(queue: queue, localOrigin: origin, send: sendBoundReply)
+    }
+
+    private func sendBoundReply(_ reply: QueuedNotificationReply) async throws {
+        guard let client = notificationConnection.client(for: reply.localOrigin) else {
+            throw URLError(.notConnectedToInternet)
         }
+        try await sendNotificationReply(reply, with: client)
+    }
+
+    /// A notice for work with no matching connection offers an explicit
+    /// copy of the full text, never an automatic send in another chat.
+    func recoverHeldReply(noticeID: String) -> Bool {
+        guard let reply = replyQueue?.pending().first(where: {
+            notificationReplyNoticeIdentifier(messageID: $0.messageID) == noticeID
+        }), notificationConnection.client(for: reply.localOrigin) == nil else { return false }
+        let notice = NotificationReplyNotice(reason: .needsReview, reply: reply)
+        let alert = NSAlert()
+        alert.messageText = notice.title(locale: .current)
+        alert.addButton(withTitle: String(localized: "Copy reply"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(reply.text, forType: .string)
+        }
+        return true
     }
 }

@@ -63,6 +63,7 @@ private struct MaxCapsule: View {
             .modifier(MaxCapsuleGlass(tint: tint))
             .contentShape(Capsule())
             .opacity(isPressed || !isEnabled ? 0.6 : 1)
+            .maxPointerCursor()
     }
 }
 

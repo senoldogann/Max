@@ -289,7 +289,7 @@ class RunLauncher(LauncherEntries):
         finalize: FinalizeRun,
         kind: RunKind,
     ) -> asyncio.Task[None]:
-        return self._spawn_task(
+        task = self._spawn_task(
             run,
             execute_run(
                 self.settings,
@@ -306,6 +306,10 @@ class RunLauncher(LauncherEntries):
             ),
             kind,
         )
+        # Reflection runs reach ``_spawn_task`` directly: owner-invisible, never eligible.
+        if (notify := self._broker.notify) is not None:
+            notify.live_activity_spawned(run, kind, owner_visible)
+        return task
 
     def _spawn_task(
         self, run: Run, work: Coroutine[Any, Any, None], kind: RunKind
