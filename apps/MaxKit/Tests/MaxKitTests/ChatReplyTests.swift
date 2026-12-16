@@ -13,6 +13,33 @@ final class ChatReplyTests: XCTestCase {
         XCTAssertEqual(replySwipePull(startX: 100, width: -80, height: 0), 0)
     }
 
+    /// Task 790: only a clearly rightward swipe away from the back edge
+    /// may begin, even if the finger pauses and instantaneous velocity is zero.
+    func testOnlyARightwardHorizontalTranslationBeginsTheSwipe() {
+        func begins(_ x: CGFloat, _ width: CGFloat, _ height: CGFloat) -> Bool {
+            replySwipeBegins(.init(startX: x, translation: CGSize(width: width, height: height), velocity: .zero))
+        }
+        XCTAssertTrue(begins(100, 30, 4))
+        XCTAssertFalse(begins(100, 0, 50))
+        XCTAssertFalse(begins(100, 14, -12))
+        XCTAssertFalse(begins(100, -30, 0))
+        XCTAssertFalse(begins(100, 0, 0))
+        XCTAssertFalse(begins(20, 30, 0))
+        XCTAssertFalse(begins(31, 20, 0))
+        XCTAssertTrue(begins(32, 151, -100))
+        XCTAssertFalse(begins(32, 150, 100))
+    }
+
+    /// The interrupted pan in task 790's first draft could send a reply
+    /// action from its last changed sample even though the finger never lifted.
+    func testReplyUsesTheReleasePointAndNeverArmsOnCancellation() {
+        let end = HorizontalPanUpdate(
+            startX: 80, translation: CGSize(width: 44, height: 2), velocity: .zero
+        )
+        XCTAssertTrue(replySwipeArmed(replySwipePull(end)))
+        XCTAssertFalse(replySwipeArmed(replySwipePull(nil)))
+    }
+
     func testTheSwipeArmsPast44PointsOfTravelAndRubberBands() {
         XCTAssertFalse(replySwipeArmed(replySwipePull(startX: 100, width: 43, height: 0)))
         XCTAssertTrue(replySwipeArmed(replySwipePull(startX: 100, width: 44, height: 0)))

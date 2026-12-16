@@ -48,7 +48,35 @@ final class ProfileSheetPresentationTests: XCTestCase {
                 requested: Segment.activity, presentedSegment: .activity,
                 isSettingsPresented: false
             ),
+            .alreadyShowing
+        )
+    }
+
+    /// Regression (task 433, slice 3, the leftover t3 named after
+    /// slice 2): the sheet opened on Activity, the owner moved to
+    /// Approvals by hand, and a push then asked for Activity. The
+    /// root only knew the opening segment, so the push rewrote the
+    /// presented item with the value it already held, no change
+    /// reached the sheet, and the tap landed nowhere. With the
+    /// root tracking the manual change, the presented segment is
+    /// Approvals and the same push switches back.
+    func testPushForOpeningSegmentAfterManualChangeSwitches() {
+        var presentedSegment: Segment? = .activity
+        // The manual change, written back to the root by the sheet.
+        presentedSegment = .approvals
+        XCTAssertEqual(
+            profileSheetPresentation(
+                requested: Segment.activity, presentedSegment: presentedSegment,
+                isSettingsPresented: false
+            ),
             .switchSegment(.activity)
+        )
+        XCTAssertEqual(
+            profileSheetPresentation(
+                requested: Segment.approvals, presentedSegment: presentedSegment,
+                isSettingsPresented: false
+            ),
+            .alreadyShowing
         )
     }
 }

@@ -131,6 +131,13 @@ def test_each_tool_maps_to_its_kind(tool: str, kind: str | None) -> None:
 
 def test_a_soul_write_is_its_own_kind() -> None:
     assert step_kind("memory_write", {"file": "soul"}) == "soul_write"
+
+
+def test_an_identity_write_is_its_own_kind() -> None:
+    """Found by review-423: an IDENTITY.md write was reported as a
+    memory_write step instead of the identity_write kind main reserves."""
+    assert step_kind("memory_write", {"file": "identity"}) == "identity_write"
+    assert step_kind("memory_write", {"file": "memory"}) == "memory_write"
     assert step_kind("memory_write", {"file": "memory"}) == "memory_write"
     assert step_kind("memory_write", {}) == "memory_write"
 
@@ -249,6 +256,7 @@ def test_an_app_value_that_is_not_a_name_gives_none(value: object) -> None:
         # Several files: the count says how many, no name is singled out.
         ("browser_upload", {"files": ["/a/one.pdf", "/b/two.pdf"]}, None),
         ("browser_upload", {"files": []}, None),
+        ("memory_write", {"file": "identity", "content": "secret"}, "IDENTITY.md"),
         ("memory_write", {"file": "soul", "content": "secret"}, "SOUL.md"),
         ("memory_write", {"file": "memory", "content": "secret"}, "MEMORY.md"),
         ("memory_write", {"file": "other"}, None),
