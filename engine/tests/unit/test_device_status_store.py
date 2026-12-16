@@ -173,7 +173,9 @@ def test_only_the_active_row_may_decide_an_approval(tmp_path: Path) -> None:
     with closing(connect(path)) as db:
         for device_id in (rows.waiting, rows.expired, rows.revoked):
             assert decision_credential(db, approval.id, False, device_id, None) is None
+            assert decision_credential(db, approval.id, True, device_id, None) is None
         assert decision_credential(db, approval.id, False, rows.active, None) == "bearer"
+        assert decision_credential(db, approval.id, True, rows.active, None) == "bearer"
 
 
 def test_readers_list_and_watch_only_the_active_row(tmp_path: Path) -> None:

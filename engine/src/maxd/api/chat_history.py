@@ -127,6 +127,7 @@ def chat_history(
                 if current
                 else stub_attachments(by_message.get(turn.id, ()))
             ),
+            current,
             decode_location(turn.location_json),
         )
         for turn in chat_turns(messages, run_id)

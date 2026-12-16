@@ -72,13 +72,18 @@ class ToolUse:
 
 @dataclass(frozen=True, slots=True)
 class HistoryTurn:
-    """One stored message as history building reads it."""
+    """One stored message as history building reads it.
+
+    ``current`` marks a turn of the input the run answers: the owner
+    message and the corrections steered into it. None of them folds.
+    """
 
     id: str
     role: str
     text: str
     digest: str | None = None
     attachments: tuple[PromptAttachment, ...] = ()
+    current: bool = False
     #: The approximate location this owner turn carried (task 460).
     location: TurnLocation | None = None
 
@@ -221,8 +226,10 @@ def build_history(
     trusting a summary whose coverage cannot be checked. While the total
     fits ``budget`` nothing folds. Past it, the oldest uncovered turns
     fold one by one until it fits, keeping the newest ``keep_newest``
-    verbatim unless they alone pass the budget; the latest turn never
-    folds. The caller stores the returned summary when ``folded``.
+    verbatim unless they alone pass the budget; the latest turn and every
+    ``current`` turn never fold, so a regenerated answer still receives
+    the question whole when a steered correction is the latest turn
+    (task 740). The caller stores the returned summary when ``folded``.
     """
     covered = -1
     if summary is not None and summary_through is not None:
@@ -239,7 +246,7 @@ def build_history(
         return head + sum(len(message.text) for message in rendered)
 
     folded = False
-    while total() > budget and len(remaining) > 1:
+    while total() > budget and len(remaining) > 1 and not remaining[0].current:
         if len(remaining) <= keep_newest and total() <= budget:
             break
         turn = remaining.pop(0)

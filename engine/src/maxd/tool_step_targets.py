@@ -41,6 +41,9 @@ _LOG = logging.getLogger(__name__)
 #: a SOUL.md write is a ``soul_write``, not a memory write. Sorted by tool
 #: name (a test keeps it so): a new tool adds its one line where it sorts.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
+    # A script is a command_run step with no target (task 324): the
+    # script text is the owner's content, never a step's target.
+    "apple_script": "command_run",
     # A question is part of the answer itself, like a card: no step.
     "ask_owner": None,
     "browser_act": "page_act",
@@ -78,6 +81,8 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "contacts_lookup": "app_read",
     "desktop_act": "app_act",
     "desktop_apps": "app_read",
+    "desktop_clipboard_read": "app_read",
+    "desktop_clipboard_write": "app_act",
     "desktop_look": "app_read",
     "desktop_point": "app_read",
     "desktop_search": "app_read",

@@ -1,4 +1,4 @@
--- user_version 53
+-- user_version 54
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -37,6 +37,9 @@ CREATE INDEX conversations_kind_title_kind
 
 -- index goals_parent_id on goals
 CREATE INDEX goals_parent_id ON goals(parent_id);
+
+-- index idea_pushes_pending on idea_pushes
+CREATE INDEX idea_pushes_pending ON idea_pushes(admitted_at, idea_id) WHERE state = 'pending';
 
 -- index mail_draft_replies_draft on mail_draft_replies
 CREATE INDEX mail_draft_replies_draft ON mail_draft_replies(draft_id);
@@ -126,6 +129,12 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_goals_1 on goals
+-- (implicit);
+
+-- index sqlite_autoindex_idea_pushes_1 on idea_pushes
+-- (implicit);
+
+-- index sqlite_autoindex_idea_pushes_2 on idea_pushes
 -- (implicit);
 
 -- index sqlite_autoindex_mail_draft_replies_1 on mail_draft_replies
@@ -330,6 +339,20 @@ CREATE TABLE goals (
     , parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
+
+-- table idea_pushes on idea_pushes
+CREATE TABLE idea_pushes (
+    idea_id TEXT PRIMARY KEY NOT NULL,
+    idea_ids TEXT NOT NULL CHECK (json_valid(idea_ids)),
+    kind TEXT NOT NULL CHECK (kind = 'idea'),
+    admitted_at TEXT NOT NULL,
+    delivery_day TEXT UNIQUE,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'sending', 'skipped',
+                                        'accepted', 'failed', 'unknown')),
+    apns_status INTEGER CHECK (apns_status BETWEEN 100 AND 599),
+    reason TEXT NOT NULL CHECK (reason IN ('new', 'quiet_hours', 'zone_unavailable',
+        'apns_off', 'idea_gone', 'daily_limit', 'claimed', 'accepted', 'failed', 'unknown'))
+);
 
 -- table keyed_migrations on keyed_migrations
 CREATE TABLE keyed_migrations (id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
