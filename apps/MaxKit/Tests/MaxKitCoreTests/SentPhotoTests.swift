@@ -68,8 +68,10 @@ final class SentPhotoTests: XCTestCase {
         XCTAssertEqual(frames.map(\.origin), [
             CGPoint(x: 0, y: 0), CGPoint(x: 96, y: 0), CGPoint(x: 46, y: 126), CGPoint(x: 172, y: 126),
         ])
+        // At 215 pt the rows are 90, 120 and 120 + 6 + 44 = 170 wide, so
+        // the second row right-aligns 50 pt in, under the widest row.
         let narrow = sentPhotoFrames(sizes: photos, limit: 215, spacing: 6)
-        XCTAssertEqual(narrow[1].origin, CGPoint(x: 0, y: 126))
+        XCTAssertEqual(narrow[1].origin, CGPoint(x: 50, y: 126))
         XCTAssertTrue(sentPhotoFrames(sizes: [], limit: 216, spacing: 6).isEmpty)
     }
 
