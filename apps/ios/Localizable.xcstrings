@@ -963,6 +963,16 @@
         }
       }
     },
+    "Library" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kütüphane"
+          }
+        }
+      }
+    },
     "Live view" : {
       "localizations" : {
         "en" : {

@@ -141,18 +141,32 @@ private struct PaletteFixture {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// A titled chat with one seeded message: production listing
+    /// excludes chats with no persisted messages (the owner opened
+    /// but never sent), so an empty fixture chat would never reach
+    /// the palette rows these tests assert on.
     @MainActor
     func createChat(title: String) async throws -> String {
-        let url = E2EHarness.engineURL.appendingPathComponent("v1/conversations")
-        var request = URLRequest(url: url)
+        let data = try await post("v1/conversations", body: ["title": title])
+        let id = try JSONDecoder().decode(Chat.self, from: data).id
+        _ = try await post(
+            "v1/conversations/\(id)/messages",
+            body: ["text": "Seeded palette fixture message."]
+        )
+        return id
+    }
+
+    @MainActor
+    private func post(_ path: String, body: [String: String]) async throws -> Data {
+        var request = URLRequest(url: E2EHarness.engineURL.appendingPathComponent(path))
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(MaxdAPI.version, forHTTPHeaderField: MaxdAPI.versionHeader)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(["title": title])
+        request.httpBody = try JSONEncoder().encode(body)
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = try XCTUnwrap(response as? HTTPURLResponse).statusCode
         XCTAssertEqual(status, 201)
-        return try JSONDecoder().decode(Chat.self, from: data).id
+        return data
     }
 }

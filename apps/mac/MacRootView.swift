@@ -28,6 +28,7 @@ struct MacRootView: View {
     @State var ideasSession: IdeasSession?
     @State var schedulesSession: SchedulesSession?
     @State var approvalsSession: ApprovalsSession?
+    @State var librarySession: LibrarySession?
     /// The needs-you list behind the rail entry and its sheet.
     @State var needsYou: MacNeedsYouModel?
     @State var isNeedsYouPresented = false
@@ -429,6 +430,7 @@ struct MacRootView: View {
         ideasSession = nil
         schedulesSession = nil
         approvalsSession = nil
+        librarySession = nil
         memoryDocuments = nil
         sideChatList = nil
         // The palette's rows are the old connection's chats; after an

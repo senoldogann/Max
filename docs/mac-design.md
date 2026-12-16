@@ -224,7 +224,7 @@ tabs (the waiting count badged on Approvals), in this order:
    A double click on the picture or "Expand" opens the live viewer in its own window on the same
    shared streams, the panel's only expand path (the picture opens no sheet of its own); the
    viewer starts the picked stream at once. While this panel shows, the in-chat live card hides,
-   so the picture never shows twice. The segments carry VoiceOver labels and ⌥⌘1–4 shortcuts.
+   so the picture never shows twice. The segments carry VoiceOver labels and ⌥⌘1–5 shortcuts.
    Under the picture, while the browser source is picked and the engine lists the
    `browser_teach` feature, the browser-teach panel ("Teach a browser action") shows: start
    recording in a separate Chrome tab, stop, review the recorded steps, name and save the
@@ -233,6 +233,8 @@ tabs (the waiting count badged on Approvals), in this order:
    desktop source and for an engine without the feature.
 4. **Soul and Memory** (`fingerprint`): the same two compact document rows as the iOS
    profile, opening the document viewer sheet. The rose and olive colors are confined to the glyphs' tiles.
+5. **Library** (`shapes`): the files and photos from chats, newest first under day
+   headers, with All / Max made / You sent filter chips; a row opens its chat.
 
 The segment choice is remembered per window. The inspector is also where a run's live view
 appears when the owner asks from the menu bar, unchanged.
@@ -275,7 +277,7 @@ macOS standard density, as a floor under today's taller rows.
   segment, because creating and editing need the width — the same reason it is a sidebar
   destination today.
 - **Approvals, Permissions and Devices have no page.** Approvals live in the inspector;
-  Permissions and Devices live in Settings. Nothing unbuilt (Library/Spaces, channels) gets a
+  Permissions and Devices live in Settings. Nothing unbuilt (Spaces, channels) gets a
   rail icon or a page until it works end to end; the rail gains its icon with the screen.
 
 ## Search
@@ -432,7 +434,7 @@ use until steps 5 and 7 land; the scrim token is in use behind the overlay inspe
 Components: `AvatarView`, `Composer` (the 64 pt pill height and shadow on the Mac),
 `MessageBubble` (radius and text style as parameters), the MaxKit screens and sessions, and
 `AppearanceSettings` tokens. The Mac components, each in its own file under the 400-line rule:
-`MacRail`, `MacFloatingPill` (Chats and status), `MacChatListPanel`, and `MacInspector` with
+`MacRail`, `MacFloatingPill` (Chats and status), and `MacInspector` with
 its segment views. `MacPageFrame` (title, column, ellipsis), `MacSettingsCard` and
 `MacCommandPalette` do not exist yet (steps 5, 7 and 8). `MacRootView` is the frame that
 composes rail, column and inspector; `Destination` and `InspectorPanel` carry their cases,
