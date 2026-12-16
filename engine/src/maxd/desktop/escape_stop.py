@@ -13,11 +13,28 @@ from importlib import import_module
 from typing import cast
 
 from maxd.desktop.pointer_look import IDLE_SECONDS
-from maxd.desktop.stop_tap import CoreLoop, Readiness, mac_escape_tap
+from maxd.desktop.stop_tap import CoreLoop, Readiness, mac_borrowed_tap, mac_escape_tap
 
 type Receipt = tuple[int, tuple[str, ...]]
 _BOUND: ContextVar[tuple[EscapeStop, str] | None] = ContextVar("esc_bound", default=None)
 _LOG = logging.getLogger(__name__)
+
+
+class BorrowedInput:
+    """One HID dispatch lease. Record only whether it must yield."""
+
+    def __init__(self) -> None:
+        self.armed = False
+        self.closed = False
+        self.ended = threading.Event()
+        self.owner_returned = False
+
+    def active(self) -> bool:
+        return not self.closed and not self.ended.is_set()
+
+    def stop(self, owner_returned: bool) -> None:
+        self.owner_returned |= owner_returned
+        self.ended.set()
 
 
 class EscapeStop:
@@ -30,6 +47,10 @@ class EscapeStop:
         self._closing = False
         self._refresh = False
         self._native_armed = False
+        self._borrowed: BorrowedInput | None = None
+        self._borrow_checked = False
+        self._borrow_worker_ended = False
+        self._wake_borrow: Callable[[], None] = lambda: None
         self._readiness: Readiness = "unavailable"
 
     def _changed(self) -> None:
@@ -77,6 +98,28 @@ class EscapeStop:
                 del self._input[key]
                 self._changed()
 
+    @contextmanager
+    def borrow(self) -> Generator[BorrowedInput | None]:
+        lease = BorrowedInput()
+        with self._condition:
+            if self._borrowed is not None:
+                raise RuntimeError("The real pointer already has an input lease.")
+            self._borrowed = lease
+            self._borrow_checked = False
+            self._wake_borrow()
+            self._condition.notify_all()
+            self._condition.wait_for(
+                lambda: self._borrow_checked or self._closing or self._borrow_worker_ended, 0.1
+            )
+        try:
+            yield lease if lease.armed else None
+        finally:
+            with self._condition:
+                lease.closed = True
+                self._borrowed = None
+                self._wake_borrow()
+                self._condition.notify_all()
+
     def readiness(self) -> Readiness:
         with self._condition:
             if self._readiness == "needs_input_monitoring":
@@ -86,6 +129,8 @@ class EscapeStop:
 
     def _listen(self, deliver: Callable[[Receipt], object]) -> None:
         core = cast("CoreLoop", import_module("CoreFoundation"))
+        native_loop = core.CFRunLoopGetCurrent()
+        self._wake_borrow = lambda: core.CFRunLoopStop(native_loop)
         receipt: Receipt = (0, ())
 
         def stop() -> None:
@@ -95,8 +140,9 @@ class EscapeStop:
             return self.confirm(receipt)
 
         while not self._closing:
-            with mac_escape_tap(stop) as tap:
+            with mac_escape_tap(stop) as tap, mac_borrowed_tap() as hid:
                 tap.guard = allowed
+                previous_borrow: BorrowedInput | None = None
                 while not self._closing:
                     self._readiness = tap.readiness
                     new = self.scope()
@@ -108,8 +154,15 @@ class EscapeStop:
                         active = self.confirm(receipt) and tap.readiness == "ready"
                         tap.set_armed(active)
                         self._native_armed = active and tap.readiness == "ready"
+                        borrow = self._borrowed
+                        if borrow is not previous_borrow:
+                            hid.arm(None, None)
+                            if borrow is not None:
+                                borrow.armed = hid.arm(borrow.stop, borrow.active)
+                                self._borrow_checked = True
+                            previous_borrow = borrow
                         self._condition.notify_all()
-                    if active:
+                    if active or (borrow is not None and borrow.armed):
                         core.CFRunLoopRunInMode(core.kCFRunLoopDefaultMode, 0.02, True)
                     else:
                         with self._condition:
@@ -117,6 +170,7 @@ class EscapeStop:
                                 lambda: (
                                     self._closing
                                     or self._refresh
+                                    or self._borrowed is not previous_borrow  # noqa: B023
                                     or (tap.readiness == "ready" and bool(self.scope()[1]))
                                 )
                             )
@@ -153,6 +207,10 @@ class EscapeStop:
                 finally:
                     with self._condition:
                         self._native_armed = False
+                        self._wake_borrow = lambda: None
+                        if self._borrowed is not None:
+                            self._borrowed.stop(False)
+                        self._borrow_worker_ended = True
                         self._condition.notify_all()
 
             worker = threading.Thread(target=listen, name="esc-stop", daemon=True)
@@ -183,6 +241,11 @@ def input_scope() -> AbstractContextManager[None]:
 def silence_escape() -> AbstractContextManager[None]:
     bound = _BOUND.get()
     return nullcontext() if bound is None else bound[0].input(None)
+
+
+def borrowed_input() -> AbstractContextManager[BorrowedInput | None]:
+    bound = _BOUND.get()
+    return nullcontext(None) if bound is None else bound[0].borrow()
 
 
 bound_input = _BOUND.get
