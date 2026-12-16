@@ -219,6 +219,17 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     title: "Sony XM5", subtitle: "Sony", price: "$299", url: "https://shop.example/1"
                 )
             }
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<office_file>.open_path":
+            // MessageItemOut decodes open_path as optional (task 889), so a
+            // card from an engine that predates it has no verified path and
+            // its buttons stay disabled.
+            return {
+                let json = #"{"id":"c","type":"office_file","fallback":"f","name":"Book.xlsx","#
+                    + #""format":"xlsx","action":"appended","summary":"2 sheets","#
+                    + #""size_bytes":2048,"path":"~/Book.xlsx"}"#
+                let row = try JSONDecoder().decode(MessageItemOut.self, from: Data(json.utf8))
+                return row.openPath == nil && row.path == "~/Book.xlsx"
+            }
         case "GET /v1/version response 200.message_source":
             // Task 698 reads message_source to gate the send's source
             // and the instant-commands switch; an engine without it
