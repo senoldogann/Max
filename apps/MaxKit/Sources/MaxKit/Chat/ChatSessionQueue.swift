@@ -255,7 +255,7 @@ extension ChatSession {
             conversationID: conversationID, text: text,
             date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
             spokenLanguage: spokenLanguage, dictated: draftIsDictated, slash: slash,
-            replyTarget: target, location: location, source: declared
+            replyTarget: target, source: declared, location: location
         )
         post.attachments = attachments
         return post

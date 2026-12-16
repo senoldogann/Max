@@ -201,6 +201,20 @@ def _stored(fixture: PolicyFixture, run_id: str, conversation_id: str) -> dict[s
     }
 
 
+async def _approve_cards(fixture: PolicyFixture) -> None:
+    """Answer every approval card Allow, as the owner would.
+
+    Main asks for every ``desktop_act`` once the chat holds a look's
+    text, and a chord's own look comes first, so the chord reaches the
+    desktop only after the owner allows its card (task 698 merge with
+    #558).
+    """
+    while True:
+        for card in fixture.store.list(["pending"], 10):
+            fixture.broker.decide(card.id, True, fixture.device_id, None)
+        await asyncio.sleep(0.01)
+
+
 def _golden(
     tmp_path: Path,
     blocked: bool,
@@ -269,17 +283,26 @@ def _golden(
                             else None,
                         )
                         provider = _NeverProvider() if instant else _CliProvider()
-                        await execute_run(
-                            fixture.settings,
-                            provider,
-                            fixture.broker,
-                            record,
-                            plan,
-                            None,
-                            None,
-                            True,
-                            finish_existing_run,
+                        owner = (
+                            asyncio.create_task(_approve_cards(fixture))
+                            if intent is not None
+                            else None
                         )
+                        try:
+                            await execute_run(
+                                fixture.settings,
+                                provider,
+                                fixture.broker,
+                                record,
+                                plan,
+                                None,
+                                None,
+                                True,
+                                finish_existing_run,
+                            )
+                        finally:
+                            if owner is not None:
+                                owner.cancel()
                         stored.append(_stored(fixture, record.id, conversation.id))
                     if intent is None:
                         assert stored[0] == stored[1]
