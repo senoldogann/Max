@@ -45,11 +45,9 @@ extension ChatSession {
     }
 
     /// The catch-up when a reply stream ends with nothing left to follow.
-    /// The stream's own run moved the token, so the token read here becomes
-    /// the baseline, and the transcript is replaced only when the stored
-    /// chat holds a message the screen lacks, such as one the other device
-    /// queued meanwhile. The streamed reply otherwise stays as it is,
-    /// instead of being swapped for its stored copy after every reply.
+    /// A remote edit can retain the owner's id, replace its run and cut
+    /// the tail without adding any rows. Reconcile that snapshot before
+    /// accepting the token, but leave an equivalent streamed reply alone.
     func catchUpAfterStream(id: String) async {
         guard !isDiscarded, engineServesChangeToken, connectionState == .live,
             !isReadOnly, !changePollInFlight, !isBusyWithOwnChange,
@@ -57,12 +55,22 @@ extension ChatSession {
         else { return }
         changePollInFlight = true
         defer { changePollInFlight = false }
-        guard let token = await fetchChangeToken(id: id), !isDiscarded, conversationID == id else { return }
-        changeBaseline = ChangeBaseline(conversationID: id, token: token)
-        guard let stored = await fetchStoredMessages(id: id),
-            storedChatAddsToScreen(stored: stored, shown: transcript.messages)
+        guard let token = await fetchChangeToken(id: id), !isBusyWithOwnChange,
+            let stored = await fetchStoredMessages(id: id)
         else { return }
-        applyChangedMessages(stored)
+        let local = unacceptedMessageIDs
+        var shown = transcript.messages
+        if !local.isEmpty { shown.removeAll { local.contains($0.id) } }
+        // A failed stream may leave a local partial answer with no stored
+        // counterpart. It is not a deleted tail; still check its owner.
+        if shown.count > stored.count, let last = shown.last, last.role == .assistant,
+            last.runID == nil, last.id == transcript.completedReplyID {
+            shown.removeLast()
+        }
+        if storedChatAddsToScreen(stored: stored, shown: shown) {
+            applyChangedMessages(stored)
+        }
+        changeBaseline = ChangeBaseline(conversationID: id, token: token)
     }
 
     /// The open chat's change token, or nil when the fetch failed. A 404
@@ -70,9 +78,12 @@ extension ChatSession {
     /// nothing here, because the version poll owns the connection state and
     /// the next tick retries.
     private func fetchChangeToken(id: String) async -> String? {
+        let ticket = continuingTicket(for: id)
         do {
-            return try await client.conversationChange(id: id).changeToken
+            let token = try await client.conversationChange(id: id).changeToken
+            return applies(ticket) ? token : nil
         } catch {
+            guard applies(ticket) else { return nil }
             if chatLoadFailure(for: error) == .gone {
                 await leaveDeletedConversation(id)
             } else {
@@ -89,14 +100,19 @@ extension ChatSession {
     /// changing the chat meanwhile. Nil forgets the baseline, so the next
     /// poll reloads instead of waiting for another change.
     private func fetchStoredMessages(id: String) async -> [ChatMessage]? {
+        let ticket = continuingTicket(for: id)
+        // A post can start and finish during the read. Its newly accepted
+        // message is not a tail removed by another device.
+        let before = transcript.messages
         do {
-            let stored = try await client.messages(conversationID: id).map(chatMessage(from:))
-            guard !isDiscarded, conversationID == id, !isBusyWithOwnChange else {
+            let stored = try await client.messages(conversationID: id)
+            guard applies(ticket), !isBusyWithOwnChange, before == transcript.messages else {
                 changeBaseline = nil
                 return nil
             }
-            return stored
+            return try chatMessages(from: stored)
         } catch {
+            guard applies(ticket) else { return nil }
             changeBaseline = nil
             if chatLoadFailure(for: error) == .gone {
                 await leaveDeletedConversation(id)
@@ -139,25 +155,20 @@ struct ChangeBaseline: Equatable {
     let token: String
 }
 
-/// Whether the stored chat holds a message the screen does not show: an
-/// owner message it lacks, or a reply to a run it shows no reply for. A
-/// streamed reply has its own id on screen, so a stored reply to a run the
-/// screen already answered is not new.
+/// Compare the ordered, accepted transcript in both directions. A streamed
+/// reply has a local id and no run id: it stands for the saved reply only
+/// under the same owner run and with the same text. Local presentation
+/// state and timestamps need not match the stored copy.
 func storedChatAddsToScreen(stored: [ChatMessage], shown: [ChatMessage]) -> Bool {
-    let shownIDs = Set(shown.map(\.id))
-    return stored.contains { message in
-        guard !shownIDs.contains(message.id) else { return false }
-        guard message.role == .assistant, let runID = message.runID else { return true }
-        return !showsReply(toRun: runID, in: shown)
+    guard stored.count == shown.count else { return true }
+    var ownerRun: String?
+    for (saved, visible) in zip(stored, shown) {
+        guard saved.role == visible.role, saved.text == visible.text else { return true }
+        if saved.role == .owner { ownerRun = saved.runID }
+        if saved.id == visible.id && saved.runID == visible.runID { continue }
+        guard saved.role == .assistant, let ownerRun, saved.runID == ownerRun,
+            visible.runID == nil
+        else { return true }
     }
-}
-
-/// Whether the screen shows a reply to this run: an assistant message
-/// after the owner message that started it, before the next owner message.
-func showsReply(toRun runID: String, in shown: [ChatMessage]) -> Bool {
-    guard let owner = shown.firstIndex(where: { $0.role == .owner && $0.runID == runID })
-    else { return false }
-    let rest = shown[(owner + 1)...]
-    let end = rest.firstIndex(where: { $0.role == .owner }) ?? shown.endIndex
-    return shown[(owner + 1)..<end].contains { $0.role == .assistant }
+    return false
 }
