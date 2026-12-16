@@ -63,12 +63,7 @@ from maxd.providers.claude_cli.names import (
     TOOL_SEARCH_TOOL,
 )
 from maxd.providers.claude_cli.recovery_steps import RecoverySteps
-from maxd.providers.claude_cli.retry import (
-    Emission,
-    align_leading_whitespace,
-    plan_emission,
-    plan_final_emission,
-)
+from maxd.providers.claude_cli.retry import Emission, plan_emission, plan_final_emission
 
 __all__ = [
     "MCP_TOKEN_ENV",
@@ -239,9 +234,8 @@ class ReplyStream:
                 result = line.get("result")
                 if not isinstance(result, str) or not result:
                     return events
-                aligned = align_leading_whitespace(self._emitted_text, result)
                 return [
-                    *self._emit_planned(plan_final_emission(self._emitted_text, aligned)),
+                    *self._emit_planned(plan_final_emission(self._emitted_text, result)),
                     *events,
                 ]
             case _:
