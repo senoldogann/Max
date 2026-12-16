@@ -30,7 +30,12 @@ mutate engine state:
    test keeps the short window, so a long one there fails it instead of
    hiding an expiry regression. The Mac act window also runs the menu bar
    status test (task 446), which needs one waiting approval to see the
-   needs-you state.
+   needs-you state. The Mac waiting-approval phase follows on the same
+   fixture, on a fresh maxd, with the longest window (`600`): the script seeds a one-off
+   `ask_risky` schedule naming the scripted provider, waits until its
+   run pends on an approval, then runs
+   `testWaitingScheduledRunRowOpensApprovals` alone with
+   `MAX_E2E_WAITING_APPROVAL=1`.
 3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
@@ -148,6 +153,13 @@ holds the findings read from that artifact.
 The tour needs Automation Mode, like the other Mac UI tests, and 8770/8771 free.
 No Mac UI test runs on the owner's Mac: CI only.
 
+`apps/scripts/ios-screen-tour.sh` is the iOS mirror (task 299): pairing, the
+chat, a long chat at its bottom, the keyboard up, the drawer, Feed, Ideas,
+Goals, the profile sheet's five segments, the schedule editor and Settings,
+light and dark, Turkish and English, exported by the same script into
+`UI_TEST_ARTIFACTS_DIR/ios-screen-tour` and uploaded by the `ui tests (ios)`
+job as the `ios-screen-tour` artifact, pass or fail.
+
 ## What a failed phase keeps
 
 A failed phase keeps what explains it in `UI_TEST_ARTIFACTS_DIR/<phase>`
@@ -240,7 +252,7 @@ TEST_RUNNER_MAX_DATA_DIR="$data_dir" xcodebuild test \
 Stop maxd afterwards with `kill %1`. Without `MAX_DATA_DIR` every test
 skips instead of failing.
 
-The fixture scripts eight identical reply turns, because each chat send
+The fixture scripts twelve identical reply turns, because each chat send
 consumes one turn and both platforms may share one maxd. The reply text
 must match `E2EHarness.defaultReplyText`; override it per run with
 `TEST_RUNNER_MAX_E2E_REPLY_TEXT` when using a different script.
@@ -249,7 +261,7 @@ must match `E2EHarness.defaultReplyText`; override it per run with
 
 `continueAfterFailure = false` does not stop a Swift async test, so the
 shared flows (`RecoverFlow`, `PermissionFlow`, `MessagePictureFlow`,
-`ReplyBubblesFlow`) and the harness steps they take check through
+`ReplyBubblesFlow`, `ReplyGestureFlow`) and the harness steps they take check through
 `check(_:_:)` and `checkEqual(_:_:_:)` in `shared/FlowCheck.swift`
 instead of `XCTAssert…` (task 476). A failed check records the XCTest
 failure at its own line and throws `FlowStopped`, which ends the flow and
@@ -283,8 +295,9 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   button plus the empty state or a row; a failed load shows an error line
   instead and fails the test).
 - `testWaitingScheduledRunRowOpensApprovals` — taps a waiting scheduled
-  run's activity row and asserts the Onaylar panel opens on its pending
-  section. Guarded, see below.
+  run's activity row (`activity-row-approval`) and asserts the Onaylar
+  panel opens on its pending section. It runs in the waiting-approval
+  phase above and skips without `MAX_E2E_WAITING_APPROVAL=1`.
 
 Mac approvals (`MaxMacApprovalUITests`; fixture
 `fixtures/approvals.json`, every turn asks through the real approval
@@ -486,15 +499,14 @@ so the phase needs a fresh maxd on the chat fixture per platform;
 
 ## Known limits
 
-- These tests were written on Linux and have not run under Xcode yet; the
-  first Mac/CI run is the proof. CI wiring (`apps.yml`) is a separate
-  slice, after the targets run green on a Mac.
 - The waiting-approval test is guarded by `MAX_E2E_WAITING_APPROVAL=1`
-  (pass `TEST_RUNNER_MAX_E2E_WAITING_APPROVAL=1`). Seeding a scheduled run
-  that waits on an approval needs engine support that does not exist yet,
-  so the test skips unless the runner arranged that state itself. The row
-  it taps is matched by the engine's English waiting detail ("Waiting for
-  your approval: …"), which is not localized.
+  (pass `TEST_RUNNER_MAX_E2E_WAITING_APPROVAL=1`); `run-ui-tests.sh`
+  arranges that state in its waiting-approval phase. By hand, the seed
+  is a one-off `ask_risky` schedule that names `provider: "scripted"`
+  explicitly — a create body that omits the provider is refused while
+  maxd runs the scripted provider, because a schedule left to follow
+  settings could never run there. The row the test taps is matched by
+  accessibility identifier, never by its waiting detail text.
 - The ideas tests are guarded by `MAX_E2E_IDEAS=1`
   (`TEST_RUNNER_MAX_E2E_IDEAS=1`) and need a fresh maxd running
   `fixtures/ideas.json`; `run-ui-tests.sh` arranges that per platform.
@@ -535,6 +547,23 @@ so the phase needs a fresh maxd on the chat fixture per platform;
   text, so a sidebar preview of the same reply also satisfies it. A stale
   cached history containing the identical reply text could satisfy it too;
   use a fresh data directory (as above) to avoid that.
+
+### Matched chat cadence (task 600)
+
+On an isolated test Mac, run `MAX_UI_CADENCE_ONLY=1 apps/scripts/run-ui-tests.sh`
+(both platforms; add `mac` or `ios` for one). The optional phase starts its own
+scripted maxd; no signed-in model or page navigation is run. Read
+`cadence-results/chat-cadence-{mac,ios}.json` in the UI test artifact directory.
+Only the bounded JSON attachment is exported on success, not the result bundle.
+Failed runs retain the existing failure evidence. No metric is written into the repo.
+
+For each of short reply, browser work and approval, time starts just before the
+Send control is pressed and ends when the corresponding UI feedback is visible.
+The times include UI automation observation overhead. Counts are visible owner
+and assistant bubbles plus the instrumented typing, browser and approval rows.
+The approval phase measures a specific older row before and after the test engine
+resolves the approval; a lost anchor is recorded rather than scrolled back into view.
+These are baseline observations, not latency or scroll-improvement thresholds.
 
 ## Reply timing baseline (Task 600, opt-in)
 

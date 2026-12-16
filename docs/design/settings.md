@@ -4,8 +4,8 @@ Part of [Max design language](../design.md).
 
 ## Screens and components
 
-- **Settings:** sheet with a `groupedBackground` page, a centered title and a close circle (`groupedSurface` fill,
-  hairline `groupedSeparator` border); `groupedSurface` cards 24 pt apart, 52 pt rows (at least the 44 pt touch
+- **Settings:** sheet with a `groupedBackground` page, a centered title and a glass close circle (falling
+  back to `groupedSurface` with a hairline `groupedSeparator` border); `groupedSurface` cards 24 pt apart, 52 pt rows (at least the 44 pt touch
   target; a row with a subtitle adds 8 pt above and below), a 24 pt leading outline icon with a 12 pt gap, so labels
   start 52 pt from the card's edge, a `body` label, and a 20 pt `textSecondary` `chevron-right` on rows that push a
   page (a row that opens a sheet has none). Dividers are hairlines inset 16 pt on both sides. A destructive action
@@ -24,6 +24,10 @@ Part of [Max design language](../design.md).
   Permissions lists the policy rows (category title over a one-line description, the choice in a pop-up), one
   footer that explains Default, then the grants with a status word beside a colored dot (green granted,
   destructive not granted, no dot when not asked).
+  Approvals lists the past decisions on their own, newest first, in one grouped card: the connector or
+  app icon tile, the localized question, the site or app it touched, and a status dot with
+  "status · time"; it decides nothing, and the waiting approvals stay in the profile segment (the
+  inspector on the Mac).
   Dictation lists the languages this iPhone's Speech models dictate in, each named in its own language, with an
   accent check on the current one, and a footer saying the speech becomes text on the device. The list is the
   device's own, so it is longer than the Mac's two-language picker; the choice is stored per device.

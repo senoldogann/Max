@@ -19,6 +19,16 @@ Everything else Max knows (which provider, which model, the tailnet address) is 
 page says so in one sentence: the work the owner asks for goes to the model they chose, and nothing else
 leaves the Mac.
 
+## Location on a turn (task 460)
+
+The same screen carries the location opt-in, off by default and stored in the engine
+(`GET`/`PUT /v1/turn-location`, behind the `turn_location` feature), so either app controls it.
+While it is on, a message sent from the iPhone carries its approximate location: reduced
+accuracy, rounded to two decimals on the phone and again in the engine before storage, shown
+as a chip on that turn, and passed to the run as a data line, never an instruction. Messages
+sent from the Mac carry none. Erasing Max deletes the stored locations with their messages
+and turns the opt-in off.
+
 ## `GET /v1/privacy`
 
 Device-authenticated, both listeners, `Cache-Control: no-store`. Answers one object of integers:
@@ -93,7 +103,7 @@ the engine, in this order:
    as this commits, not after the files,
 4. deletes the rows in `secret_requests`, `run_resumes`, `skill_proposals`, `skill_invocations`,
    `skill_revisions`, `saved_skills`, `memory_changes`, `memory_tombstones`, `approvals`,
-   `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`,
+   `permission_site_rules`, `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`,
    `mail_draft_replies`, `mail_drafts`, `mail_reply_mark`, `media` (fetched card pictures), `messages`, `runs`,
    `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
    order, in the same transaction, under `secure_delete`, and resets the permission policy to Inherit in
@@ -102,7 +112,7 @@ the engine, in this order:
 5. VACUUMs the store and truncates its WAL once, without waiting on readers, so no erased text stays in
    freed pages or old WAL frames; when either could not finish, `maxd.sqlite3` is named in
    `failed_paths`, because text may remain until the next checkpoint,
-6. deletes `ideas.json`, `memory-backups/`, `reports/`, `backups/`, `chrome-profile/`, `attachments/`,
+6. deletes `ideas.json`, `memory-backups/`, `reports/`, `health/`, `backups/`, `chrome-profile/`, `attachments/`,
    `artifacts/` (the card pictures' files), `runs/`, `workspace/`, `browser-actions/`, `browser-tabs.json`, every `database-replaced-*/` (the
    installer's copy of the old store), `SOUL.md` and `MEMORY.md`, the temp copies a crashed write of
    those or of `ideas.json` left (`.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`), plus any stale

@@ -20,7 +20,7 @@ def _final_status(code: ErrorCode) -> FinalStatus:
     basedpyright error here, not a silent ``failed`` in the owner's file.
     """
     match code:
-        case "timed_out":
+        case "timed_out" | "owner_hold_expired":
             return "timed_out"
         case "interrupted":
             return "cancelled"
@@ -83,14 +83,19 @@ def _duration_between(created_at: object, finished_at: object) -> float:
 
 
 def provider_call(
-    provider: str, run_id: str, duration_ms: float, code: ErrorCode | None
+    provider: str,
+    run_id: str,
+    duration_ms: float,
+    code: ErrorCode | None,
+    ttft_ms: int | None,
 ) -> ProviderCall:
     """The line for one provider stream.
 
     The stream reports neither an HTTP status nor token counts, so those fields
     stay empty, and the model is ``custom`` because the stream does not name it.
+    ``ttft_ms`` is the provider's measured first-token time, when it gave one.
     """
-    return ProviderCall(run_id, provider, "custom", duration_ms, None, code, None, None)
+    return ProviderCall(run_id, provider, "custom", duration_ms, None, code, None, None, ttft_ms)
 
 
 def run_finalized(run_id: str, event: Done | Error, duration_ms: float) -> RunFinalized:

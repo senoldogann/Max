@@ -33,7 +33,6 @@ from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ApprovalMode, ScheduleSpec
-from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, RunStore, connect
 from maxd.store.approvals import ApprovalStore
@@ -44,6 +43,7 @@ from support.queue_errors import BrokenHistoryReads
 from support.run_lifecycle import DUE as _DUE
 from support.run_lifecycle import NOW as _NOW
 from support.run_lifecycle import desktop_ready as _desktop_ready
+from support.run_lifecycle import due_clock
 from support.run_lifecycle import limits as _limits
 from support.run_lifecycle import terminal_events as _terminal_events
 from support.stopping_driver import StoppingDriver
@@ -64,7 +64,9 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
             settings.database_path, MessageRun(chat.id, "save twice", "scripted", mode, None)
         )
         assert record is not None
-        run = RunContext(record.id, mode, None, record.conversation_id, ConversationTaint(False))
+        run = RunContext(
+            record.id, mode, None, record.require_conversation_id(), ConversationTaint(False)
+        )
         tokens = RunTokens()
         token = tokens.mint(run)
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
@@ -178,7 +180,7 @@ def test_a_failing_history_build_marks_the_scheduled_run_error(
             None,
             broker,
             _limits(60, 60),
-            SystemClock().now,
+            due_clock(),
             None,
             disabled_keep_awake(),
         )

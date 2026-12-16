@@ -1,0 +1,20 @@
+{
+  "name": "find_help",
+  "description": "Find existing Max tools for a need. Returns matching names and descriptions only; load the chosen tool's schema before calling it. Usual permissions still apply.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "need": {
+        "maxLength": 300,
+        "minLength": 3,
+        "title": "Need",
+        "type": "string"
+      }
+    },
+    "required": [
+      "need"
+    ],
+    "title": "_Need",
+    "type": "object"
+  }
+}

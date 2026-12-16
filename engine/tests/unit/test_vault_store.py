@@ -381,6 +381,120 @@ def test_fake_helper_covers_version_upsert_and_limits() -> None:
     asyncio.run(scenario())
 
 
+class _DeleteToggleFake(FakeVaultHelper):
+    """Delete fails while ``fail_delete`` is set, then works again."""
+
+    def __init__(self) -> None:
+        super().__init__(protocol_version=1)
+        self.fail_delete = False
+
+    async def delete(self, account: str) -> None:
+        if self.fail_delete:
+            self.calls.append(("delete", account))
+            raise VaultNotFoundError("no Keychain item exists for this vault entry")
+        await super().delete(account)
+
+
+def test_reconcile_removes_a_staged_item_a_crash_left_behind(
+    store: tuple[VaultStore, FakeVaultHelper],
+) -> None:
+    """Task 427: crash between the Keychain put and the row insert."""
+    vault, helper = store
+
+    async def scenario() -> None:
+        await vault.stage(
+            kind="password",
+            label="Example",
+            blob=_BLOB,
+            host="example.com",
+            username_hint=None,
+            card_brand=None,
+            card_last4=None,
+            source="owner",
+            now=_NOW,
+        )
+        assert len(await helper.list()) == 1
+        await vault.reconcile()
+        assert await helper.list() == []
+        assert await vault.list_entries() == []
+
+    asyncio.run(scenario())
+
+
+def test_reconcile_finishes_a_delete_a_crash_left_behind(tmp_path: Path) -> None:
+    """Task 427: crash between the item delete and the row delete."""
+    database_path = tmp_path / "vault.db"
+    initialize_database(database_path)
+    helper = _DeleteToggleFake()
+    vault = VaultStore(database_path, helper)
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        # The item goes, then the process dies before the row does: the
+        # journaled delete intent is all that remains to replay.
+        helper.drop(entry.keychain_account)
+        helper.fail_delete = True
+        with pytest.raises(VaultNotFoundError):
+            await vault.delete(entry.id)
+        assert [row.id for row in await vault.list_entries()] == [entry.id]
+        helper.fail_delete = False
+        await vault.reconcile()
+        assert await vault.list_entries() == []
+        assert await helper.list() == []
+
+    asyncio.run(scenario())
+
+
+def test_reconcile_deletes_nothing_while_the_helper_is_unavailable(
+    store: tuple[VaultStore, FakeVaultHelper],
+) -> None:
+    """Task 427: a locked or missing helper must not lose the journal."""
+    vault, helper = store
+
+    async def scenario() -> None:
+        await vault.stage(
+            kind="password",
+            label="Example",
+            blob=_BLOB,
+            host="example.com",
+            username_hint=None,
+            card_brand=None,
+            card_last4=None,
+            source="owner",
+            now=_NOW,
+        )
+        unavailable = VaultStore(vault.database_path, FakeVaultHelper(protocol_version=2))
+        await unavailable.reconcile()
+        assert len(await helper.list()) == 1
+        await vault.reconcile()
+        assert await helper.list() == []
+
+    asyncio.run(scenario())
+
+
+def test_reconcile_keeps_a_row_without_its_item_when_nothing_was_journaled(
+    store: tuple[VaultStore, FakeVaultHelper],
+) -> None:
+    """Task 427: external Keychain loss stays fail-closed and visible."""
+    vault, helper = store
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        await helper.put("someone_elses_account", _BLOB)
+        helper.drop(entry.keychain_account)
+        await vault.reconcile()
+        assert [row.id for row in await vault.list_entries()] == [entry.id]
+        assert await helper.list() == ["someone_elses_account"]
+        with pytest.raises(VaultEntryMissingError):
+            await vault.get(entry.id)
+
+    asyncio.run(scenario())
+
+
 def test_get_refuses_a_read_begun_before_an_erase(
     store: tuple[VaultStore, FakeVaultHelper], caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -388,7 +502,6 @@ def test_get_refuses_a_read_begun_before_an_erase(
     the secret anyway; the stale generation must refuse before the
     helper is touched, log one safe line, and a fresh capture after
     the erase must work again."""
-
     vault, helper = store
 
     async def scenario() -> None:
@@ -415,6 +528,67 @@ def test_get_refuses_a_read_begun_before_an_erase(
         found, blob = await vault.get(entry.id, read_at=ERASE_GENERATION.current())
         assert (found, blob) == (entry, _BLOB)
         assert await vault.get(entry.id) == (entry, _BLOB)
+
+    asyncio.run(scenario())
+
+
+def test_duplicate_cleanup_failure_still_surfaces_the_duplicate(tmp_path: Path) -> None:
+    """Task 427: a failed cleanup delete must not mask the duplicate."""
+    database_path = tmp_path / "vault.db"
+    initialize_database(database_path)
+    helper = _DeleteToggleFake()
+    vault = VaultStore(database_path, helper)
+
+    async def scenario() -> None:
+        first = await _create_password(
+            vault, label="One", host="example.com", username_hint="owner", now=_NOW
+        )
+        helper.fail_delete = True
+        with pytest.raises(VaultDuplicateEntryError):
+            await _create_password(
+                vault, label="Two", host="example.com", username_hint="owner", now=_NOW
+            )
+        helper.fail_delete = False
+        await vault.reconcile()
+        assert await helper.list() == [first.keychain_account]
+        assert [row.id for row in await vault.list_entries()] == [first.id]
+
+    asyncio.run(scenario())
+
+
+def test_reconcile_removes_a_replaced_item_left_by_a_failed_delete(
+    tmp_path: Path,
+) -> None:
+    """Task 427: the replaced login's item goes at the next start."""
+    database_path = tmp_path / "vault.db"
+    initialize_database(database_path)
+    helper = _DeleteToggleFake()
+    vault = VaultStore(database_path, helper)
+
+    async def scenario() -> None:
+        first = await _create_password(
+            vault, label="One", host="example.com", username_hint="owner", now=_NOW
+        )
+        second = await vault.stage(
+            kind="password",
+            label="Two",
+            blob=_BLOB,
+            host="example.com",
+            username_hint="owner",
+            card_brand=None,
+            card_last4=None,
+            source="owner",
+            now=_NOW_LATER,
+        )
+        helper.fail_delete = True
+        await vault.commit(second, replacing=first)
+        assert sorted(await helper.list()) == sorted(
+            [first.keychain_account, second.keychain_account]
+        )
+        helper.fail_delete = False
+        await vault.reconcile()
+        assert await helper.list() == [second.keychain_account]
+        assert [row.id for row in await vault.list_entries()] == [second.id]
 
     asyncio.run(scenario())
 
