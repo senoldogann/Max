@@ -27,10 +27,13 @@ private struct RenameConversationRequest: Encodable {
     var title: String
 }
 
-private struct ApprovalDecisionRequest: Encodable {
+/// The decision body. Nil fields send nothing at all: a device with
+/// no proof key decides by bearer, and `scope` rides only an allow on
+/// a card that offered it (`approvalDecisionScope`, task 392), so a
+/// decision against an older engine is byte-identical to before.
+struct ApprovalDecisionRequest: Encodable, Equatable {
     var allow: Bool
-    /// Nil sends no field at all: a device with no proof key decides
-    /// by bearer, and maxd asks for proof only when it has one.
+    var scope: ApprovalScope?
     var proof: DeviceProof?
     /// True only, never false: the key is absent unless the owner
     /// chose always-allow for the offered site and the engine listed
@@ -41,6 +44,7 @@ private struct ApprovalDecisionRequest: Encodable {
 
     enum CodingKeys: String, CodingKey {
         case allow
+        case scope
         case proof
         case alwaysAllowSite = "always_allow_site"
     }
@@ -271,7 +275,7 @@ public actor MaxClient {
         )
     }
 
-    /// The conversations, newest activity first.
+    /// The conversations, pinned first, then newest activity.
     ///
     /// A non-empty `query` filters by the title and the message text, without regard
     /// to case; nil or a blank query is the whole list.
@@ -286,6 +290,12 @@ public actor MaxClient {
         try await perform(
             .patch, path: "v1/conversations/\(id)", body: RenameConversationRequest(title: title)
         )
+    }
+
+    /// Sends the pin field only to an engine that advertises it.
+    func setPinned(id: String, pinned: Bool, engine: VersionOut) async throws -> ConversationOut {
+        try engine.require(.conversationPinning)
+        return try await perform(.patch, path: "v1/conversations/\(id)", body: ["pinned": pinned])
     }
 
     /// Deletes one conversation and everything that belongs to it. maxd
@@ -399,7 +409,7 @@ public actor MaxClient {
     /// (task 246): it is encoded only when true and `engine` lists the
     /// `always_allow_site` feature, and the key is absent otherwise.
     public func decideApproval(
-        id: String, allow: Bool, proof: DeviceProof?,
+        id: String, allow: Bool, scope: ApprovalScope? = nil, proof: DeviceProof?,
         alwaysAllowSite: Bool = false, engine: VersionOut? = nil,
         timeout: TimeInterval? = nil
     ) async throws -> Approval {
@@ -408,7 +418,8 @@ public actor MaxClient {
             .post,
             path: "v1/approvals/\(id)/decision",
             body: ApprovalDecisionRequest(
-                allow: allow, proof: proof, alwaysAllowSite: guarded ? true : nil
+                allow: allow, scope: scope, proof: proof,
+                alwaysAllowSite: guarded ? true : nil
             ),
             headers: [:], timeout: timeout
         )

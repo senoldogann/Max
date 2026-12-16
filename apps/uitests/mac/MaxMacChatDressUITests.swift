@@ -39,8 +39,8 @@ final class MaxMacChatDressUITests: XCTestCase {
             "hover copy never became hittable after hovering the reply")
 
         // The ellipsis menu stands beside copy, holding the rest. A SwiftUI
-        // borderless-button Menu is a menu button on macOS, not a button.
-        let menus = app.menuButtons.matching(identifier: "chat-message-hover-menu")
+        // Menu may expose either a button or a menu button depending on its style.
+        let menus = app.descendants(matching: .any).matching(identifier: "chat-message-hover-menu")
         XCTAssertTrue(
             menus.firstMatch.waitForExistence(timeout: 5),
             "hover ellipsis menu missing beside copy")
