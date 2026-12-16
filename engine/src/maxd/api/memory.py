@@ -3,13 +3,14 @@
 import asyncio
 import logging
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from maxd.erase_generation import ERASE_GENERATION
-from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
+from maxd.memory import IDENTITY_MAX_BYTES, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.files import (
     MemoryChangedError,
     MemoryFile,
@@ -56,11 +57,20 @@ def _validate(file: MemoryFile, content: str) -> None:
         raise HTTPException(422, "Use valid UTF-8 text.", headers=_PRIVATE) from error
     if max(submitted, normalized) > _MAX_DOCUMENT_BYTES:
         raise HTTPException(413, "The file must be at most 64 KB.", headers=_PRIVATE)
-    if file == "soul" and not content.strip():
-        raise HTTPException(422, "SOUL.md cannot be empty.", headers=_PRIVATE)
+    if file == "identity" and max(submitted, normalized) > IDENTITY_MAX_BYTES:
+        # IDENTITY.md rides in every prompt, so it has its own cap (review-423).
+        raise HTTPException(413, "IDENTITY.md must be at most 8 KB.", headers=_PRIVATE)
+    if file in ("identity", "soul") and not content.strip():
+        name = "IDENTITY.md" if file == "identity" else "SOUL.md"
+        raise HTTPException(422, f"{name} cannot be empty.", headers=_PRIVATE)
 
 
-def register_memory(router: APIRouter, files: MemoryFiles, writer: MemoryWriter) -> None:
+def register_memory(
+    router: APIRouter,
+    files: MemoryFiles,
+    writer: MemoryWriter,
+    on_memory_saved: Callable[[int], None] | None,
+) -> None:
     # The one writer the app built over the real database path; a
     # second writer on a hard-coded file name would split history.
 
@@ -94,4 +104,16 @@ def register_memory(router: APIRouter, files: MemoryFiles, writer: MemoryWriter)
         except (OSError, UnicodeDecodeError, sqlite3.Error) as error:
             raise HTTPException(500, "The file could not be saved.", headers=_PRIVATE) from error
         _LOG.info("owner_memory_edited", extra={"file": file, "bytes": document.bytes})
+        if file == "memory" and on_memory_saved is not None:
+            # On the loop, after the save committed: an oversized owner
+            # save schedules the tidy recheck itself (task 779) instead
+            # of waiting for the next agent append. A listener failure
+            # never fails the save that already landed.
+            try:
+                on_memory_saved(document.bytes)
+            except Exception as error:
+                _LOG.warning(
+                    "owner_memory_saved_notification_failed",
+                    extra={"error": type(error).__name__},
+                )
         return document

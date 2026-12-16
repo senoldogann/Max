@@ -6,13 +6,13 @@ from typing import Literal, cast
 import httpx
 
 from maxd.json_types import JsonObject, JsonValue
-from maxd.model_choice import valid_model
+from maxd.model_choice import EFFORTS, Effort, valid_model
 
-EffortLevel = Literal["default", "low", "medium", "high", "xhigh", "max"]
+EffortLevel = Effort
 ModelHint = Literal["strongest", "balanced", "fastest"]
 _GO = "opencode-go"
 GO_MODELS_URL = "https://opencode.ai/inference/go/openai/v1/models"
-_FULL: tuple[EffortLevel, ...] = ("default", "low", "medium", "high", "xhigh", "max")
+_FULL: tuple[EffortLevel, ...] = EFFORTS
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,11 +28,11 @@ class ProviderModelsUnavailable(RuntimeError):
         super().__init__(f"{provider} could not list its models: {reason}")
 
 
-#: Pinned to Claude Code CLI 2.1: alias ids and the effort levels each accepts.
+#: Pinned alias ids, each offering the effort levels settings accept.
 CLAUDE_MODELS: tuple[ModelOption, ...] = (
     ModelOption("opus", "Opus", _FULL, "strongest"),
     ModelOption("sonnet", "Sonnet", _FULL, "balanced"),
-    ModelOption("haiku", "Haiku", ("default", "low", "medium", "high"), "fastest"),
+    ModelOption("haiku", "Haiku", _FULL, "fastest"),
 )
 
 
@@ -54,7 +54,7 @@ def parse_go_models(document: JsonValue) -> tuple[ModelOption, ...]:
         fast = any(word in lowered for word in ("flash", "fast", "mini", "lite"))
         strong = any(word in lowered for word in ("pro", "max", "opus", "ultra"))
         hint: ModelHint = "fastest" if fast else "strongest" if strong else "balanced"
-        options.append(ModelOption(model_id, display, ("default", "low", "medium", "high"), hint))
+        options.append(ModelOption(model_id, display, EFFORTS, hint))
     if not options:
         raise ProviderModelsUnavailable(_GO, "no model listed")
     return tuple(options)

@@ -192,6 +192,21 @@ def test_scheduled_runs_refused_every_memory_write(tmp_path: Path) -> None:
     for tool, arguments in calls:
         result = asyncio.run(registry.call(scheduled, tool, arguments))
         assert result.is_error and "Scheduled runs cannot write memory" in result.text, tool
+    # Review-423: a scheduled write naming no known file gets the usage
+    # refusal, never a step recorded under SOUL.md; an IDENTITY.md one
+    # records under its own name.
+    unknown: JsonObject = {"file": "memory", "revision": "0" * 16, "content": "Calm."}
+    result = asyncio.run(registry.call(scheduled, "memory_write", unknown))
+    assert result.is_error and "writes IDENTITY.md or SOUL.md only" in result.text
+    assert result.refusal is None
+    identity: JsonObject = {
+        "file": "identity",
+        "revision": files.snapshot("identity").revision,
+        "content": "Calm.",
+    }
+    result = asyncio.run(registry.call(scheduled, "memory_write", identity))
+    assert result.is_error and "Scheduled runs cannot write memory" in result.text
+    assert result.refusal is not None and result.refusal.title_args.file == "IDENTITY.md"
     assert "Likes tea" not in files.read().memory
 
 
@@ -260,8 +275,10 @@ def test_cut_prompt_copy_handshake_for_outside_key(tmp_path: Path) -> None:
         + ("- Lives in Helsinki. _said · 2026-12-01 · home-city_\n")
     )
     files, _, registry = _setup(tmp_path, memory)
+    # filler-300 sits in the cut middle (head ends near 224, tail starts
+    # near 327); filler-200 is inside the head and needs no handshake.
     ops: list[JsonObject] = [
-        {"kind": "update", "key": "filler-200", "text": "Filler changed.", "source": "said"}
+        {"kind": "update", "key": "filler-300", "text": "Filler changed.", "source": "said"}
     ]
     first = _edit(registry, ops)
     assert first.is_error and "full current text" in first.text

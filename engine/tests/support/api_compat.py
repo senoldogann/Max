@@ -41,7 +41,7 @@ the next tag is excused by that bump, correct while only
 ``stable-*`` builds reach devices.
 """
 
-from maxd.json_types import JsonObject
+from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_guarded as _g
 from support import api_compat_rules as _r
 from support import api_compat_schema as _s
@@ -173,6 +173,43 @@ def _media(where: str, base: set[str], head: set[str]) -> list[Difference]:
     )
 
 
+def _empty_schema(schema: JsonValue) -> bool:
+    return isinstance(schema, dict) and not schema
+
+
+def _binary_schema(schema: JsonValue) -> bool:
+    return (
+        isinstance(schema, dict)
+        and schema.get("type") == "string"
+        and schema.get("format") == "binary"
+    )
+
+
+def _binary_response_described(base: JsonValue, head: JsonValue) -> bool:
+    """An empty JSON response corrected to describe its bytes (task 757)."""
+    return (
+        _s.response_media(base) == {"application/json"}
+        and "application/json" not in _s.response_media(head)
+        and bool(_s.response_media(head))
+        and _empty_schema(_s.response_schema(base))
+        and _binary_schema(_s.response_schema(head))
+    )
+
+
+def _replay_status_added(status: str, base: JsonObject, head: JsonObject) -> bool:
+    """A 200 replay status documented with the 201 answer's body (task 757)."""
+    if status != "200" or "201" not in base or "201" not in head:
+        return False
+    created = head["201"]
+    replay = head[status]
+    return (
+        _s.response_media(base["201"]) == _s.response_media(created)
+        and _s.response_schema(base["201"]) == _s.response_schema(created)
+        and _s.response_media(created) == _s.response_media(replay)
+        and _s.response_schema(created) == _s.response_schema(replay)
+    )
+
+
 def _operation(
     context: Context, route: str, base: JsonObject, head: JsonObject
 ) -> list[Difference]:
@@ -188,6 +225,11 @@ def _operation(
         differences += _w.schema(
             context, f"{route} request", "request", base_body, head_body, frozenset()
         )
+    if "requestBody" in base and "requestBody" in head:
+        base_required = _s.obj(base.get("requestBody")).get("required") is True
+        head_required = _s.obj(head.get("requestBody")).get("required") is True
+        if base_required != head_required:
+            differences += _r.required_changed(f"{route} request body", "request", head_required)
     base_responses = _s.obj(base.get("responses"))
     head_responses = _s.obj(head.get("responses"))
     for status in sorted(set(base_responses) | set(head_responses)):
@@ -196,7 +238,13 @@ def _operation(
             differences += _r.both("breaking", "compatible", f"{where}: status removed")
             continue
         if status not in base_responses:
-            differences += _r.both("compatible", "breaking", f"{where}: status added")
+            if _replay_status_added(status, base_responses, head_responses):
+                differences += _r.both("compatible", "compatible", f"{where}: replay status added")
+            else:
+                differences += _r.both("compatible", "breaking", f"{where}: status added")
+            continue
+        if _binary_response_described(base_responses[status], head_responses[status]):
+            differences += _r.both("compatible", "compatible", f"{where}: bytes body described")
             continue
         differences += _media(
             where,
