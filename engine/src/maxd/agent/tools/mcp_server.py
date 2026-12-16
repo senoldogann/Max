@@ -19,7 +19,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import RunActivity, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.steering import owner_steering_block
 from maxd.agent.tools.dispatch import dispatch_tool
@@ -84,6 +84,20 @@ async def _steered_texts(database: Path, steered: list[SteeredMessage]) -> list[
     except Exception:
         logger.exception("owner_steering_quote_failed", extra={"run_id": steered[0].run_id})
         return [message.text for message in steered]
+
+
+def takes_owner_steering(activity: RunActivity, call_id: str | None) -> bool:
+    """Whether this call's result may carry queued owner messages.
+
+    Only the main agent's calls take steering (review 529 r3, N2), and only
+    while the run still reads its stream: after a terminal tool (``ask_owner``)
+    or a watchdog stop the run discards what follows, so a claim there would
+    mark the queued run done and its words would reach no reply (task 742).
+    Left queued, it starts next as its own run.
+    """
+    if activity.turn_ended() or activity.stop_reason() is not None:
+        return False
+    return activity.made_by_main_agent(call_id)
 
 
 def _provider_call_id(ctx: ServerRequestContext[Any, Any]) -> str | None:
@@ -166,10 +180,10 @@ def _tool_server(
         result = await dispatch_tool(run, registry, params.name, arguments, control, call_id)
         content = _result_content(result)
         # Dispatch has waited for the stream to name the call's agent, so the
-        # ledger is settled: only the main agent's calls take owner steering
-        # (review 529 r3, N2); a sub-agent's leaves it queued for the main agent.
-        main = run.activity.made_by_main_agent(call_id)
-        note = await steering_note(run) if main else None
+        # ledger is settled; a sub-agent's call or one that ended the run
+        # leaves the owner's messages queued.
+        steers = takes_owner_steering(run.activity, call_id)
+        note = await steering_note(run) if steers else None
         if note is not None:
             content.append(types.TextContent(type="text", text=note))
         return types.CallToolResult(content=content, is_error=result.is_error)
