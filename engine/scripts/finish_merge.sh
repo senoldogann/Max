@@ -18,5 +18,6 @@ cd engine
 uv run python scripts/generate_openapi.py
 uv run python scripts/generate_prompt_surface.py
 uv run python scripts/generate_schema_fixture.py
-git add openapi.json tests/evals/prompt_surface tests/fixtures/schema.sql
-git diff --cached --stat -- openapi.json tests/evals/prompt_surface tests/fixtures/schema.sql
+uv run python scripts/generate_live_schema.py
+git add openapi.json live-schema.json tests/evals/prompt_surface tests/fixtures/schema.sql
+git diff --cached --stat -- openapi.json live-schema.json tests/evals/prompt_surface tests/fixtures/schema.sql
