@@ -142,6 +142,9 @@ enum E2EHarness {
         static let mascotChatEmpty = "mascot-chat-empty"
         static let mascotChatHeader = "mascot-chat-header"
         static let railAvatar = "rail-avatar"
+        /// The composer rim mini-mascot (`ComposerMascotCompanion`),
+        /// present only while the composer holds text (task 898).
+        static let composerMascot = "composer-mascot-companion"
     }
 
     /// The first element anywhere in `app` with `identifier`.
