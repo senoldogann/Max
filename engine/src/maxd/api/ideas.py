@@ -47,6 +47,7 @@ class IdeaOut(BaseModel):
     prompt: str
     cron: str | None
     created_at: AwareDatetime
+    emoji: str | None = None
 
 
 class AcceptedChatIdea(BaseModel):
@@ -89,6 +90,7 @@ def _out(idea: StoredIdea) -> IdeaOut:
         prompt=spec.prompt,
         cron=spec.cron if spec.kind == "schedule" else None,
         created_at=idea.created_at,
+        emoji=spec.emoji,
     )
 
 

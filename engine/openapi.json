@@ -7179,6 +7179,17 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "emoji": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emoji"
           }
         },
         "type": "object",
