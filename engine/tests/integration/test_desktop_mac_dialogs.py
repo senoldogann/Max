@@ -115,7 +115,7 @@ def test_make_plain_text_sheet_is_listed_first_and_cancel_keeps_the_document(
     async def scenario() -> None:
         service = DesktopService(MacDriver(tmp_path / "data"), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             await _look_until(tools, marker)
             opened = await tools.call(
                 _RUN,

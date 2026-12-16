@@ -16,8 +16,8 @@ enum MacConnectionState {
     }
 }
 
-/// The icon rail of `docs/mac-design.md`: the avatar, the destinations
-/// vertically centered with Search
+/// The icon rail of `docs/mac-design.md`: the avatar where no large
+/// mascot shows, the destinations vertically centered with Search
 /// and New chat, and Settings and the menu at the foot. It replaces the
 /// sidebar; the destinations switch the column beside it. Every rail
 /// icon sits on its own glass circle in one container, the selected one
@@ -30,38 +30,65 @@ struct MacRail: View {
     let session: ChatSession?
     let connectionState: MacConnectionState
     let pendingApprovals: Int
+    /// How many things wait on the owner: the Needs you entry's badge, absent at zero.
+    let needsYouCount: Int
     /// Whether the avatar carries the connection dot and approvals
     /// badge: only on the pages where the status pill is not visible,
     /// so the state shows in one place at a time (decision 3317). In
     /// chat the pill carries it, and the inspector header while the
     /// inspector is open.
     let showsAvatarStatus: Bool
+    /// Whether the rail shows its mascot: only where no large one
+    /// does, so it never shows twice (task 795). Where it stands
+    /// down, its space and ⌘I stay; the toggle pill is the visible way.
+    let showsMascot: Bool
     let isInspectorShown: Bool
     let canStartNewChat: Bool
     let onSelect: (Destination) -> Void
     let onSearch: () -> Void
     let onNewChat: () -> Void
     let onAvatar: () -> Void
+    /// Opens the Needs you list sheet.
+    let onNeedsYou: () -> Void
     /// Stops every run in flight, after the root's confirmation; nil while
     /// maxd is unreachable, which disables the menu item.
     let onStopEverything: (() -> Void)?
     /// Opens the settings card over the window (`⌘,` is the app menu's).
     let onSettings: () -> Void
 
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
     @State private var menuHovered = false
 
     var body: some View {
         MaxGlassContainer(spacing: 4) {
             VStack(spacing: 4) {
-                MacRailAvatar(
-                    session: session,
-                    connectionState: connectionState,
-                    pendingApprovals: pendingApprovals,
-                    showsStatus: showsAvatarStatus,
-                    isInspectorShown: isInspectorShown,
-                    action: onAvatar
-                )
-                .padding(.bottom, 12)
+                if showsMascot {
+                    MacRailAvatar(
+                        session: session,
+                        connectionState: connectionState,
+                        pendingApprovals: pendingApprovals,
+                        showsStatus: showsAvatarStatus,
+                        isInspectorShown: isInspectorShown,
+                        action: onAvatar
+                    )
+                    .padding(.bottom, 12)
+                } else {
+                    // The mascot's space, so destinations do not move,
+                    // with ⌘I on a hidden button as the avatar carried it.
+                    Color.clear
+                        .frame(width: avatarSize, height: avatarSize)
+                        .padding(.bottom, 12)
+                        .background {
+                            Button("", action: onAvatar)
+                                .keyboardShortcut("i", modifiers: .command)
+                                .frame(width: 0, height: 0)
+                                .opacity(0)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                }
+                needsYouButton
+                    .padding(.bottom, 8)
                 Spacer(minLength: 0)
                 ForEach(Destination.allCases) { destination in
                     if destination == .feed {
@@ -102,6 +129,15 @@ struct MacRail: View {
         .background(MaxTheme.ColorToken.background.color)
     }
 
+    /// The avatar's size, capped as `MacRailAvatar` caps it, so its
+    /// empty space is exactly its size.
+    private var avatarSize: CGFloat {
+        min(
+            max(appearance.tokens.avatarDiameter, MaxTheme.Spacing.railAvatarMinSize),
+            MaxTheme.Spacing.railAvatarSize
+        )
+    }
+
     /// One rail icon: a 24 pt glyph, the selected one on a soft circle,
     /// with the destination name as tooltip and accessibility label.
     private func railButton(
@@ -119,6 +155,33 @@ struct MacRail: View {
                 button
             }
         }
+    }
+
+    /// The needs-you entry at the top of the rail, above the destinations: a
+    /// bell with the count when anything waits. A click opens the list sheet.
+    private var needsYouButton: some View {
+        Button(action: onNeedsYou) {
+            ZStack(alignment: .topTrailing) {
+                MaxIcon.bell.view(size: MaxTheme.Spacing.railIconSize)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                    .frame(
+                        width: MaxTheme.Spacing.railSelectionSize,
+                        height: MaxTheme.Spacing.railSelectionSize
+                    )
+                    .contentShape(Circle())
+                if needsYouCount > 0 {
+                    MaxTheme.verbatim("\(needsYouCount)", style: .caption, color: .onBadge)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(MaxTheme.ColorToken.badgeYellow.color, in: Capsule())
+                        .accessibilityIdentifier("needs-you-count")
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .help(Text(verbatim: NeedsYouCopy.title))
+        .accessibilityLabel([NeedsYouCopy.title, needsYouCount > 0 ? "\(needsYouCount)" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("needs-you-row")
     }
 
     /// The menu at the rail's foot: the app version and Stop everything.

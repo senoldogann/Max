@@ -12,6 +12,7 @@ from pathlib import Path
 import httpx
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
@@ -53,7 +54,7 @@ async def _two_runs(tmp_path: Path) -> list[str]:
     assert (tmp_path / "SOUL.md").is_file()
     assert (tmp_path / "MEMORY.md").is_file()
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
         transport=transport, base_url="http://maxd.test", trust_env=False

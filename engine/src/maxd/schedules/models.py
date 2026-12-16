@@ -4,6 +4,7 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from typing import Annotated, Literal, LiteralString, Self
+from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -128,8 +129,7 @@ def _require_date(value: object) -> object:
 
 
 def _server_fills_zone(schema: JsonDict) -> None:
-    """Keep ``Etc/UTC`` out of the API schema: in a request the server, not
-    this in-process default, picks the zone a body leaves out."""
+    """Keep ``Etc/UTC`` out of the API schema: the server picks a request's missing zone."""
     _ = schema.pop("default", None)
 
 
@@ -320,14 +320,14 @@ def schedule_edit_proof_target(schedule_id: str, spec: ScheduleSpec) -> str:
 
 
 class ScheduleCreate(ScheduleInput):
-    """The create body: a Full Auto schedule carries a device proof.
+    """The create body: a Full Auto schedule carries a device proof beside the spec.
 
-    Creating in ``full_auto`` is a loosening (``docs/device-proof.md``
-    section 4): the proof rides beside the spec, never inside the
-    stored row, so ``ScheduleOut`` does not carry it back.
+    Creating in ``full_auto`` is a loosening (``docs/device-proof.md`` section 4). ``id`` is
+    the client's intent: a retry with it answers the schedule it made (task 761).
     """
 
     proof: ProofBody | None = None
+    id: UUID | None = None
 
 
 class SchedulePatch(_Model):

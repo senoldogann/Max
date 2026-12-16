@@ -17,6 +17,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.api.listeners import Listeners
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink
@@ -84,7 +85,7 @@ def test_a_send_a_busy_chat_and_a_replay_join_by_request_id(tmp_path: Path) -> N
     chat = ConversationStore(settings.database_path).create_conversation(None)
     runs = RunStore(settings.database_path)
     set_sink(DiagnosticsSink(log_dir, utc_now))
-    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
     message_id = uuid4().hex
     try:
         with TestClient(app, headers=headers) as raw:

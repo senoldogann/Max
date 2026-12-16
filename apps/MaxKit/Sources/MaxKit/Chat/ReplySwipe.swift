@@ -4,13 +4,33 @@ import SwiftUI
 /// `docs/rich-replies.md`, "The gesture and the chip"), adapted from
 /// Dot's `ios/Next/App/Quote.swift` (item 1972, commit 1705c162;
 /// nav-gesture fix 023123e7): rightward only, never from the back
-/// gesture's edge strip, axis locked on the first movement,
-/// rubber-banded, armed past the threshold. iOS only; the Mac
+/// gesture's edge strip, direction decided when the finger first
+/// moves, rubber-banded, armed past the threshold. iOS only; the Mac
 /// answers with hover, menu and shortcut (slice 2).
+
+/// The back gesture's edge strip: a pull that starts this close to the
+/// window's leading edge is the back swipe, never a reply.
+private let replySwipeEdgeStrip: CGFloat = 32
+
+/// Whether a pan becomes the reply swipe, decided once as the finger
+/// moves (task 790): clearly rightward by its travel, not its speed,
+/// and outside the back edge. Other pans leave the touch to the scroll.
+func replySwipeBegins(_ pan: HorizontalPanUpdate) -> Bool {
+    pan.startX >= replySwipeEdgeStrip
+        && pan.translation.width > abs(pan.translation.height) * DrawerSwipe.horizontalBias
+}
+
+/// A cancellation has no release point and cannot arm a reply.
+func replySwipePull(_ pan: HorizontalPanUpdate?) -> CGFloat {
+    guard let pan else { return 0 }
+    return replySwipePull(
+        startX: pan.startX, width: pan.translation.width, height: pan.translation.height
+    )
+}
 
 /// How far a rightward pull moves the bubble, rubber-banded.
 func replySwipePull(startX: CGFloat, width: CGFloat, height: CGFloat) -> CGFloat {
-    guard startX >= 32, width > 0, width > abs(height) * DrawerSwipe.horizontalBias
+    guard startX >= replySwipeEdgeStrip, width > 0, width > abs(height) * DrawerSwipe.horizontalBias
     else { return 0 }
     return 72 * (1 - exp(-width / 72))
 }
@@ -52,59 +72,48 @@ struct MessageMenu<Menu: View>: ViewModifier {
     }
 }
 
-/// The swipe itself, simultaneous so scrolling and the long-press
-/// menu keep their gestures.
-struct ReplySwipe: ViewModifier {
-    let onReply: () -> Void
-    @State private var pull: CGFloat = 0
-    @State private var axis: DrawerSwipeAxis = .undecided
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+#if os(iOS)
+    /// The swipe itself: a UIKit pan (`HorizontalPan`) that only begins
+    /// for a rightward pull, so the transcript's scroll and the long-press
+    /// menu keep their gestures.
+    struct ReplySwipe: ViewModifier {
+        let onReply: () -> Void
+        @State private var pull: CGFloat = 0
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func body(content: Content) -> some View {
-        content
-            .offset(x: pull)
-            .background(alignment: .leading) {
-                if pull > 0 {
-                    MaxIcon.reply.view(size: 20)
-                        .foregroundStyle(
-                            replySwipeArmed(pull)
-                                ? MaxTheme.ColorToken.link.color
-                                : MaxTheme.ColorToken.textSecondary.color
-                        )
-                        .padding(.leading, 8)
-                        .accessibilityHidden(true)
-                }
-            }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 12)
-                    .onChanged { value in
-                        axis = DrawerSwipe.axis(
-                            locked: axis,
-                            translationWidth: value.translation.width,
-                            translationHeight: value.translation.height
-                        )
-                        pull = axis == .horizontal
-                            ? replySwipePull(
-                                startX: value.startLocation.x,
-                                width: value.translation.width,
-                                height: value.translation.height
+        func body(content: Content) -> some View {
+            content
+                .offset(x: pull)
+                .background(alignment: .leading) {
+                    if pull > 0 {
+                        MaxIcon.reply.view(size: 20)
+                            .foregroundStyle(
+                                replySwipeArmed(pull)
+                                    ? MaxTheme.ColorToken.link.color
+                                    : MaxTheme.ColorToken.textSecondary.color
                             )
-                            : 0
+                            .padding(.leading, 8)
+                            .accessibilityHidden(true)
                     }
-                    .onEnded { _ in
-                        if replySwipeArmed(pull) { onReply() }
-                        axis = .undecided
-                        if reduceMotion {
-                            pull = 0
-                        } else {
-                            withAnimation(.spring(duration: 0.3)) { pull = 0 }
-                        }
-                    }
-            )
-            // A cancelled drag may never end; never leave the bubble offset.
-            .onDisappear {
+                }
+                .gesture(
+                    HorizontalPan(
+                        begins: replySwipeBegins,
+                        onChange: { pull = replySwipePull($0) },
+                        onEnd: settle
+                    )
+                )
+                // A pan cut short may never end; never leave the bubble offset.
+                .onDisappear { pull = 0 }
+        }
+
+        private func settle(_ end: HorizontalPanUpdate?) {
+            if replySwipeArmed(replySwipePull(end)) { onReply() }
+            if reduceMotion {
                 pull = 0
-                axis = .undecided
+            } else {
+                withAnimation(.spring(duration: 0.3)) { pull = 0 }
             }
+        }
     }
-}
+#endif

@@ -729,6 +729,16 @@
         }
       }
     },
+    "Edit Identity" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimliği düzenle"
+          }
+        }
+      }
+    },
     "Edit Soul" : {
       "localizations" : {
         "en" : {
@@ -1025,6 +1035,22 @@
         }
       }
     },
+    "Max changed its IDENTITY.md" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max changed its IDENTITY.md"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max IDENTITY.md’yi değiştirdi"
+          }
+        }
+      }
+    },
     "Max changed its SOUL.md" : {
       "localizations" : {
         "en" : {
@@ -1243,6 +1269,16 @@
         }
       }
     },
+    "Name" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ad"
+          }
+        }
+      }
+    },
     "New ideas" : {
       "localizations" : {
         "tr" : {
@@ -1343,6 +1379,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Henüz biten iş yok"
+          }
+        }
+      }
+    },
+    "Nothing waits on you." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing waits on you."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seni bekleyen bir şey yok."
           }
         }
       }
@@ -2167,6 +2219,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eşleme değişti. Max’i yeniden aç."
+          }
+        }
+      }
+    },
+    "This Mac's Max is older than the Needs you list. Update Max on the Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac's Max is older than the Needs you list. Update Max on the Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’teki Max, seni bekleyenler listesinden eski. Max’i Mac’te güncelle."
           }
         }
       }

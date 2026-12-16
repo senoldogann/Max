@@ -60,6 +60,14 @@
     "capability": "library"
   },
   {
+    "route": "GET /v1/settings/daily-ideas",
+    "capability": "daily_idea_notifications"
+  },
+  {
+    "route": "PUT /v1/settings/daily-ideas",
+    "capability": "daily_idea_notifications"
+  },
+  {
     "route": "GET /v1/turn-location",
     "capability": "turn_location"
   },
@@ -88,12 +96,20 @@
     "capability": "chrome_history"
   },
   {
+    "route": "DELETE /v1/privacy/chrome-history",
+    "capability": "chrome_history"
+  },
+  {
     "route": "PUT /v1/privacy/chrome-history/consent",
     "capability": "chrome_history"
   },
   {
     "route": "POST /v1/privacy/chrome-history/import",
     "capability": "chrome_history"
+  },
+  {
+    "route": "DELETE /v1/policy/site-rules/{scheme}/{host}",
+    "capability": "always_allow_site"
   },
   {
     "route": "PUT /v1/devices/me/live-activity-start-token",
