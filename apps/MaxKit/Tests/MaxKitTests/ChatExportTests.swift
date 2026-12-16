@@ -9,6 +9,7 @@ final class ChatExportTests: XCTestCase {
     private let labels = ChatExportLabels(
         owner: "You",
         assistant: "Max",
+        scheduledEvent: "Scheduled work",
         dateText: { _ in "11 Dec 2026, 13:26" }
     )
 
@@ -75,10 +76,32 @@ final class ChatExportTests: XCTestCase {
         )
     }
 
+    /// Task 789: a scheduled run's instruction is not the owner's words;
+    /// it exports under the event's name with the visible first line.
+    func testExportNamesAScheduledEventAndShowsOnlyItsFirstLine() {
+        var event = message(.owner, "Morning summary\nRead the mail and summarize it in detail.")
+        event.messageKind = .scheduledEvent
+        let messages = [event, message(.assistant, "Two invoices are ready.")]
+
+        XCTAssertEqual(
+            chatExportText(messages: messages, title: "", labels: labels),
+            """
+            ## Scheduled work — 11 Dec 2026, 13:26
+
+            Morning summary
+
+            ## Max — 11 Dec 2026, 13:26
+
+            Two invoices are ready.
+            """
+        )
+    }
+
     func testExportUsesEachMessagesOwnDate() {
         let labels = ChatExportLabels(
             owner: "You",
             assistant: "Max",
+            scheduledEvent: "Scheduled work",
             dateText: { date in "\(Int(date.timeIntervalSince1970))" }
         )
         let first = ChatMessage(
