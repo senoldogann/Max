@@ -10,7 +10,7 @@ enum MacConnectionState {
     var dotToken: MaxTheme.ColorToken {
         switch self {
         case .connected: return .statusGreen
-        case .reconnecting: return .badgeYellow
+        case .reconnecting: return .statusAmber
         case .notRunning: return .destructive
         }
     }
@@ -19,7 +19,9 @@ enum MacConnectionState {
 /// The icon rail of `docs/mac-design.md`: the avatar, the destinations
 /// vertically centered with Search
 /// and New chat, and Settings and the menu at the foot. It replaces the
-/// sidebar; the destinations switch the column beside it.
+/// sidebar; the destinations switch the column beside it. Every rail
+/// icon sits on its own glass circle in one container, the selected one
+/// tinted, so the rail reads as the floating control layer it is.
 ///
 /// Search opens the command palette (step 8 of the redesign), over
 /// whichever destination shows; `⌘K` is its shortcut.
@@ -49,47 +51,49 @@ struct MacRail: View {
     @State private var menuHovered = false
 
     var body: some View {
-        VStack(spacing: 4) {
-            MacRailAvatar(
-                session: session,
-                connectionState: connectionState,
-                pendingApprovals: pendingApprovals,
-                showsStatus: showsAvatarStatus,
-                isInspectorShown: isInspectorShown,
-                action: onAvatar
-            )
-            .padding(.bottom, 12)
-            Spacer(minLength: 0)
-            ForEach(Destination.allCases) { destination in
-                if destination == .feed {
+        MaxGlassContainer(spacing: 4) {
+            VStack(spacing: 4) {
+                MacRailAvatar(
+                    session: session,
+                    connectionState: connectionState,
+                    pendingApprovals: pendingApprovals,
+                    showsStatus: showsAvatarStatus,
+                    isInspectorShown: isInspectorShown,
+                    action: onAvatar
+                )
+                .padding(.bottom, 12)
+                Spacer(minLength: 0)
+                ForEach(Destination.allCases) { destination in
+                    if destination == .feed {
+                        railButton(
+                            icon: .search, title: String(localized: "Search"), identifier: "rail-search",
+                            isSelected: false, shortcut: "k", action: onSearch
+                        )
+                    }
                     railButton(
-                        icon: .search, title: String(localized: "Search"), identifier: "rail-search",
-                        isSelected: false, shortcut: "k", action: onSearch
-                    )
+                        icon: destination.icon, title: destination.title,
+                        identifier: "rail-\(destination.rawValue)",
+                        isSelected: destination == selection,
+                        shortcut: destination.shortcut
+                    ) {
+                        onSelect(destination)
+                    }
                 }
+                Divider()
+                    .frame(width: 32)
+                    .padding(.vertical, 8)
                 railButton(
-                    icon: destination.icon, title: destination.title,
-                    identifier: "rail-\(destination.rawValue)",
-                    isSelected: destination == selection,
-                    shortcut: destination.shortcut
-                ) {
-                    onSelect(destination)
-                }
+                    icon: .squarePlus, title: String(localized: "New chat"), identifier: "rail-new-chat",
+                    isSelected: false, shortcut: nil, action: onNewChat
+                )
+                .disabled(!canStartNewChat)
+                Spacer(minLength: 0)
+                railButton(
+                    icon: .settings, title: String(localized: "Settings"), identifier: "rail-settings",
+                    isSelected: false, shortcut: nil, action: onSettings
+                )
+                menuButton
             }
-            Divider()
-                .frame(width: 32)
-                .padding(.vertical, 8)
-            railButton(
-                icon: .squarePlus, title: String(localized: "New chat"), identifier: "rail-new-chat",
-                isSelected: false, shortcut: nil, action: onNewChat
-            )
-            .disabled(!canStartNewChat)
-            Spacer(minLength: 0)
-            railButton(
-                icon: .settings, title: String(localized: "Settings"), identifier: "rail-settings",
-                isSelected: false, shortcut: nil, action: onSettings
-            )
-            menuButton
         }
         .padding(.top, 40)
         .padding(.bottom, 12)
@@ -142,6 +146,7 @@ struct MacRail: View {
                         )
                     }
                 }
+                .maxGlassSurface(Circle())
                 .contentShape(Circle())
                 .accessibilityHidden(true)
         }
@@ -239,9 +244,10 @@ private struct MacRailAvatar: View {
 }
 
 /// One rail icon button with its hover and keyboard-focus treatment
-/// (task 669): the selected destination keeps the full `surfaceMuted`
-/// circle, hover or focus shows the same circle softer, and focus adds
-/// a hairline ring so the key loop is visible without the pointer.
+/// (task 669): the selected destination is the tinted glass circle of
+/// `MacRailGlass`, hover or focus shows a softer `surfaceMuted` circle
+/// under the glass, and focus adds a hairline ring so the key loop is
+/// visible without the pointer.
 private struct MacRailButton: View {
     let icon: MaxIcon
     let title: String
@@ -261,13 +267,13 @@ private struct MacRailButton: View {
                     height: MaxTheme.Spacing.railSelectionSize
                 )
                 .background {
-                    if isSelected || (isEnabled && (isHovered || isFocused)) {
+                    if !isSelected, isEnabled, isHovered || isFocused {
                         Circle().fill(
-                            MaxTheme.ColorToken.surfaceMuted.color
-                                .opacity(isSelected ? 1 : 0.55)
+                            MaxTheme.ColorToken.surfaceMuted.color.opacity(0.55)
                         )
                     }
                 }
+                .modifier(MacRailGlass(isSelected: isSelected))
                 .overlay {
                     if isFocused {
                         Circle().strokeBorder(
@@ -285,5 +291,27 @@ private struct MacRailButton: View {
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
+    }
+}
+
+/// One rail icon's glass: plain glass for every destination, tinted
+/// `surfaceMuted` for the selected one, so selection reads inside the
+/// material instead of as a flat fill under it. While Reduce
+/// Transparency or Increase Contrast is on, the fallback is the rail's
+/// own background for the rest and the muted circle for the selected
+/// one, which is the dress the rail wore before glass.
+private struct MacRailGlass: ViewModifier {
+    let isSelected: Bool
+
+    func body(content: Content) -> some View {
+        if isSelected {
+            content.maxProminentGlassSurface(
+                Circle(), tint: MaxTheme.ColorToken.surfaceMuted.color
+            )
+        } else {
+            content.maxGlassSurface(
+                Circle(), fill: .background, border: .background, fallbackShadow: false
+            )
+        }
     }
 }

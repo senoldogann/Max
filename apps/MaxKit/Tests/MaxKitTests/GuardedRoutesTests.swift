@@ -64,6 +64,14 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: "GET /v1/media/abc123") { client, engine in
                 _ = try await client.cardPicture(id: "abc123", engine: engine)
             }
+        case "POST /v1/browser/import-chrome":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.importChromeSignIns(engine: engine)
+            }
+        case "POST /v1/browser/sign-in-window":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.openSignInWindow(engine: engine)
+            }
         case "POST /v1/runs/{run_id}/resume":
             // The engine sees the filled-in path, not the route template.
             return GuardedCall(request: "POST /v1/runs/run-old/resume") { client, engine in
@@ -80,6 +88,20 @@ final class GuardedRoutesTests: XCTestCase {
         case "POST /v1/privacy/erase":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.eraseAllData(confirm: "erase", proof: nil, engine: engine)
+            }
+        case "PUT /v1/devices/me/live-activity-start-token":
+            return GuardedCall(request: route) { client, engine in
+                try await client.registerLiveActivityStartToken(
+                    hexToken: "ab", environment: .sandbox, engine: engine)
+            }
+        case "DELETE /v1/devices/me/live-activity-start-token":
+            return GuardedCall(request: route) { client, engine in
+                try await client.clearLiveActivityStartToken(engine: engine)
+            }
+        case "PUT /v1/runs/{run_id}/live-activity-token":
+            return GuardedCall(request: "PUT /v1/runs/run-old/live-activity-token") { client, engine in
+                try await client.registerLiveActivityToken(
+                    runID: "run-old", hexToken: "ab", environment: .sandbox, engine: engine)
             }
         case "GET /v1/runs/{run_id}/steps":
             return GuardedCall(request: "GET /v1/runs/run-old/steps") { client, engine in
@@ -104,6 +126,30 @@ final class GuardedRoutesTests: XCTestCase {
         case "GET /v1/library":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.library(limit: 1, engine: engine)
+            }
+        case "GET /v1/turn-location":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.turnLocationSetting(engine: engine)
+            }
+        case "PUT /v1/turn-location":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.setTurnLocation(enabled: true, engine: engine)
+            }
+        case "PUT /v1/conversations/{conversation_id}/located-messages/{message_id}":
+            return GuardedCall(
+                request: "PUT /v1/conversations/chat-old/located-messages/"
+                    + "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"
+            ) { client, engine in
+                _ = try await client.sendLocatedMessage(
+                    conversationID: "chat-old", text: "Hi",
+                    messageID: UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")!,
+                    location: TurnLocation(latitude: 65.01, longitude: 25.47),
+                    replyTo: nil, engine: engine
+                )
+            }
+        case "GET /v1/needs-you":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.needsYou(engine: engine)
             }
         default:
             return nil

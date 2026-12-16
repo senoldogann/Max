@@ -14,7 +14,7 @@ from pathlib import Path
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.schedules import ScheduleTools
 from maxd.approvals.types import Approval
-from maxd.schedules.models import ScheduleSpec
+from maxd.schedules.models import SchedulePatch, ScheduleSpec
 from maxd.store.goals import ScheduleStore
 from support.policy_fixture import PolicyFixture
 from support.waits import HANG_GUARD_SECONDS
@@ -234,5 +234,56 @@ def test_full_auto_from_the_agent_is_refused_even_in_a_full_auto_chat(tmp_path: 
         assert result.is_error
         assert "ask_risky" in result.text and "owner" in result.text
         assert schedules.list(None) == []
+
+    asyncio.run(scenario())
+
+
+def test_an_owner_edit_while_the_delete_card_waits_keeps_the_schedule(tmp_path: Path) -> None:
+    """The delete removed by id alone, so an edit made while the card waited was lost.
+
+    Found by dot's audit of main d7a237a5 (task 768).
+    """
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 30)
+        schedules, tools = _tools(fixture)
+        owners = schedules.create(
+            ScheduleSpec(prompt="Owner's", kind="cron", cron="0 9 * * 1", timezone="UTC"), _NOW
+        )
+        run = fixture.run("full_auto")
+        task = asyncio.create_task(tools.call(run, "schedule_delete", {"schedule_id": owners.id}))
+        card = await _pending_card(fixture)
+        assert _rows(card)["Schedule"] == "Owner's"
+        edited = schedules.patch(owners.id, SchedulePatch(prompt="Owner's, rewritten"), _NOW)
+        assert edited is not None
+        assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
+        result = await asyncio.wait_for(task, HANG_GUARD_SECONDS)
+
+        assert result.is_error
+        assert "changed" in result.text
+        assert schedules.get(owners.id) == edited
+
+    asyncio.run(scenario())
+
+
+def test_a_run_finishing_while_the_delete_card_waits_still_deletes(tmp_path: Path) -> None:
+    """Only owner-editable fields count as a new revision, not run bookkeeping (task 768)."""
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 30)
+        schedules, tools = _tools(fixture)
+        owners = schedules.create(
+            ScheduleSpec(prompt="Owner's", kind="cron", cron="0 9 * * 1", timezone="UTC"), _NOW
+        )
+        task = asyncio.create_task(
+            tools.call(fixture.run("full_auto"), "schedule_delete", {"schedule_id": owners.id})
+        )
+        card = await _pending_card(fixture)
+        assert schedules.record_failure(owners.id) == 1
+        assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
+        result = await asyncio.wait_for(task, HANG_GUARD_SECONDS)
+
+        assert not result.is_error, result.text
+        assert schedules.get(owners.id) is None
 
     asyncio.run(scenario())

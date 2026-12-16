@@ -12,8 +12,9 @@ import MaxKit
 /// The chrome has no background of its own: the content scrolls under it, and each screen
 /// softens its top edge (`scrollEdgeEffectStyle(.soft, for: .top)`). The edge effect only
 /// draws under a safe-area bar, never under a plain inset, which is why this is a bar. The
-/// circles and the name pill keep their opaque `surface` fills, so they stay legible over
-/// any content, in light and dark.
+/// circles and the name pill are Liquid Glass from the shared MaxKit dress,
+/// so they stay legible over any content, in light and dark; Reduce
+/// Transparency and Increase Contrast fall back to the opaque `surface` fill.
 /// See `docs/design/chrome.md`, "Main chrome".
 struct MainScreenChrome: ViewModifier {
 
@@ -66,47 +67,51 @@ struct MainScreenChrome: ViewModifier {
     }
 
     private var chrome: some View {
-        ZStack(alignment: .top) {
-            HStack(spacing: 0) {
-                CircleIconButton(
-                    icon: .menu,
-                    label: String(localized: "Open the menu"),
-                    diameter: MaxTheme.Spacing.chromeButtonSize,
-                    action: onMenu
-                )
-                .accessibilityHidden(isCovered)
-                .accessibilityIdentifier("chrome-open-menu")
-                Spacer(minLength: MaxTheme.Spacing.screenMargin)
-                if sharesChat, let chatSession {
-                    // The watch button, left of the context circle: it
-                    // appears while this chat's run uses the browser or
-                    // the Mac, and opens the full live viewer.
-                    WatchLiveButton(session: chatSession)
-                        .accessibilityHidden(isCovered)
-                }
-                if let onContext {
+        // One glass container for the two circles and the name pill, so
+        // neighbouring pieces blend instead of stacking.
+        MaxGlassContainer {
+            ZStack(alignment: .top) {
+                HStack(spacing: 0) {
+                    CircleIconButton(
+                        icon: .menu,
+                        label: String(localized: "Open the menu"),
+                        diameter: MaxTheme.Spacing.chromeButtonSize,
+                        action: onMenu
+                    )
+                    .accessibilityHidden(isCovered)
+                    .accessibilityIdentifier("chrome-open-menu")
+                    Spacer(minLength: MaxTheme.Spacing.screenMargin)
                     if sharesChat, let chatSession {
-                        chatContextMenu(onOpenProfile: onContext)
+                        // The watch button, left of the context circle: it
+                        // appears while this chat's run uses the browser or
+                        // the Mac, and opens the full live viewer.
+                        WatchLiveButton(session: chatSession)
                             .accessibilityHidden(isCovered)
-                    } else {
-                        CircleIconButton(
-                            icon: contextIcon,
-                            label: contextLabel,
-                            diameter: MaxTheme.Spacing.chromeButtonSize,
-                            action: onContext
-                        )
-                        .accessibilityHidden(isCovered)
-                        .accessibilityIdentifier("chrome-context")
+                    }
+                    if let onContext {
+                        if sharesChat, let chatSession {
+                            chatContextMenu(onOpenProfile: onContext)
+                                .accessibilityHidden(isCovered)
+                        } else {
+                            CircleIconButton(
+                                icon: contextIcon,
+                                label: contextLabel,
+                                diameter: MaxTheme.Spacing.chromeButtonSize,
+                                action: onContext
+                            )
+                            .accessibilityHidden(isCovered)
+                            .accessibilityIdentifier("chrome-context")
+                        }
                     }
                 }
+                // The identity is hidden on its own under the top chrome's
+                // case, like each circle beside it (task 656).
+                ChatTopBarIdentity(
+                    chatSession: chatSession, isConnected: isConnected,
+                    onOpen: onContext, onEditName: onEditName
+                )
+                .accessibilityHidden(isCovered)
             }
-            // The identity is hidden on its own under the top chrome's
-            // case, like each circle beside it (task 656).
-            ChatTopBarIdentity(
-                chatSession: chatSession, isConnected: isConnected,
-                onOpen: onContext, onEditName: onEditName
-            )
-            .accessibilityHidden(isCovered)
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, MaxTheme.Spacing.chromeTopPadding)
@@ -344,14 +349,9 @@ struct TopBarIdentity: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .background(
-            MaxTheme.ColorToken.surface.color,
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        .maxGlassSurface(
+            RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: false
         )
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-        }
     }
 
     /// The status line. The waiting caption is a button that scrolls to
