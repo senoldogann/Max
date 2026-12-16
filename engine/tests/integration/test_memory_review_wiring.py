@@ -3,8 +3,7 @@
 The app factory wires ``MemoryReview`` on both writers (chat tools and
 owner saves) and dispatches through the launcher's ``memory_review``
 entry: a conversation-less run, tool-free, and no tidy conversation.
-Ask skips the pass entirely. The old tidy endpoint stays mounted but
-unreachable until the removal slices.
+Ask skips the pass entirely. The old tidy endpoint is gone.
 """
 
 import asyncio
@@ -17,9 +16,8 @@ from fastapi import FastAPI
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
-from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.mcp_server import LocalMcp
-from maxd.agent.tools.memory import MemoryTools, consolidation_registry
+from maxd.agent.tools.memory import MemoryTools
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
 from maxd.api.auth import API_VERSION
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
@@ -79,19 +77,13 @@ class _Setup:
         broker = ApprovalBroker(
             ApprovalStore(self.settings.database_path), APPROVAL_TIMEOUT_SECONDS
         )
-        tidy_tokens = RunTokens()
-        tidy = LocalMcp(
-            browser,
-            consolidation_registry(consolidation, ApprovalGate(broker, tidy_tokens, policy)),
-            tidy_tokens,
-        )
         # Built on the loop, like the daemon: startup recheck attaches.
         self.app: FastAPI = create_app_with_maintenance(
             self.settings,
             provider,
             mcp,
             broker,
-            MemoryMaintenance(consolidation, tidy, self.memory.writer),
+            MemoryMaintenance(consolidation, self.memory.writer),
         )
 
     async def settle(self) -> None:

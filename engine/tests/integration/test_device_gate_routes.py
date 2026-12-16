@@ -27,7 +27,7 @@ from starlette.requests import Request
 from starlette.types import Message, Scope
 
 from maxd.agent.run_tokens import RunTokens
-from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
+from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import app as app_factory
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
@@ -61,7 +61,6 @@ _ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("app", "POST", "/v1/pairing/exchange"): "public, rate limited: how a phone pairs",
     ("tailnet", "POST", "/v1/pairing/exchange"): "public, rate limited: how a phone pairs",
     ("app", "MCP", MCP_PATH): "run-token auth for the agent's tools, not a device route",
-    ("app", "MCP", MEMORY_MCP_PATH): "run-token auth for memory tidy runs, not a device route",
     ("app", "WS", "/v1/live"): "authenticates in-band; covered by its own test below",
     ("tailnet", "WS", "/v1/live"): "authenticates in-band; covered by its own test below",
     (
@@ -98,7 +97,7 @@ class _Engine:
 
 
 def _engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Engine:
-    """The production app shape: both listeners, both MCP endpoints, one token per status."""
+    """The production app shape: both listeners, the MCP endpoint, one token per status."""
     clock = _Clock()
     monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
     settings = Settings(data_dir=tmp_path)
@@ -123,7 +122,6 @@ def _engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Engine:
                     tmp_path / BACKUP_DIR_NAME,
                 ),
             ),
-            LocalMcp(browser, ToolRegistry(()), RunTokens()),
         ),
     )
     store = DeviceTokenStore(settings.database_path)

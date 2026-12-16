@@ -90,7 +90,7 @@ def _chat(settings: Settings, launcher: RunLauncher, text: str) -> str:
 
 
 def _tidy(settings: Settings, launcher: RunLauncher) -> None:
-    """The tidy run through ``app.py``'s own wiring of its tool endpoint."""
+    """The legacy tidy run through ``app.py``'s own start wiring."""
     started: list[Callable[[str], object]] = []
 
     def start_with(start: Callable[[str], object], *_: object) -> None:
@@ -100,7 +100,7 @@ def _tidy(settings: Settings, launcher: RunLauncher) -> None:
         """The size recheck the PR's startup path calls; this test only needs the tidy start."""
 
     state = SimpleNamespace(start_with=start_with, changed=changed)
-    memory = SimpleNamespace(mcp=SimpleNamespace(tokens=RunTokens()), state=state, writer=None)
+    memory = SimpleNamespace(tokens=RunTokens(), state=state, writer=None)
     app_module._start_memory_maintenance(  # pyright: ignore[reportPrivateUsage]
         settings,
         launcher,

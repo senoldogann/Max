@@ -13,9 +13,9 @@ no tab is left behind unrecorded.
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass
-from typing import TypedDict, cast
+from typing import Any, TypedDict, cast
 
 from playwright.async_api import Browser, BrowserContext, Frame, Page
 from playwright.async_api import Error as PlaywrightError
@@ -28,7 +28,7 @@ from maxd.browser.driver.types import ApprovalTargetChangedError, BrowserDriverE
 from maxd.browser.snapshot import SnapshotLine, filled_fields, parse_snapshot
 from maxd.json_types import JsonObject
 from maxd.local_network import served_locally
-from maxd.teardown import finish_teardown
+from maxd.teardown import finish_teardown, start_or_cleanup
 
 type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
 
@@ -305,8 +305,8 @@ async def _close_target_steps(browser: Browser, target_id: str) -> None:
 async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page:
     """A new tab behind the current one, once Playwright has attached to it.
 
-    Every error path closes the target created above, so a timed-out open
-    leaves no tab behind.
+    Every error path closes the target created above, so a timed-out or
+    cancelled open leaves no tab behind.
     """
     browser = context.browser
     if browser is None:
@@ -317,18 +317,42 @@ async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page
     created_id: str | None = None
     opened_page: Page | None = None
     pending: BaseException | None = None
-    try:
-        session = await browser.new_browser_cdp_session()
-        try:
-            created = await cast(_Send, session.send)(
-                "Target.createTarget", {"url": "about:blank", "background": True}
-            )
-        finally:
-            await session.detach()
+
+    async def close_created(created: JsonObject) -> None:
         target = created.get("targetId")
-        if not isinstance(target, str):
-            raise BrowserDriverError("the browser did not describe the run's tab")
-        created_id = target
+        if isinstance(target, str):
+            await _close_target(browser, target, asyncio.CancelledError())
+
+    try:
+        # Provisional ownership (task 724, finding 2): the session
+        # and the target only exist once their calls return, so a
+        # cancellation waits for the handle and then releases it
+        # instead of losing it. The target id is recorded before
+        # the creating session detaches, for the same reason.
+        session = await start_or_cleanup(
+            browser.new_browser_cdp_session(),
+            lambda created: bounded_step(
+                "tab_cdp_detach", created.detach(), TARGET_CLOSE_TIMEOUT_SECONDS
+            ),
+        )
+        try:
+            created = await start_or_cleanup(
+                cast(
+                    Coroutine[Any, Any, JsonObject],
+                    cast(_Send, session.send)(
+                        "Target.createTarget", {"url": "about:blank", "background": True}
+                    ),
+                ),
+                close_created,
+            )
+            target = created.get("targetId")
+            if not isinstance(target, str):
+                raise BrowserDriverError("the browser did not describe the run's tab")
+            created_id = target
+        finally:
+            await finish_teardown(
+                bounded_step("tab_cdp_detach", session.detach(), TARGET_CLOSE_TIMEOUT_SECONDS)
+            )
         async with asyncio.timeout(timeout_ms / 1000):
             while opened_page is None:
                 page = await opened.get()
