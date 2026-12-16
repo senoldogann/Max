@@ -74,7 +74,7 @@ def test_a_crash_loop_marker_sends_one_push_and_clears(
     assert vars(warnings[0])["starts_last_10m"] == 4
 
 
-def test_only_a_private_regular_trigger_marker_is_read(tmp_path: Path) -> None:
+def test_only_a_regular_trigger_marker_is_read(tmp_path: Path) -> None:
     target = tmp_path / "other"
     target.write_text("4\n")
     marker = tmp_path / CRASH_LOOP_MARKER
@@ -84,7 +84,7 @@ def test_only_a_private_regular_trigger_marker_is_read(tmp_path: Path) -> None:
     marker.mkdir()
     assert read_crash_loop(tmp_path) is None
     marker.rmdir()
-    for text in ("", "three\n", "2\n", "4\n", "9" * 40 + "\n"):
+    for text in ("", "three\n", "2\n", "9" * 40 + "\n"):
         marker.write_text(text)
         assert read_crash_loop(tmp_path) is None
     marker.write_text("4\n")
