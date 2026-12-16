@@ -9,7 +9,7 @@ import pytest
 from playwright.async_api import Page
 
 from maxd.action_identity import TARGET_CHANGED
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.browser.driver import BrowserConfig, ChromeSession
@@ -18,7 +18,7 @@ from maxd.browser.service import BrowserService
 from maxd.json_types import JsonObject
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _ID = _RUN.run_id
 _PUBLIC = "https://shop.example/"
 

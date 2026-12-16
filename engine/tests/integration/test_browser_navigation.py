@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_nav import BrowserNavigationTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
@@ -22,8 +22,8 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.driver.run_tabs import MAX_RUN_TABS
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 
-_RUN = RunContext("run-nav", "full_auto", None, "fixture-chat")
-_OTHER = RunContext("run-other", "full_auto", None, "fixture-chat")
+_RUN = RunContext("run-nav", "full_auto", None, "fixture-chat", ConversationTaint(False))
+_OTHER = RunContext("run-other", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 _PAGES: dict[str, str] = {
     "/one": """<!doctype html><title>One</title><h1>Page one</h1>

@@ -5,6 +5,7 @@ import logging
 import time
 
 from maxd.approvals.broker import ApprovalBroker
+from maxd.live.help import HelpBroker
 from maxd.notify.notifier import PushNotifier
 from maxd.notify.sender import ApnsConfig, ApnsSender, http2_available
 from maxd.notify.token import (
@@ -38,6 +39,7 @@ async def build_notifier(
     broker: ApprovalBroker,
     watchers: RunWatchers,
     secret_broker: SecretBroker | None = None,
+    help_broker: HelpBroker | None = None,
 ) -> PushNotifier | None:
     """Attach pushes to the broker, or return None and say why.
 
@@ -89,5 +91,7 @@ async def build_notifier(
     broker.notify = notifier
     if secret_broker is not None:
         secret_broker.notify = notifier
+    if help_broker is not None:
+        help_broker.notify = notifier
     logger.info("push_enabled")
     return notifier

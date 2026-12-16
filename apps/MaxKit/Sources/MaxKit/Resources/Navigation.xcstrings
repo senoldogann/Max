@@ -33,18 +33,18 @@
         }
       }
     },
-    "Notifications" : {
+    "Approvals" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Notifications"
+            "value" : "Approvals"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bildirimler"
+            "value" : "Onaylar"
           }
         }
       }
@@ -77,6 +77,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dikte"
+          }
+        }
+      }
+    },
+    "Notifications" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirimler"
           }
         }
       }

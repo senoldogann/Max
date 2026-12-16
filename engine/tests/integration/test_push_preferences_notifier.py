@@ -5,6 +5,8 @@ import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from maxd.approvals.types import Approval
 from maxd.notify.notifier import PushNotifier
 from maxd.providers.base import Done, Error
@@ -55,7 +57,7 @@ def _notifier(
 
 
 def test_an_approval_switch_off_suppresses_the_push_and_logs_it(
-    tmp_path: Path, caplog: logging.LogRecord
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def scenario() -> None:
         settings = Settings(data_dir=tmp_path)
@@ -113,7 +115,7 @@ def test_a_switched_off_push_does_not_stop_another_kind(tmp_path: Path) -> None:
         record = Run("run-2", "conv-1", "finished", NOW.isoformat(), None)
         await notifier.run_ended(record, Error("quota", "The window is used up."), "", True)
         await notifier.wait_idle()
-        assert sorted(payload["kind"] for _, _, _, payload in sender.sent) == [
+        assert sorted(str(payload["kind"]) for _, _, _, payload in sender.sent) == [
             "approval",
             "run_blocked",
             "soul_changed",
