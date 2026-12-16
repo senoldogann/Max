@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
@@ -82,7 +83,12 @@ def _validate(file: MemoryFile, content: str) -> None:
         raise HTTPException(422, "SOUL.md cannot be empty.", headers=_PRIVATE)
 
 
-def register_memory(router: APIRouter, files: MemoryFiles, writer: MemoryWriter) -> None:
+def register_memory(
+    router: APIRouter,
+    files: MemoryFiles,
+    writer: MemoryWriter,
+    on_memory_saved: Callable[[int], None] | None,
+) -> None:
     # The one writer the app built over the real database path; a
     # second writer on a hard-coded file name would split history.
 
@@ -138,4 +144,16 @@ def register_memory(router: APIRouter, files: MemoryFiles, writer: MemoryWriter)
         except (OSError, UnicodeDecodeError, sqlite3.Error) as error:
             raise HTTPException(500, "The file could not be saved.", headers=_PRIVATE) from error
         _LOG.info("owner_memory_edited", extra={"file": file, "bytes": document.bytes})
+        if file == "memory" and on_memory_saved is not None:
+            # On the loop, after the save committed: an oversized owner
+            # save schedules the tidy recheck itself (task 779) instead
+            # of waiting for the next agent append. A listener failure
+            # never fails the save that already landed.
+            try:
+                on_memory_saved(document.bytes)
+            except Exception as error:
+                _LOG.warning(
+                    "owner_memory_saved_notification_failed",
+                    extra={"error": type(error).__name__},
+                )
         return document

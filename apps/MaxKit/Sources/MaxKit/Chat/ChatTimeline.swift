@@ -8,6 +8,7 @@ enum ChatTimelineRow: Identifiable, Equatable {
         case message(UUID)
         case approval(String)
         case secret(String)
+        case help(String)
         case recoveryStep(String)
         case refusedStep(UUID)
         /// The items under the last message share the scroll targets'
@@ -21,6 +22,7 @@ enum ChatTimelineRow: Identifiable, Equatable {
     case message(ChatMessage)
     case approval(ChatApproval)
     case secret(ChatSecretRequest)
+    case help(ChatHelpRequest)
     case recoveryStep(ChatRecoveryStep)
     case refusedStep(ChatRefusedStep)
 
@@ -29,6 +31,7 @@ enum ChatTimelineRow: Identifiable, Equatable {
         case .message(let message): .message(message.id)
         case .approval(let approval): .approval(approval.id)
         case .secret(let request): .secret(request.id)
+        case .help(let request): .help(request.id)
         case .recoveryStep(let step): .recoveryStep(step.id)
         case .refusedStep(let step): .refusedStep(step.id)
         }
@@ -38,11 +41,13 @@ enum ChatTimelineRow: Identifiable, Equatable {
 func chatTimelineRows(_ transcript: ChatTranscript) -> [ChatTimelineRow] {
     let approvals = Dictionary(grouping: transcript.approvals, by: \.afterMessageID)
     let secrets = Dictionary(grouping: transcript.secretRequests, by: \.afterMessageID)
+    let helps = Dictionary(grouping: transcript.helpRequests, by: \.afterMessageID)
     let steps = Dictionary(grouping: transcript.recoverySteps, by: \.afterMessageID)
     let refused = Dictionary(grouping: transcript.refusedSteps, by: \.afterMessageID)
     var rows = refused[nil, default: []].map(ChatTimelineRow.refusedStep)
     rows.append(contentsOf: approvals[nil, default: []].map(ChatTimelineRow.approval))
     rows.append(contentsOf: secrets[nil, default: []].map(ChatTimelineRow.secret))
+    rows.append(contentsOf: helps[nil, default: []].map(ChatTimelineRow.help))
 
     for message in transcript.messages where isChatReplyVisible(message, in: transcript) {
         rows.append(.message(message))
@@ -50,6 +55,7 @@ func chatTimelineRows(_ transcript: ChatTranscript) -> [ChatTimelineRow] {
         rows.append(contentsOf: refused[message.id, default: []].map(ChatTimelineRow.refusedStep))
         rows.append(contentsOf: approvals[message.id, default: []].map(ChatTimelineRow.approval))
         rows.append(contentsOf: secrets[message.id, default: []].map(ChatTimelineRow.secret))
+        rows.append(contentsOf: helps[message.id, default: []].map(ChatTimelineRow.help))
     }
     return rows
 }
@@ -83,7 +89,7 @@ func showsChatTypingRow(_ transcript: ChatTranscript) -> Bool {
 /// or secret card asks its own question, so the dots step aside for it.
 func showsChatTypingIndicator(_ transcript: ChatTranscript) -> Bool {
     transcript.isRunning && !transcript.hasPendingApproval
-        && !transcript.hasPendingSecretRequest
+        && !transcript.hasPendingSecretRequest && !transcript.hasPendingHelp
 }
 
 /// Whether the transcript has nothing to show yet: no message, card, run
@@ -91,7 +97,8 @@ func showsChatTypingIndicator(_ transcript: ChatTranscript) -> Bool {
 /// loads, and with a quiet prompt in a new chat.
 func showsChatEmptyState(_ transcript: ChatTranscript) -> Bool {
     transcript.messages.isEmpty && transcript.approvals.isEmpty
-        && transcript.secretRequests.isEmpty && transcript.refusedSteps.isEmpty
+        && transcript.secretRequests.isEmpty && transcript.helpRequests.isEmpty
+        && transcript.refusedSteps.isEmpty
         && !transcript.isRunning
         && transcript.failure == nil
 }

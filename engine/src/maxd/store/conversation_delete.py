@@ -20,7 +20,8 @@ DeleteConversationResult = Literal["deleted", "missing", "active"]
 
 #: Every row that names the conversation or one of its runs, children
 #: first so no foreign key is left dangling. ``messages.run_id`` references
-#: ``runs``, so messages go before runs. Attachments belong to the chat and
+#: ``runs``, so messages go before runs. Secret cards reference runs
+#: too and go with approvals. Attachments belong to the chat and
 #: reference its messages, so they go before those. Activity and Feed rows are
 #: read from runs, so they go with them. A schedule does reference a
 #: conversation now: its home pointer (``schedules.conversation_id``,
@@ -33,6 +34,8 @@ _DELETES: tuple[str, ...] = (
     " (SELECT id FROM runs WHERE conversation_id = ?)"
     " OR new_run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM approvals WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
+    # Secret cards in any end state, expired on a stop included (task 737).
+    "DELETE FROM secret_requests WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM attachments WHERE conversation_id = ?",
     # Mail drafts the chat saved, and the replies routed to it (task 612).

@@ -9,10 +9,11 @@ Part of [Max design language](../design.md).
   the segment below, never in the header);
   the avatar level with the close and share circles in the top row (on Schedules the right circle is the
   plus that adds a schedule, mirroring the close circle), the name and connection status
-  under it, then a 44 pt capsule segmented bar with 5 icon segments, every glyph in `textPrimary` and the
-  selected one on a 36 pt `surfaceMuted` capsule. Each segment starts 16 pt under the bar. Activity: rows
-  under "Today", "Yesterday" and date headers (`rowTitle`), each a 44 pt tinted icon circle (chat:
-  `surfaceMuted` with a `textPrimary` glyph; scheduled and failed: their color at 15%), a one-line title
+  under it, then a 44 pt glass capsule segmented bar with 5 icon segments, every glyph in `textPrimary` and the
+  selected one on a 36 pt `surfaceMuted` capsule inside the glass. Each segment starts 16 pt under the bar. Activity: rows
+  under "Today", "Yesterday" and date headers (`rowTitle`), each a bare monochrome glyph in the 40 pt
+  column with its status dot (none for a chat, blue for scheduled work, destructive for failed), a
+  one-line title
   with the `HH:mm` time trailing, and up to two lines saying which side chat or schedule it came from and
   what Max did — never the main chat, and "Replied" only beside another action; no dividers. A run whose step was
   refused before any card carries the same refused line as the chat row, in `caption` `textSecondary` under those
@@ -35,7 +36,7 @@ Part of [Max design language](../design.md).
   edits it. Above the rows, a "Pause all schedules" row — clock glyph, `rowTitle`, a switch on the right
   with the same track as a row's own — holds every schedule at once; while it is on, a `caption` under the
   title says that no schedule will start and that tasks already running keep going, and the row is not
-  drawn at all while the engine does not list `scheduler_hold` in its version features. With none, a muted clock circle and one
+  drawn at all while the engine does not list `scheduler_hold` in its version features. With none, a bare clock icon and one
   sentence. The one add control is a 44 pt plus (32 pt `surfaceMuted` circle, `textPrimary` glyph) at the
   trailing end of the title row, or alone on that row where the host names the screen. Creating and editing share one large sheet: a navigation bar with
   Cancel and Create or Save and no title, then the centered `sheetTitle` heading the page (it wraps, never

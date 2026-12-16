@@ -22,6 +22,13 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
+    func testMaxKitShareCatalogHasTurkishForEveryKey() throws {
+        let strings = try catalogStrings(
+            at: "Sources/MaxKitShare/Resources/Localizable.xcstrings"
+        )
+        assertTurkishCoverage(strings, name: "MaxKitShare")
+    }
+
     func testIOSCatalogHasTurkishForEveryKey() throws {
         let strings = try catalogStrings(at: "../ios/Localizable.xcstrings")
         assertTurkishCoverage(strings, name: "iOS")
@@ -206,15 +213,19 @@ final class LocalizationTests: XCTestCase {
         let value: String
     }
 
-    /// Every String Catalog the apps ship: MaxKit's, the iOS and Mac apps' and MaxAgent's.
+    /// Every String Catalog the apps ship: MaxKit's, MaxKitShare's, the iOS
+    /// and Mac apps' and MaxAgent's.
     private func shippedCatalogURLs() throws -> [URL] {
-        let folders = ["Sources/MaxKit/Resources", "../ios", "../mac", "../agent"]
+        let folders = [
+            "Sources/MaxKit/Resources", "Sources/MaxKitShare/Resources",
+            "../ios", "../mac", "../agent",
+        ]
         let urls = try folders.flatMap { folder in
             try FileManager.default.contentsOfDirectory(
                 at: packageRoot.appendingPathComponent(folder), includingPropertiesForKeys: nil
             ).filter { $0.pathExtension == "xcstrings" }
         }
-        XCTAssertGreaterThanOrEqual(urls.count, 11, "Expected every shipped catalog, found \(urls.count)")
+        XCTAssertGreaterThanOrEqual(urls.count, 14, "Expected every shipped catalog, found \(urls.count)")
         return urls
     }
 
