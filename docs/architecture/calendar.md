@@ -52,8 +52,8 @@ and docs/permissions.md):
   an unreadable policy fails closed.
 - After a chat has read untrusted text (tainted), a write asks in every mode, Full Auto included,
   and a Block still refuses it (lead decision on review-429): the words asking for the event may be
-  someone else's. Until conversation taint (task 319) lands every chat counts as tainted, as for the
-  shell, so a write asks in every mode today.
+  someone else's. The conversation's taint latch decides, as for the shell: a chat that has read
+  nothing outside, or only the owner's own words, writes under the owner's mode as usual.
 
 Reads stay uncategorised, exactly as today: `calendar_events` and `reminders_list` are owner data
 Max already shows, and a Block on System settings does not take them away.

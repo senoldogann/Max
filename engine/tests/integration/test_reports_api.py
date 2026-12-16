@@ -15,8 +15,7 @@ from fastapi.testclient import TestClient
 from starlette.types import ASGIApp
 
 from maxd.api import create_app
-from maxd.api.auth import API_VERSION
-from maxd.api.auth import require_device
+from maxd.api.auth import API_VERSION, require_device
 from maxd.api.diagnostic_reports import DiagnosticsListener, select_diagnostic_report
 from maxd.api.listeners import Listeners
 from maxd.settings import Settings
