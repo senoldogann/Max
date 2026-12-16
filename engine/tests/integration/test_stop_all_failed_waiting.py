@@ -121,7 +121,7 @@ def test_a_message_after_a_failed_stop_waits_for_that_run(
             assert provider.prompts == ["first"]
             # The owner stops the failed run by hand; only the new
             # message starts.
-            assert await launcher.stop(first) == "stopped"
+            assert await launcher.stop(first, reason="owner") == "stopped"
             await asyncio.wait_for(provider.completed("later").wait(), HANG_GUARD_SECONDS)
             await asyncio.gather(*launcher.tasks, return_exceptions=True)
             assert provider.prompts == ["first", "later"]
@@ -204,7 +204,7 @@ def test_after_a_double_failure_an_owner_message_ends_the_held_waiting(
                 assert run_events(settings, run_id) == [("error", "interrupted")]
             assert _status(settings, later) == "queued"
             assert provider.prompts == ["first"]
-            assert await launcher.stop(first) == "stopped"
+            assert await launcher.stop(first, reason="owner") == "stopped"
             await asyncio.wait_for(provider.completed("later").wait(), HANG_GUARD_SECONDS)
             await asyncio.gather(*launcher.tasks, return_exceptions=True)
             assert provider.prompts == ["first", "later"]
@@ -238,7 +238,7 @@ def test_after_a_double_failure_a_hand_stop_ends_the_held_waiting(
             with pytest.raises(run_launch.StopAllIncomplete):
                 await launcher.stop_all()
             failing.run_ids.clear()
-            assert await launcher.stop(first) == "stopped"
+            assert await launcher.stop(first, reason="owner") == "stopped"
             await asyncio.gather(*launcher.tasks, return_exceptions=True)
             for run_id in (first, second, third):
                 assert _status(settings, run_id) == "error"
@@ -287,7 +287,7 @@ def test_a_held_end_write_that_fails_again_is_retried(
             assert _status(settings, second) == "error"
             assert run_events(settings, second) == [("error", "interrupted")]
             assert _status(settings, later) == "queued"
-            assert await launcher.stop(first) == "stopped"
+            assert await launcher.stop(first, reason="owner") == "stopped"
             await asyncio.wait_for(provider.completed("later").wait(), HANG_GUARD_SECONDS)
             await asyncio.gather(*launcher.tasks, return_exceptions=True)
             assert provider.prompts == ["first", "later"]

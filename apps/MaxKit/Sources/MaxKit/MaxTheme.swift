@@ -48,7 +48,7 @@ public enum MaxTheme {
         /// because the badge color does not change with them.
         case onBadge
         case destructive
-        /// White text and glyphs on the Soul and Memory image cards, in both appearances.
+        /// White text and glyphs on the Identity, Soul and Memory image cards, in both appearances.
         case cardText
         /// The page behind grouped settings cards: the settings sheet and its pages.
         case groupedBackground
@@ -59,8 +59,12 @@ public enum MaxTheme {
         /// Destructive text, such as an unpair row's label: `destructive` darkened in light
         /// mode and lightened in dark mode so the words read at 4.5:1.
         case destructiveText
-        /// The Soul card's dusty-rose gradient, light to dark corner. Content colors, equal in both
+        /// The Identity card's slate gradient, light to dark corner. Content colors, equal in both
         /// appearances; white `cardText` clears 4.5:1 on all three stops.
+        case identityCardStart
+        case identityCardMiddle
+        case identityCardEnd
+        /// The Soul card's dusty-rose gradient, with the same contrast rule as the Identity stops.
         case soulCardStart
         case soulCardMiddle
         case soulCardEnd
@@ -96,6 +100,9 @@ public enum MaxTheme {
             case .groupedSurface: return ColorPair(light: "#FFFFFF", dark: "#2C2C2E")
             case .groupedSeparator: return ColorPair(light: "#E6E6E8", dark: "#3A3A3C")
             case .destructiveText: return ColorPair(light: "#C8333A", dark: "#FF6369")
+            case .identityCardStart: return ColorPair(light: "#38465A", dark: "#38465A")
+            case .identityCardMiddle: return ColorPair(light: "#47586B", dark: "#47586B")
+            case .identityCardEnd: return ColorPair(light: "#56687C", dark: "#56687C")
             case .soulCardStart: return ColorPair(light: "#5E4650", dark: "#5E4650")
             case .soulCardMiddle: return ColorPair(light: "#7D5A66", dark: "#7D5A66")
             case .soulCardEnd: return ColorPair(light: "#8C6B7A", dark: "#8C6B7A")
