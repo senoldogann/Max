@@ -38,7 +38,8 @@ builds, and the sheet says the share could not be kept.
    2048 px before keeping them; the drain converts again as a guard
    for shares kept earlier. An MP4 or MOV video is kept by file copy
    and uploaded from its kept file, never read into the extension's
-   memory; it counts toward the five-file and 20 MiB totals.
+   memory; it counts toward the five-file and 20 MiB totals and has
+   a 200 MiB cap of its own.
 6. Wiring triggers: one `ShareDrainCoordinator` per app binds the
    drain to each usable client and drains on launch, on return to
    the foreground and when a chat opens.

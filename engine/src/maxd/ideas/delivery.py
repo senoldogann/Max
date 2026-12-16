@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -46,8 +47,16 @@ class IdeaDelivery:
 
         A crash after claim keeps the date spent, even with no provider result.
         """
+        return self.claim_if_ready(ideas, now, zone, apns_available, lambda: True)
+
+    def claim_if_ready(
+        self, ideas: IdeaStore, now: datetime, zone: str, apns_available: bool,
+        ready: Callable[[], bool],
+    ) -> str | None:  # fmt: skip
         day = delivery_day(now, zone)
         with ideas.locked(), closing(connect_existing(self.path)) as db, db:
+            if not ready():
+                return None
             db.execute("BEGIN IMMEDIATE")
             # Bound diagnostics, retaining claimed civil dates across travel and restart.
             db.execute(
@@ -62,6 +71,18 @@ class IdeaDelivery:
                 _mark_pending(db, "pending", reason)
                 return None
             return _reserve(db, day, utc_stamp(now), {idea.id for idea in ideas.list_open()})
+
+    def remains_open(self, ideas: IdeaStore, idea_id: str) -> bool:
+        """Check the reserved batch again before the external send."""
+        with ideas.locked(), closing(connect_existing(self.path)) as db:
+            row = db.execute(
+                "SELECT idea_ids FROM idea_pushes WHERE idea_id=? AND delivery_day IS NOT NULL",
+                (idea_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            admitted = set(json.loads(row[0]))
+            return any(idea.id in admitted for idea in ideas.list_open())
 
     def record(
         self, idea_id: str, outcome: Outcome, apns_status: int | None, now: datetime
