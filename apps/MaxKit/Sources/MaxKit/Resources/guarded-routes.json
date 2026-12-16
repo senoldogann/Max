@@ -142,5 +142,13 @@
   {
     "route": "GET /v1/memory-changes",
     "capability": "memory_changes"
+  },
+  {
+    "route": "GET /v1/settings/instant-commands",
+    "capability": "message_source"
+  },
+  {
+    "route": "PUT /v1/settings/instant-commands",
+    "capability": "message_source"
   }
 ]

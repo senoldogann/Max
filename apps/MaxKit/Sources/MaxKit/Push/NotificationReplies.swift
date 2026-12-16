@@ -113,11 +113,18 @@ public func notificationReplySendOutcome(for error: Error) -> NotificationReplyS
 }
 
 /// Posts one reply through the idempotent message PUT: the entry's own id
-/// is the message id, so a retry never makes a second message.
+/// is the message id, so a retry never makes a second message. The reply
+/// is typed, so its source is `composer`, sent only when the version
+/// answer reports `message_source` (task 698). The version is read
+/// first and a failed read throws, keeping the entry for a retry: a
+/// retry that omitted a source the first attempt sent would conflict
+/// with the stored message instead of answering with its run.
 public func sendNotificationReply(
     _ reply: QueuedNotificationReply, with client: MaxClient
 ) async throws {
+    let engine = try await client.serverInfo()
     _ = try await client.sendQueuedMessage(
-        conversationID: reply.conversationID, text: reply.text, messageID: reply.messageID
+        conversationID: reply.conversationID, text: reply.text, messageID: reply.messageID,
+        source: engine.messageSource == true ? .composer : nil
     )
 }

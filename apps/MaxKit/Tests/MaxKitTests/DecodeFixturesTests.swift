@@ -540,6 +540,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "DailyIdeaNotificationSettings":
             _ = try decoder.decode(DailyIdeaNotificationSettings.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "InstantCommands": _ = try decoder.decode(InstantCommands.self, from: data)
         case "ScheduleRunStart": _ = try decoder.decode(ScheduleRunStart.self, from: data)
         case "[ScheduleRun]": _ = try decoder.decode([ScheduleRun].self, from: data)
         case "TurnLocationSetting":

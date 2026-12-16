@@ -148,6 +148,10 @@
     "type": "VersionOut (not read)"
   },
   {
+    "field": "GET /v1/version response 200.message_source",
+    "type": "VersionOut.messageSource"
+  },
+  {
     "field": "GET /v1/version response 200.schedule_create_id",
     "type": "VersionOut.scheduleCreateID"
   },

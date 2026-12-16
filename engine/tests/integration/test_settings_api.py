@@ -339,3 +339,42 @@ def test_previous_settings_route_keeps_its_request_shape(tmp_path: Path) -> None
 
     asyncio.run(check())
     assert not (tmp_path / FILE).exists()
+
+
+def test_instant_commands_switch_answers_a_paired_phone(tmp_path: Path) -> None:
+    """Task 698: both apps show the switch, so its route is a device
+    route; the settings routes stay Mac-only (above)."""
+    app, _auth = _app(tmp_path)
+    tail = cast(FastAPI, app.state.tailnet_app)
+    paired = DeviceTokenStore(cast(Settings, app.state.settings).database_path)
+    phone_auth = {
+        "X-Max-API": "3",
+        "Authorization": f"Bearer {paired.create_device_token('phone')}",
+    }
+    calls = _restarts(app)
+
+    async def check() -> None:
+        async with _client(tail) as phone:
+            read = await phone.get("/v1/settings/instant-commands", headers=phone_auth)
+            assert read.status_code == 200
+            assert read.json() == {"instant_commands": 1}
+            saved = await phone.put(
+                "/v1/settings/instant-commands",
+                headers=phone_auth,
+                json={"instant_commands": 0},
+            )
+            assert saved.status_code == 200
+            assert saved.json()["restart_follows"] is True
+            refused = await phone.put(
+                "/v1/settings/instant-commands",
+                headers=phone_auth,
+                json={"instant_commands": 2},
+            )
+            assert refused.status_code == 422
+
+    asyncio.run(check())
+    assert calls == [True]
+    assert json.loads((tmp_path / FILE).read_text(encoding="utf-8")) == {
+        "version": 1,
+        "instant_commands": 0,
+    }

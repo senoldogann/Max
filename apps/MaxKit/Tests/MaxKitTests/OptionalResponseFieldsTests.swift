@@ -219,6 +219,15 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     title: "Sony XM5", subtitle: "Sony", price: "$299", url: "https://shop.example/1"
                 )
             }
+        case "GET /v1/version response 200.message_source":
+            // Task 698 reads message_source to gate the send's source
+            // and the instant-commands switch; an engine without it
+            // decodes with the flag nil, which reads as off.
+            return {
+                let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
+                let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
+                return row.messageSource == nil
+            }
         case "GET /v1/version response 200.reply_to",
             "GET /v1/version response 200.message_source",
             "GET /v1/version response 200.always_allow_site":

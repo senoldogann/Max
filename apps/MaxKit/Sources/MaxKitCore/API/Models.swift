@@ -480,6 +480,10 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// `attachments` (task 574); nil from an engine without them.
     public var attachmentLimits: AttachmentLimitsOut?
     public var goalHierarchy: Bool?
+    /// Whether the message POST and PUT take `source` (task 691). Nil
+    /// from an older engine, which refuses the field, so a send then
+    /// leaves it out.
+    public var messageSource: Bool?
     /// Whether a schedule create takes the client's intent `id` (task 761);
     /// nil from an engine that predates it, which refuses the field.
     public var scheduleCreateID: Bool?
@@ -506,6 +510,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
             AttachmentLimitsOut.self, forKey: .attachmentLimits
         )
         goalHierarchy = try container.decodeIfPresent(Bool.self, forKey: .goalHierarchy)
+        messageSource = try container.decodeIfPresent(Bool.self, forKey: .messageSource)
         scheduleCreateID = try container.decodeIfPresent(Bool.self, forKey: .scheduleCreateID)
     }
 
@@ -524,6 +529,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case features
         case attachmentLimits = "attachment_limits"
         case goalHierarchy = "goal_hierarchy"
+        case messageSource = "message_source"
         case scheduleCreateID = "schedule_create_id"
     }
 }
