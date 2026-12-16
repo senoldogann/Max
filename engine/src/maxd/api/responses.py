@@ -51,6 +51,7 @@ class ConversationOut(ResponseModel):
     #: it yet. maxd always sends it, so the schema marks it required
     #: (``ResponseModel``, task 530).
     tainted: bool = False
+    pinned: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_kind: EngineMessageKind | None = Field(
         default=None, exclude_if=lambda kind: kind is None
     )

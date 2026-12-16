@@ -117,10 +117,21 @@ _GATED_REQUEST_FIELDS: dict[str, str] = {
 }
 
 
-def _gated_goal_parent(context: Context, where: str, required: bool) -> bool:
+#: Optional request additions guarded by a newly advertised features-list name.
+_FEATURE_REQUEST_FIELDS = {
+    "PATCH /v1/conversations/{conversation_id} request.pinned": "conversation_pinning",
+}
+
+
+def _gated_request_field(context: Context, where: str, required: bool) -> bool:
     """Whether ``where`` is a listed request field its capability advertises."""
+    if required:
+        return False
+    feature = _FEATURE_REQUEST_FIELDS.get(where)
+    if feature is not None:
+        return feature in context.added_features
     name = _GATED_REQUEST_FIELDS.get(where)
-    if required or name is None:
+    if name is None:
         return False
     version = _s.obj(context.head_components.get("VersionOut"))
     capability = _s.obj(_s.obj(version.get("properties")).get(name))
@@ -148,7 +159,7 @@ def _object(
             differences += _r.field_removed(field_where, direction, field in base_required)
         elif field not in base_props:
             required = field in head_required
-            if direction == "request" and _gated_goal_parent(context, field_where, required):
+            if direction == "request" and _gated_request_field(context, field_where, required):
                 differences += _r.both(
                     "compatible", "compatible", f"{field_where}: capability-gated field added"
                 )
