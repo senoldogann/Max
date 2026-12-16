@@ -20,6 +20,8 @@ import ipaddress
 import unicodedata
 from urllib.parse import unquote, urlsplit
 
+from maxd.net.addresses import browser_host
+
 type IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 #: Name suffixes that only resolve inside the owner's network.
@@ -27,8 +29,14 @@ _LOCAL_SUFFIXES: tuple[str, ...] = (
     ".localhost",
     ".local",
     ".lan",
+    ".home",
+    ".corp",
     ".internal",
+    ".intranet",
     ".home.arpa",
+    # Special-use, never a public DNS name (task 246): a rule or a
+    # plain Web card must never treat an onion service as a site.
+    ".onion",
 )
 #: Full stops that IDNA maps to "." before Chrome resolves a host (ideographic,
 #: fullwidth and halfwidth ideographic).
@@ -88,8 +96,13 @@ def canonical_host(url: str) -> str | None:
         return None
     if not host:
         return None
-    folded = unicodedata.normalize("NFKC", unquote(host)).translate(_FULL_STOPS).casefold()
-    return folded.removesuffix(".") if folded != "." else folded
+    try:
+        return browser_host(unquote(host))
+    except (UnicodeError, ValueError):
+        # A host the browser fold cannot read keeps the old NFKC spelling:
+        # the local rules below still judge what they can see.
+        folded = unicodedata.normalize("NFKC", unquote(host)).translate(_FULL_STOPS).casefold()
+        return folded.removesuffix(".") if folded != "." else folded
 
 
 def _address(host: str) -> IPAddress | None:

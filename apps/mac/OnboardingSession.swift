@@ -5,21 +5,37 @@ import Observation
 /// The welcome window's state, shared with Settings → Setup and Dictation:
 /// the grants maxd reports and the dictation model.
 ///
-/// The steps are pure (`onboardingSteps`); this type only reads them from maxd,
-/// names the Automation apps and installs the model, so no window invents a row.
+/// The steps are pure (`onboardingSteps`); this type reads them from maxd
+/// through `OnboardingGrantsReader` — which owns the read order, so a
+/// cancelled read keeps the last grants (task 492) — names the Automation
+/// apps, and installs the model, so no window invents a row.
 @MainActor
 @Observable
 final class OnboardingSession {
-    private(set) var permissions: Permissions?
-    private(set) var appNames: [String: String] = [:]
-    private(set) var errorText: String?
-    private(set) var modelState = DictationModelState.unknown
+    /// The grant read: one at a time, and a cancelled read is no new read.
+    let grants: OnboardingGrantsReader
 
-    private var client: MaxClient?
-    private var refreshGate = RefreshGate()
+    private(set) var appNames: [String: String] = [:]
+    private(set) var modelState = DictationModelState.unknown
+    /// The grant whose system prompt is up, so its row shows progress
+    /// and no second prompt starts (task 440).
+    private(set) var asking: PermissionRequestKind?
+
+    init() {
+        grants = OnboardingGrantsReader(
+            makeClient: { try MacConnection.localClient() },
+            failureText: localEngineErrorText(for:)
+        )
+    }
+
+    /// The grants maxd last reported.
+    var permissions: Permissions? { grants.permissions }
+
+    /// Why the last read failed, or nil. A cancelled read writes none.
+    var errorText: String? { grants.errorText }
 
     /// True while the grants are being read, for the checklist's spinner.
-    var isLoading: Bool { refreshGate.isLoading }
+    var isLoading: Bool { grants.isLoading }
 
     /// The grant rows: none until maxd has answered.
     var steps: [OnboardingStep] {
@@ -32,29 +48,35 @@ final class OnboardingSession {
         permissions != nil && onboardingIsComplete(steps)
     }
 
-    /// Reads the grants from maxd, then the model's state on this Mac. A
-    /// refresh asked for while one runs is not dropped: the running one reads
-    /// again when it ends, so a grant given meanwhile is not lost.
+    /// Reads the grants from maxd, then the Automation apps' names. A refresh
+    /// asked for while one runs is not dropped: the running one reads again
+    /// when it ends, so a grant given meanwhile is not lost.
     func refresh() async {
-        guard refreshGate.ask() else { return }
-        repeat {
-            await load()
-        } while refreshGate.finish()
+        await grants.refresh()
+        updateAppNames()
+        await refreshModelState()
     }
 
-    private func load() async {
+    private func updateAppNames() {
+        guard let permissions = grants.permissions else { return }
+        appNames = installedAppNames(bundleIDs: permissions.automation.map(\.bundleID))
+    }
+
+    /// Asks macOS for Calendar or Reminders access (task 440). The
+    /// prompt is MaxAgent's, raised by the engine; the report that
+    /// answers replaces the rows, so a grant or a refusal shows at once.
+    func ask(_ kind: PermissionRequestKind) async {
+        guard asking == nil else { return }
+        asking = kind
+        defer { asking = nil }
         do {
-            if client == nil { client = try MacConnection.localClient() }
-            guard let client else { return }
-            let report = try await client.permissions()
+            let client = try MacConnection.localClient()
+            let engine = try await client.serverInfo()
+            let report = try await client.requestPermission(kind, engine: engine)
             appNames = installedAppNames(bundleIDs: report.automation.map(\.bundleID))
-            permissions = report
-            errorText = nil
-            await refreshModelState()
+            grants.accept(report)
         } catch {
-            permissions = nil
-            client = nil
-            errorText = localEngineErrorText(for: error)
+            grants.recordFailure(error)
         }
     }
 

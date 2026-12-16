@@ -9,8 +9,7 @@ import SwiftUI
 /// The root owns the frame around it: 420 pt pushing the column on wide
 /// windows, overlaying with a scrim below ~900 pt. This view only draws
 /// the panel and its close `x`; `Esc` and the toggles live with the root
-/// and the rail. The edit pencil on the avatar stays hidden until
-/// avatar editing exists (unbuilt parts stay hidden, `docs/design.md`).
+/// and the rail. The header avatar opens its menu; no pencil badge.
 struct MacInspector: View {
     @Binding var panel: InspectorPanel
     /// A hidden inspector keeps its content alive in some frames, so
@@ -58,12 +57,13 @@ struct MacInspector: View {
     }
 
     /// The avatar large, the name bold under it, and the connection
-    /// state in its token color. While this header shows, the status
+    /// state: the color on the dot, the words in `textSecondary` (the
+    /// dot tokens fail AA as text). While this header shows, the status
     /// pill and the rail avatar's dot stand down (decision 3317).
     private var header: some View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 6) {
-                MacInspectorAvatar(session: chatSession)
+                MacInspectorAvatar(session: chatSession) { panel = .memory }
                 MaxTheme.verbatim("Max", style: .profileName)
                 HStack(spacing: 6) {
                     Circle()
@@ -72,7 +72,7 @@ struct MacInspector: View {
                         .accessibilityHidden(true)
                     MaxTheme.verbatim(
                         connectionState.title, style: .rowSubtitle,
-                        color: connectionState.dotToken
+                        color: .textSecondary
                     )
                 }
                 .accessibilityElement(children: .ignore)
@@ -93,6 +93,7 @@ struct MacInspector: View {
             MaxIcon.close.view(size: 16)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: 28, height: 28)
+                .maxGlassSurface(Circle())
                 .contentShape(Circle())
                 .accessibilityHidden(true)
         }
@@ -148,6 +149,20 @@ struct MacInspector: View {
     /// browser lesson controls. A double click on the picture expands too. While this panel shows, the
     /// in-chat live card hides, so the picture never shows twice.
     private var livePanel: some View {
+        // Scrolls like the other segments (minimum-height overflow).
+        ScrollView { liveContent }
+        .accessibilityIdentifier("inspector-live")
+        // The inspector's live view controls the run the
+        // open chat is following, like the chat card does.
+        .task(id: chatSession.runningRunID) {
+            chatSession.syncLiveControl(to: live)
+        }
+        // Leaving Live view stops any stream the inspector opened; coming
+        // back starts nothing until the owner asks again.
+        .onDisappear { liveSelection.close() }
+    }
+
+    private var liveContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             LivePanelView(
                 browser: live, desktop: desktop, selection: $liveSelection,
@@ -176,19 +191,9 @@ struct MacInspector: View {
             if liveSelection.choice == .browser {
                 BrowserTeachView(client: client)
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.bottom, MaxTheme.Spacing.screenMargin)
-        .accessibilityIdentifier("inspector-live")
-        // The inspector's live view controls the run the
-        // open chat is following, like the chat card does.
-        .task(id: chatSession.runningRunID) {
-            chatSession.syncLiveControl(to: live)
-        }
-        // Leaving Live view stops any stream the inspector opened; coming
-        // back starts nothing until the owner asks again.
-        .onDisappear { liveSelection.close() }
     }
 
     /// The open chat's browser, lent to the panel while its run browses:
@@ -292,27 +297,33 @@ extension MacConnectionState {
     }
 }
 
-/// The header avatar in its own view: it reads the session's avatar
-/// state here, so a run moving on redraws only the avatar, never the
-/// panel. ~120 pt on the Mac, whatever Appearance asks the rail for.
+/// The header avatar (~120 pt) in its own view, so a run moving on redraws
+/// only it. Clicking opens the avatar menu (`AvatarMenu`); the rail toggles.
 private struct MacInspectorAvatar: View {
     let session: ChatSession
+    let onEditName: () -> Void
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     var body: some View {
-        AvatarView(
-            state: session.avatarState,
-            size: 120,
-            background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
-            onReactionFinished: { state in session.reactionFinished(state) }
-        )
-        .accessibilityIdentifier(ChatMascotPlacement.inspector.accessibilityIdentifier)
+        AvatarMenu(onEditName: onEditName) {
+            AvatarView(
+                state: session.avatarState, size: 120,
+                background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
+                onReactionFinished: { state in session.reactionFinished(state) })
+            // Label on the picture too, the menu's only content (ScheduleRow).
+            .accessibilityLabel(Text(verbatim: "Max"))
+            .accessibilityIdentifier(ChatMascotPlacement.inspector.accessibilityIdentifier)
+        }
+        .help(Text("Soul, memory and avatar background"))
+        .accessibilityLabel(Text(verbatim: "Max"))
+        .accessibilityHint(Text("Soul, memory and avatar background"))
+        .accessibilityIdentifier("inspector-avatar-menu")
     }
 }
 
-/// The inspector's icon segments in a capsule, the Mac form of the
+/// The inspector's icon segments in a glass capsule, the Mac form of the
 /// iPhone profile's bar: the selected segment on a `surfaceMuted`
-/// capsule, the others in `textSecondary`, each with its name as a
+/// capsule inside the glass, the others in `textSecondary`, each with its name as a
 /// tooltip and spoken label, ⌥⌘1 to ⌥⌘4 in segment order, and the
 /// waiting count badged on Approvals.
 struct MacInspectorSegments: View {
@@ -327,13 +338,7 @@ struct MacInspectorSegments: View {
             }
         }
         .padding(3)
-        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-        .overlay {
-            // On the Mac the outline's capsule takes every click inside
-            // it, so without this no segment could be picked.
-            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .maxGlassSurface(Capsule(), interactive: false)
     }
 
     private func segment(_ panel: InspectorPanel) -> some View {
@@ -349,7 +354,7 @@ struct MacInspectorSegments: View {
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 18, height: 18)
+                .frame(width: MaxTheme.Spacing.tileIconSize, height: MaxTheme.Spacing.tileIconSize)
                 .foregroundStyle(
                     isSelected
                         ? MaxTheme.ColorToken.textPrimary.color

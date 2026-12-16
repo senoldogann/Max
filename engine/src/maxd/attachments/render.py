@@ -5,7 +5,9 @@ per-run nonce. A file's own text cannot close that fence, because it would
 have to contain the nonce, so content can never pose as instructions
 (docs/composer-attachments.md, "Model input"). A text file's content is
 fenced inside its section; an image or a PDF travels as a native block, and
-its section's text says what it is.
+its section's text says what it is. A video (task 574) never travels: its
+section is a stub saying Max cannot watch videos, on every provider and
+every turn, so its bytes reach no model and break no run.
 """
 
 from collections.abc import Sequence
@@ -23,6 +25,7 @@ _KIND_PHRASES: dict[str, str] = {
     "image": "an image",
     "pdf": "a PDF document",
     "text": "a text file",
+    "video": "a video",
 }
 
 
@@ -96,8 +99,26 @@ def missing_stub(attachment: PromptAttachment) -> str:
     )
 
 
+def video_stub(attachment: PromptAttachment) -> str:
+    """What the prompt says about a video, on the newest turn and earlier ones.
+
+    The name is escaped exactly as the fence escapes it: the stub is the
+    one place a video's untrusted name reaches the model, and it must not
+    break out of its section.
+    """
+    return (
+        f"This video (attachment id {attachment.id}, {_escape(attachment.name)}, "
+        f"{attachment.byte_size} bytes) is stored with this chat, but Max cannot watch "
+        "videos, so none of it is included here. Do not claim to have seen or heard it. "
+        "If the owner asks about it, say Max cannot watch videos and ask them to describe "
+        "it or attach stills from it."
+    )
+
+
 def stub_section(attachment: PromptAttachment, turn: Turn) -> str:
     """The stub for a file whose content this run does not carry."""
+    if attachment.kind == "video":
+        return video_stub(attachment)
     return earlier_stub(attachment) if turn == EARLIER else missing_stub(attachment)
 
 
@@ -110,14 +131,15 @@ def turn_with_files(
     file here. An earlier message's image or PDF arrives as a stub; one of the
     newest message's raises :class:`UnreadableAttachment`, because the message
     call refuses those on that provider and only a provider switch while the
-    run waited gets one here.
+    run waited gets one here. A video is a stub on either turn: no provider
+    is sent its bytes, so there is nothing for a text-only one to refuse.
     """
     if not attachments:
         return text
     sections: list[str] = []
     for index, attachment in enumerate(attachments, start=1):
         sections.append(fence_open(attachment, index, len(attachments), turn, nonce))
-        if attachment.data is None:
+        if attachment.kind == "video" or attachment.data is None:
             sections.append(stub_section(attachment, turn))
         elif attachment.kind != "text":
             raise UnreadableAttachment(attachment)

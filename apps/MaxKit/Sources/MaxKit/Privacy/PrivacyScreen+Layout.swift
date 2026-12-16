@@ -153,7 +153,7 @@ extension PrivacyScreen {
             } header: {
                 Text(verbatim: keepsHeader)
             } footer: {
-                Text(verbatim: keepsFooter)
+                MaxTheme.verbatim(keepsFooter, style: .caption)
             }
             Section {
                 Button {
@@ -171,7 +171,14 @@ extension PrivacyScreen {
             } header: {
                 Text(verbatim: yourDataHeader)
             } footer: {
-                Text(verbatim: downloadSentence)
+                MaxTheme.verbatim(downloadSentence, style: .caption)
+            }
+            if let chromeHistory {
+                Section {
+                    chromeHistoryContent(chromeHistory)
+                } header: {
+                    Text(verbatim: chromeHistoryHeader)
+                }
             }
             if let chromeHistory {
                 Section {
@@ -199,7 +206,7 @@ extension PrivacyScreen {
             } header: {
                 Text(verbatim: eraseHeader)
             } footer: {
-                Text(verbatim: eraseSentence + "\n\n" + confirmationSentence)
+                MaxTheme.verbatim(eraseSentence + "\n\n" + confirmationSentence, style: .caption)
             }
             if notice != nil {
                 Section {

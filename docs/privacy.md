@@ -94,16 +94,17 @@ the engine, in this order:
    as this commits, not after the files,
 4. deletes the rows in `secret_requests`, `run_resumes`, `skill_proposals`, `skill_invocations`,
    `skill_revisions`, `saved_skills`, `memory_changes`, `memory_tombstones`, `approvals`,
-   `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`, `mail_draft_replies`, `mail_drafts`, `mail_reply_mark`,
-   `messages`, `runs`, `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
+   `permission_site_rules`, `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`,
+   `mail_draft_replies`, `mail_drafts`, `mail_reply_mark`, `media` (fetched card pictures), `messages`, `runs`,
+   `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
    order, in the same transaction, under `secure_delete`, and resets the permission policy to Inherit in
    every category and bumps its revision, so an older app's stale `If-Match` is refused rather than
    replayed,
 5. VACUUMs the store and truncates its WAL once, without waiting on readers, so no erased text stays in
    freed pages or old WAL frames; when either could not finish, `maxd.sqlite3` is named in
    `failed_paths`, because text may remain until the next checkpoint,
-6. deletes `ideas.json`, `memory-backups/`, `reports/`, `backups/`, `chrome-profile/`, `attachments/`,
-   `runs/`, `workspace/`, `browser-actions/`, `browser-tabs.json`, every `database-replaced-*/` (the
+6. deletes `ideas.json`, `memory-backups/`, `reports/`, `health/`, `backups/`, `chrome-profile/`, `attachments/`,
+   `artifacts/` (the card pictures' files), `runs/`, `workspace/`, `browser-actions/`, `browser-tabs.json`, every `database-replaced-*/` (the
    installer's copy of the old store), `SOUL.md` and `MEMORY.md`, the temp copies a crashed write of
    those or of `ideas.json` left (`.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`), plus any stale
    `.system-prompt-*.txt` a crashed run left. The Mac app is not sandboxed and shares the data dir, so
