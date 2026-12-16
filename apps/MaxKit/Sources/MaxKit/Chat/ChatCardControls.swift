@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A bare monochrome glyph in the row icon column, with no tile or circle
-/// behind it. Status, when there is any, is only the small dot badged at
+/// A bare glyph in the row icon column, with no tile or circle behind it.
+/// Ideas can supply an emoji instead of the monochrome icon. Status is badged at
 /// the glyph's bottom-trailing corner.
 public struct MaxRowIcon: View {
     let icon: MaxIcon
@@ -9,6 +9,7 @@ public struct MaxRowIcon: View {
     let statusDot: MaxTheme.ColorToken?
     let glyphSize: CGFloat
     let columnWidth: CGFloat
+    private let emoji: String?
 
     public init(
         icon: MaxIcon, ink: MaxTheme.ColorToken = .textPrimary,
@@ -21,15 +22,21 @@ public struct MaxRowIcon: View {
         self.statusDot = statusDot
         self.glyphSize = glyphSize
         self.columnWidth = columnWidth
+        emoji = nil
+    }
+
+    public init(idea row: IdeaRowModel, glyphSize: CGFloat = MaxTheme.Spacing.rowIconSize) {
+        icon = row.icon
+        ink = row.ink
+        statusDot = row.statusDot
+        self.glyphSize = glyphSize
+        columnWidth = MaxTheme.Spacing.rowIconColumn
+        emoji = row.emoji
     }
 
     public var body: some View {
-        icon.image
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
+        glyph
             .frame(width: glyphSize, height: glyphSize)
-            .foregroundStyle(ink.color)
             .overlay(alignment: .bottomTrailing) {
                 if let statusDot {
                     Circle()
@@ -43,6 +50,22 @@ public struct MaxRowIcon: View {
             }
             .frame(width: columnWidth, height: columnWidth)
             .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var glyph: some View {
+        if let emoji {
+            Text(verbatim: emoji)
+                .font(.system(size: glyphSize))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        } else {
+            icon.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(ink.color)
+        }
     }
 }
 

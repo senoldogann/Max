@@ -112,6 +112,20 @@ final class PolicyPresentationTests: XCTestCase {
         XCTAssertTrue(neverAskFooter(locale: turkish).contains("Engelle yine engeller"))
     }
 
+    /// The confirmation says actions already waiting for approval may
+    /// continue at once when the mode turns on, in both languages
+    /// (task 929).
+    func testNeverAskConfirmationNamesWaitingActions() {
+        XCTAssertTrue(
+            neverAskConfirmBody(locale: english)
+                .contains("Actions already waiting for approval may continue immediately.")
+        )
+        XCTAssertTrue(
+            neverAskConfirmBody(locale: turkish)
+                .contains("Onay bekleyen eylemler hemen devam edebilir.")
+        )
+    }
+
     func testStaleRevisionMessageReadsInBothLanguages() {
         XCTAssertEqual(
             policyStaleRevisionMessage(locale: english),
