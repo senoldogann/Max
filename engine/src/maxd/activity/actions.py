@@ -59,6 +59,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_upload": "browsed_web",
     "browser_viewport": "browsed_web",
     "browser_wait_text": "browsed_web",
+    "calendar_create_event": "used_mac",
     "calendar_events": "used_mac",
     "contacts_lookup": "used_mac",
     "desktop_act": "used_mac",
@@ -102,6 +103,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     # shows them replied.
     "present_items": "replied",
     "present_page": "replied",
+    "reminders_create": "used_mac",
     "reminders_list": "used_mac",
     "request_owner_help": "replied",
     # The secret card is part of the answer itself, like the question.

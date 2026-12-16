@@ -298,6 +298,15 @@ public enum MaxTheme {
         _ resource: LocalizedStringResource, style: TextStyle, color: ColorToken,
         scaledSize: CGFloat? = nil
     ) -> Text {
+        text(resource, style: style, colorPair: color.pair, scaledSize: scaledSize)
+    }
+
+    /// Text in an appearance pair, such as the on-accent label of a filled
+    /// pill, whose color follows the owner's chat theme, not a fixed token.
+    public static func text(
+        _ resource: LocalizedStringResource, style: TextStyle, colorPair: ColorPair,
+        scaledSize: CGFloat? = nil
+    ) -> Text {
         // Uppercase styles need the resolved string first, uppercased with the resource's
         // locale so Turkish keeps its dotted İ; other styles keep the resource so the text
         // follows the locale while the view is alive.
@@ -305,7 +314,7 @@ public enum MaxTheme {
             ? Text(verbatim: String(localized: resource).uppercased(with: resource.locale))
             : Text(resource)
         return styled(
-            content, style: style, color: color,
+            content, style: style, color: Color(pair: colorPair),
             font: scaledSize.map { style.font(atScaledSize: $0) } ?? style.font
         )
     }
@@ -321,7 +330,7 @@ public enum MaxTheme {
         styled(
             Text(verbatim: style.isUppercase ? string.uppercased(with: .current) : string),
             style: style,
-            color: color
+            color: color.color
         )
     }
 
@@ -331,11 +340,11 @@ public enum MaxTheme {
     }
 
     private static func styled(
-        _ content: Text, style: TextStyle, color: ColorToken, font: Font? = nil
+        _ content: Text, style: TextStyle, color: Color, font: Font? = nil
     ) -> Text {
         let styled = content
             .font(font ?? style.font)
-            .foregroundStyle(color.color)
+            .foregroundStyle(color)
         guard let tracking = style.tracking else { return styled }
         return styled.tracking(tracking)
     }

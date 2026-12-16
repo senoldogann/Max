@@ -53,6 +53,7 @@ Device-authenticated, both listeners. Answers one `application/zip` with
 | `memory/MEMORY.md` | the owner's MEMORY.md, byte for byte |
 | `schedules.json` | `{"goals": [...], "schedules": [...]}`, because a schedule may name a goal |
 | `settings.json` | the running settings, unmasked: this is the owner's own copy, so a paired phone that exports gets the APNs key and team ids too (identifiers, not secrets) |
+| `chrome-history.json` | the imported Chrome history rows, newest first; empty when none was imported |
 
 The archive holds no keys, no tokens, no password and no copy of the database: the store's rows that matter
 to the owner are already chats, goals and schedules, and a database copy would add nothing but risk. The
