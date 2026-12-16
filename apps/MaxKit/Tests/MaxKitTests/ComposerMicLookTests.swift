@@ -88,4 +88,17 @@ final class ComposerMicLookTests: XCTestCase {
         let keys = ComposerMicLook.Wait.allCases.map(\.label.key)
         XCTAssertEqual(Set(keys).count, 3)
     }
+
+    /// Task 803: the send circle is the arrow while idle and the queue
+    /// glyph while Max replies, with distinct label, value and icon.
+    func testSendLookFollowsTheReply() {
+        XCTAssertEqual(ComposerSendLook.of(replying: false), .idle)
+        XCTAssertEqual(ComposerSendLook.of(replying: true), .queue)
+        XCTAssertEqual(ComposerSendLook.idle.icon, .send)
+        XCTAssertEqual(ComposerSendLook.queue.icon, .queue)
+        XCTAssertEqual(ComposerSendLook.queue.icon.lucideName, "list-ordered")
+        XCTAssertEqual(ComposerSendLook.idle.value, "idle")
+        XCTAssertEqual(ComposerSendLook.queue.value, "queue")
+        XCTAssertNotEqual(ComposerSendLook.idle.label.key, ComposerSendLook.queue.label.key)
+    }
 }

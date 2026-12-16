@@ -102,8 +102,11 @@ Part of [Max design language](../design.md).
   dropped, and remembers the place per device. One tap shows a `maximize-2` button, a double tap opens the viewer,
   and the `chevron-down` button folds it to a 44 pt "Live" pill that drags the same way and expands on tap. It hides
   when the run ends, and Reduce Motion stills its animations.
-- **Attachments:** the composer's `plus` opens the attach menu and picked files wait as chips above the field
-  (`docs/composer-attachments.md`); a stored image draws once, as the picture above, and a photo just sent
+- **Attachments:** the composer's `plus` opens the attach menu and picked pictures and video posters wait
+  as square tiles above the field (88 pt iPhone, 96 pt Mac, 16 pt corners, dark close circle, thin
+  upload bar; task 803), other files as one glyph, name and size line each under the tiles
+  (`docs/composer-attachments.md`); while Max replies the send circle is the `list-ordered` queue glyph
+  instead of the arrow, because sending then queues; a stored image draws once, as the picture above, and a photo just sent
   uses the same small bounds before the chat syncs. A video shows as a placeholder 160 pt wide on the
   iPhone and 240 pt on the Mac — its cached poster when
   it has one, else glyph, name and size — with plain play and expand icons, and

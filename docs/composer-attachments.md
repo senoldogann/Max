@@ -20,9 +20,14 @@ while the engine lists the `attachments` feature, so engine, MaxKit and both app
 1. **Pick.** `plus` is a menu: "Take a photo", "Choose a photo or video", "Choose a file" on iOS;
    "Choose a file" on the Mac, which also takes a drop or a paste on the composer. A picked video is
    copied to a temporary file the app owns and handed to the session by URL, never read into memory.
-2. **Upload on pick.** The upload starts as soon as the item is picked. The item becomes a chip above the
-   field: a 40 pt thumbnail for an image, a poster with a play badge for a video, or a document glyph,
-   name and size for a file. The chip shows a progress bar, and on failure an error line and "Try again".
+2. **Upload on pick.** The upload starts as soon as the item is picked. Above the field, an image or a
+   video poster becomes a square tile (88 pt on the iPhone, 96 pt on the Mac, 16 pt continuous corners,
+   hairline border, aspect-fill crop; task 803) with a 24 pt dark close circle at its top-right corner
+   and a thin upload bar along its bottom; a tap opens the preview large. Any other file is one line
+   under the tiles: outline glyph, middle-truncated name, size, small remove button. On failure the
+   tile or line shows its error and "Try again". While Max is replying, the send circle shows the
+   `list-ordered` queue glyph ("Add to queue" / "Sıraya ekle") instead of the arrow; sending then
+   queues behind the reply exactly as before, and the arrow returns when idle.
 3. **Send.** Send is enabled when the text is not empty **or** at least one chip is ready, and every chip
    must be ready. Text with attachments may be empty; no sentence is added to it.
 4. **Post.** The message is created with the uploaded ids together with its text, in one call. The bubble
@@ -46,7 +51,8 @@ nothing. An unknown, claimed or other-conversation id fails with `422` and start
   "A file" uses `.fileImporter`; the returned security-scoped URL needs
   `startAccessingSecurityScopedResource()` around the read. The camera needs a camera usage string, which
   `apps/project.yml:46` already has for pairing: reword it to cover both uses rather than add a second one.
-- Chips sit in one horizontally scrolling row above the field, inside the composer capsule.
+- Tiles sit in one horizontally scrolling row above the field, inside the composer capsule, with the
+  file lines under them. The close circle's hit target is at least 44 pt.
 - The sent bubble shows photos fitted to 120 pt squares, a 160 pt video poster, or a file card with
   glyph, name and size. A tap opens the viewer for an image, plays a video inline (its expand control
   opens the full-screen player with share), and for a file offers share and open in Files. Only one
@@ -56,7 +62,9 @@ nothing. An unknown, claimed or other-conversation id fails with `422` and start
 
 - `plus` opens a menu with "Choose a file"; `.fileImporter` shows the open panel with the allowed types.
   Drag from Finder and a pasted file URL or image data take the same path.
-- Chips sit in one row above the field, with the same remove button and progress bar.
+- Tiles and file lines sit above the field as on iOS. The close circle shows fully on hover or focus
+  with a pointer cursor, and Delete removes the focused attachment; drag-and-drop and paste land in
+  the same tiles and lines.
 - The bubble shows photos fitted to 160 pt squares or a 240 pt video (it expands to a sheet player
   with share), or a file row that a click opens in its default app through `NSWorkspace`. No 44 pt
   circles on the Mac; chips use standard control sizes, per `docs/design/macos.md`.
@@ -252,8 +260,10 @@ model says it cannot see the file again.
 ## Accessibility
 
 - `plus` keeps the label "Add an attachment" and is never hidden once the feature ships.
-- Each chip is one element: "report.pdf, 2.4 megabytes, uploading" with an `accessibilityValue` of the
-  percentage. The remove button is its own element, "Remove attachment".
+- Each tile or file line is one element: "report.pdf, 2.4 megabytes, uploading" with an
+  `accessibilityValue` of the percentage, identified `composer-attachment-tile-N` or
+  `composer-attachment-file-N` by its place among its own kind. The remove button is its own element,
+  "Remove attachment". The send circle is `composer-send`, its value `idle` or `queue`.
 - A failed chip announces its error once through `AccessibilityNotification.Announcement`. Chips grow with
   Dynamic Type and never shrink a name below one line with a middle ellipsis.
 - VoiceOver order follows the visual order: `plus`, chips, field, send or mic. Chip text uses
@@ -274,6 +284,7 @@ where an app target draws the text itself.
 | This video could not be loaded. Try again. | Bu video yüklenemedi. Tekrar dene. |
 | Choose a file | Dosya seç |
 | Remove attachment | Eki kaldır |
+| Add to queue | Sıraya ekle |
 | Attachment | Ek |
 | Uploading | Yükleniyor |
 | Could not attach the file. Try again. | Dosya eklenemedi. Tekrar dene. |
