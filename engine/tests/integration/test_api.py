@@ -108,6 +108,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "chrome_history",
                 "provider_models",
                 "feed_generate",
+                "schedule_run_now",
                 "needs_you",
                 "live_activity",
             ],

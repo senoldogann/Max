@@ -133,6 +133,9 @@ VERSION_FEATURES: tuple[str, ...] = (
     #: models and efforts the selected provider accepts (task 629).
     "provider_models",
     "feed_generate",
+    # ``schedule_run_now``: Run now and the per-schedule run history
+    # (task 541).
+    "schedule_run_now",
     "needs_you",
     "live_activity",
 )
@@ -270,6 +273,7 @@ def _schedules(w: RouteWiring) -> None:
         parts.hook_secrets,
         w.hook_lock,
         on_hold_release=parts.launcher.resume_queue,
+        run_now=parts.launcher.run_now,
     )
 
 
