@@ -215,25 +215,21 @@ public struct FeedRowModel: Identifiable, Equatable, Sendable {
 
 /// The title a feed row shows, in the given locale.
 ///
-/// A prompt title shows as it arrived; the engine's own fallback formats
+/// A prompt title uses the plain preview; the engine's own fallback formats
 /// from the catalog, so a Turkish screen never shows the English text the
 /// engine kept in `title` for older clients.
 public func feedTitleText(for item: FeedItem, locale: Locale) -> String {
     switch item.titleKind {
-    case .prompt:
-        return item.title
+    case .prompt, .unknown:
+        return markdownPreview(item.title)
     case .scheduled:
         return String(localized: LocalizedStringResource("Scheduled work", table: "Shared", locale: locale, bundle: .module))
-    case .unknown:
-        return item.title
     }
 }
 
-/// Finished replies are owner content; failed runs use the same copy as Chat and Activity.
-/// A status this build does not know shows the engine's summary as it arrived.
+/// Preview the stored summary unless Chat and Activity have localized error copy.
 public func feedSummaryText(for item: FeedItem, locale: Locale) -> String {
-    guard item.status != .done else { return item.summary }
-    if case .unknown = item.status { return item.summary }
+    if item.status == .done || item.status.isUnknown { return markdownPreview(item.summary) }
     let code = item.errorCode ?? (item.status == .interrupted ? .interrupted : .unavailable)
     return runErrorText(
         for: MessageFailureOut(code: code, message: item.summary, errorDetail: item.errorDetail),
