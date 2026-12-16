@@ -30,9 +30,9 @@ extension IOSRootView {
     }
 
     /// Whether a connect or reconnect is running: the first connect of
-    /// this root, or one the reconnect gate let through.
+    /// this root, or one the reconnect machine let through.
     var isAttemptInFlight: Bool {
-        isFirstConnectRunning || reconnectGate.isConnecting
+        isFirstConnectRunning || reconnectMachine.isConnecting
     }
 
     /// Carries out the decision for one tap. The reconnect branch asks the
@@ -51,11 +51,11 @@ extension IOSRootView {
         case .reconnectThenOpen:
             opensApprovalsAfterAttempt = true
             // The else cannot run: this action is only chosen when no
-            // attempt is in flight, which includes the gate being idle,
-            // and nothing awaits between that reading and this request
-            // in the same main-actor turn, so the gate always lets it
-            // through now.
-            guard reconnectGate.request(.engineBack) else { return }
+            // attempt is in flight, which includes the machine being
+            // idle, and nothing awaits between that reading and this
+            // request in the same main-actor turn, so the machine always
+            // lets it through now.
+            guard case .run = reconnectMachine.apply(.request(.engineBack)) else { return }
             Task { await runReconnects(from: .engineBack) }
         case .openWhenAttemptEnds:
             opensApprovalsAfterAttempt = true
@@ -90,7 +90,7 @@ extension IOSRootView {
         )
         switch landing {
         case .openApprovals:
-            profileSheetSegment = .approvals
+            presentProfile(segment: .approvals)
         case .unavailable(let side):
             becomeUnavailable(
                 reason: IOSConnection.updateReason(side: side),
@@ -123,7 +123,7 @@ extension IOSRootView {
         ) {
         case .consumeAndOpenApprovals:
             opensApprovalsAfterAttempt = false
-            profileSheetSegment = .approvals
+            presentProfile(segment: .approvals)
         case .consumeOnly:
             opensApprovalsAfterAttempt = false
         case .wait:

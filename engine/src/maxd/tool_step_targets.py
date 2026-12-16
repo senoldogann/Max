@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from maxd.net.addresses import browser_host
 from maxd.tool_steps import (
     ToolStepCounts,
     ToolStepEvent,
@@ -76,13 +77,17 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "browser_viewport": "page_act",
     "browser_wait_text": "page_read",
     "calendar_events": "calendar_read",
+    # Record that Contacts was read, never the queried name or result.
+    "contacts_lookup": "app_read",
     "desktop_act": "app_act",
     "desktop_apps": "app_read",
     "desktop_look": "app_read",
+    "desktop_point": "app_read",
     "desktop_search": "app_read",
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
     "fill_secret": "page_act",
+    "find_help": None,
     # Kiwi.com's flight search is a public web read; the step names the
     # endpoint's host, never the route, the dates or the party (task 616).
     "flight_search": "web_search",
@@ -91,6 +96,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "goal_create": "goal_write",
     "goal_list": "goal_read",
     "goal_update_progress": "goal_write",
+    # Searching imported history (task 679); the query and the rows it
+    # finds are content, so the step names no target.
+    "history_search": "page_search",
     # Mail is an app Max reads and drafts in (task 612); the step names
     # the app, never a query, an address or a subject.
     "mail_draft": "app_act",
@@ -114,6 +122,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
+    # The help request is part of the answer itself, like the secret card;
+    # its kind never enters a step.
+    "request_owner_help": None,
     "request_secret": None,
     # The owner's own Safari opens, reads and acts like Chrome (task 634);
     # the tab's address is the target, never the page's text.
@@ -195,17 +206,23 @@ def host_target(value: object) -> str | None:
     else:
         return None
     try:
-        ascii_host = host.encode("idna").decode("ascii")
+        folded = browser_host(host)
     except (UnicodeError, ValueError):
         return None
-    labels = ascii_host.split(".")
+    try:
+        ipaddress.ip_address(folded)
+    except ValueError:
+        pass
+    else:
+        return None
+    labels = folded.split(".")
     if len(labels) < 2 or not all(_HOST_LABEL.match(label) for label in labels):
         return None
     if labels[-1] in ("local", "internal", "home", "lan", "intranet", "corp"):
         # A name that only resolves on the owner's network is an address
         # there, like the single-label names above.
         return None
-    return ascii_host
+    return folded
 
 
 def file_target(value: object) -> str | None:
@@ -344,7 +361,7 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             return host_target(target.url)
         case "browser_history" | "browser_tabs" if target.action == "navigate":
             return host_target(target.url)
-        case "desktop_look" | "desktop_search":
+        case "desktop_look" | "desktop_search" | "desktop_point":
             return app_target(target.app_bundle_id)
         case "flight_search":
             # The card names the fixed endpoint host alone (task 616).

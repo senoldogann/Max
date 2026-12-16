@@ -34,8 +34,11 @@ Part of [Max architecture: engine and API](../engine-api.md).
   `attachment_limits`) and `conversation_change` (the engine serves
   `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) and
   `run_resume` (`POST /v1/runs/{run_id}/resume`, behind the chat's Resume button, which shows only
-  when the name is listed and the failure says `can_resume`) are listed today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
-  `live.md`); `data_export` gates the owner-data routes of Settings → Privacy. An engine that predates `features` omits it, and every feature then reads as off.
+  when the name is listed and the failure says `can_resume`) and `card_media`
+  (`GET /v1/media/{media_id}`, a card's fetched picture, asked for only when the name is listed) are
+  listed today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
+  `live.md`); `data_export` gates the owner-data routes of Settings → Privacy. An engine that predates
+  `features` omits it, and every feature then reads as off.
   A route added at the same API version is mergeable only as a guarded route (task 526, details and
   residual risks in [guarded-routes.md](../guarded-routes.md)): (1) the engine reports a new capability on
   `GET /v1/version`, either a boolean field declared with a default in `VersionOut` (listed in
@@ -65,7 +68,9 @@ Part of [Max architecture: engine and API](../engine-api.md).
   The optional `goal_hierarchy` capability enables goal create and patch requests
   with `parent_id`; a client must omit that field unless the capability is true (including an explicit
   null when detaching). `GoalOut` can add nullable `parent_id` and `previous_status` even for old clients.
-  The compatibility gate permits only these two optional request-field additions when the engine
+  The compatibility gate permits only these optional request-field additions (a closed list in
+  `support.api_compat_walk`: goal `parent_id`, message `reply_to`, and the approval decision's
+  `always_allow_site`, each behind a capability of the same name on `GET /v1/version`) when the engine
   advertises the capability; client tests cover omission against earlier API 3 builds.
   Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
   missing or different value answers 426 with

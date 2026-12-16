@@ -1,18 +1,26 @@
 /// Runs one load at a time without losing a request: a refresh asked for
 /// while a load runs makes the running caller load once more when it ends,
 /// so the last load always starts after the last request.
+///
+/// A caller whose task is cancelled does not run the waiting request: the
+/// gate keeps it (`waiting`) and the next caller starts the load. Otherwise
+/// the request would run inside the cancelled task, and every `await` in it
+/// would throw the cancellation again before anyone could see the answer.
 public struct RefreshGate: Equatable, Sendable {
     private enum Phase: Equatable, Sendable {
         case idle
         case loading
         case loadingThenAgain
+        /// A request waits for a caller: the load that covered it was
+        /// cancelled, and the next `ask()` runs it.
+        case waiting
     }
 
     private var phase = Phase.idle
 
     public init() {}
 
-    /// True while a load runs.
+    /// True while a load runs, or while a request waits for one.
     public var isLoading: Bool {
         phase != .idle
     }
@@ -21,7 +29,7 @@ public struct RefreshGate: Equatable, Sendable {
     /// running load will cover the request.
     public mutating func ask() -> Bool {
         switch phase {
-        case .idle:
+        case .idle, .waiting:
             phase = .loading
             return true
         case .loading, .loadingThenAgain:
@@ -37,9 +45,21 @@ public struct RefreshGate: Equatable, Sendable {
         case .loadingThenAgain:
             phase = .loading
             return true
-        case .idle, .loading:
+        case .idle, .loading, .waiting:
             phase = .idle
             return false
+        }
+    }
+
+    /// Ends a load whose caller was cancelled. A request that arrived during
+    /// it stays, for the next caller, instead of running in the cancelled
+    /// task; without one the gate is idle.
+    public mutating func finishCancelled() {
+        switch phase {
+        case .loadingThenAgain:
+            phase = .waiting
+        case .idle, .loading, .waiting:
+            phase = .idle
         }
     }
 }
