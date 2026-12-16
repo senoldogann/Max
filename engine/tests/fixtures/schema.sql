@@ -498,7 +498,10 @@ CREATE TABLE "messages" (
     reply_to_message_id TEXT,
     reply_to_item_id TEXT,
     reply_to_option_id TEXT,
-    origin TEXT CHECK (origin IS NULL OR origin = 'idea'), location_json TEXT,
+    origin TEXT CHECK (origin IS NULL OR origin = 'idea'), location_json TEXT, source TEXT CHECK (
+        source IS NULL
+        OR source IN ('composer', 'dictation', 'voice', 'intent', 'share')
+    ),
     CONSTRAINT reply_item_requires_message
         CHECK (reply_to_item_id IS NULL OR reply_to_message_id IS NOT NULL)
 );
