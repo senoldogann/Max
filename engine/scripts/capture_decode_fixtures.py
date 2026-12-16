@@ -144,6 +144,7 @@ def main(argv: list[str]) -> int:
             args.expect_api,
             args.port,
             args.tailnet_port,
+            skills=args.capture_skills_test_harness,
             reference_openapi=args.reference_openapi,
         )
     except (ApiError, subprocess.CalledProcessError) as error:
