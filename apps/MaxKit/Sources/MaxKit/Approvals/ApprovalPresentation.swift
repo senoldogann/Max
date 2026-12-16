@@ -370,6 +370,58 @@ public func approvalCardRows(
     return rows
 }
 
+/// The lines a compact chat approval card shows under its title (task
+/// 718): the command or target itself, and the folder only when it is
+/// not the owner's home folder. No category line: the title already
+/// says what Max wants to do. A chunked shell command reads as one
+/// command again; a sensitive target stays masked. The full detail
+/// rows remain one tap away on the card, so nothing the owner allows
+/// is hidden, only folded.
+public func approvalCompactLines(
+    details: [ApprovalDetail], locale: Locale
+) -> [String] {
+    var lines: [String] = []
+    let commands = details.filter { $0.kind == "command" }
+    if !commands.isEmpty {
+        lines.append(commands.map(\.value).joined())
+    } else if let target = details.first(where: {
+        $0.label != "Category" && $0.label != "Folder"
+    }) {
+        lines.append(approvalDetailRows([target], locale: locale)[0].value)
+    }
+    if let folder = details.first(where: { $0.label == "Folder" }),
+        !isHomeFolderPath(folder.value)
+    {
+        lines.append(folder.value)
+    }
+    return lines
+}
+
+/// Whether a folder path is the owner's home folder: "~", or one
+/// component under /Users (the Mac) or /home. The engine sends the
+/// Mac path, so the phone cannot compare against its own container.
+public func isHomeFolderPath(_ path: String) -> Bool {
+    let trimmed = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
+    if trimmed == "~" { return true }
+    let parts = trimmed.split(separator: "/")
+    return parts.count == 2 && (parts[0] == "Users" || parts[0] == "home")
+}
+
+/// The detail rows the compact card shows when expanded: every row
+/// except the category and a home folder, which the folded card also
+/// leaves out (task 718).
+public func approvalExpandedRows(
+    details: [ApprovalDetail], locale: Locale
+) -> [ApprovalDetailRow] {
+    approvalDetailRows(
+        details.filter {
+            $0.label != "Category"
+                && !($0.label == "Folder" && isHomeFolderPath($0.value))
+        },
+        locale: locale
+    )
+}
+
 /// Which waiting approvals an inspector segment lists, in order: every
 /// one but the approval whose chat card is on screen, which keeps its
 /// one place in the chat (decision 3319). The approval the panel was
