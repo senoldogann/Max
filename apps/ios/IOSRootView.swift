@@ -73,6 +73,12 @@ struct IOSRootView: View {
     /// The drawer's search text, kept here so it survives the drawer closing.
     @State var drawerSearchText = ""
     @State var isDrawerPresented = false
+    /// How far the edge pan has dragged the drawer out (task 927); nil
+    /// at rest. The settle writes its target here before flipping
+    /// `isDrawerPresented`, so panel, scrim and screen move as one.
+    @State var drawerDragOffset: CGFloat?
+    /// Reduce Motion: the drawer snaps instead of following the finger.
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// The profile sheet while it is shown, and the segment it
     /// actually shows: the one it opens on, the one a tapped push
     /// names, or the one the owner picked by hand in the sheet,
@@ -96,7 +102,8 @@ struct IOSRootView: View {
     /// dismissing before it can present.
     @State var pendingReport: IOSReportPresentation?
     /// The live screen's width, for the drawer's slide. Measured from the screen itself.
-    @State private var containerWidth: CGFloat = 0
+    /// Internal, as the drawer logic in `IOSRootView+Drawer.swift` reads it.
+    @State var containerWidth: CGFloat = 0
     /// Offers the open chat or the current tab to the Mac.
     @State private var handoff = IOSHandoff()
 
@@ -144,8 +151,11 @@ struct IOSRootView: View {
                 mainScreen
                 drawerLayer
             }
+            // Under every sheet, so a sheet's touches never reach the
+            // edge pan; top-level screens push no page over it (task 927).
+            .gesture(drawerEdgePan)
         }
-        .animation(.snappy(duration: 0.28), value: isDrawerPresented)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: isDrawerPresented)
         .modifier(IOSPushHooks(
             push: push,
             onStart: { await runFirstConnect() },
@@ -247,7 +257,7 @@ struct IOSRootView: View {
             .onGeometryChange(for: CGFloat.self, of: { proxy in proxy.size.width }, action: { width in
                 containerWidth = width
             })
-            .environment(\.maxIsBehindDrawer, isDrawerPresented)
+            .environment(\.maxIsBehindDrawer, isDrawerVisible)
             .offset(x: mainScreenOffset)
             .allowsHitTesting(!isDrawerPresented)
             .accessibilityHidden(isDrawerPresented)
@@ -260,22 +270,28 @@ struct IOSRootView: View {
     /// test and the live screen under it.
     private var drawerLayer: some View {
         ZStack(alignment: .leading) {
-            if isDrawerPresented {
+            if isDrawerVisible {
                 drawerScrim
             }
-            MainScreenCorners(isOpen: isDrawerPresented, offset: mainScreenOffset)
-            if isDrawerPresented {
+            MainScreenCorners(isOpen: isDrawerVisible, offset: mainScreenOffset)
+            if isDrawerVisible {
                 drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(DrawerLayout.drawerLayerTraits(isDrawerOpen: isDrawerPresented))
         .accessibilityHidden(DrawerLayout.drawerLayerIsHidden(isDrawerOpen: isDrawerPresented))
+        .accessibilityAction(.escape) { closeDrawer() } // VoiceOver's escape
     }
 
-    /// How far the live screen and its corners slide right: the drawer's width while it is open.
-    private var mainScreenOffset: CGFloat {
-        isDrawerPresented ? DrawerLayout.mainScreenOffset(containerWidth: containerWidth) : 0
+    /// Presented, or being dragged out or back by the edge pan.
+    var isDrawerVisible: Bool { isDrawerPresented || drawerDragOffset != nil }
+
+    /// How far the live screen slides right: the drawer's width while
+    /// open, and where the finger has dragged it meanwhile.
+    var mainScreenOffset: CGFloat {
+        drawerDragOffset
+            ?? (isDrawerPresented ? DrawerLayout.mainScreenOffset(containerWidth: containerWidth) : 0)
     }
 
     // MARK: - Tabs

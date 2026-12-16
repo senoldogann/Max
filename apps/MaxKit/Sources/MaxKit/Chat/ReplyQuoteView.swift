@@ -10,6 +10,8 @@ import SwiftUI
 struct ReplyQuoteView: View {
     let quote: ChatReplyQuote
     let foreground: Color
+    /// How far the quote's text and inset plate are dimmed (task 920).
+    var ink = MaxContrast.SecondaryInk(textOpacity: 0.85, insetOpacity: 0.08)
     /// Where the quoted card's picture loads from (task 890).
     var images: CardImageLoader? = nil
     /// Scrolls to the original; nil when it is deleted or unknown.
@@ -32,11 +34,11 @@ struct ReplyQuoteView: View {
                     .font(MaxTheme.TextStyle.caption.font)
                     .lineLimit(2)
             }
-            .foregroundStyle(foreground.opacity(0.85))
+            .foregroundStyle(foreground.opacity(ink.textOpacity))
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(8)
-        .background(foreground.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(foreground.opacity(ink.insetOpacity), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { onTap?() }
         .maxPointerCursor(when: onTap != nil && !quote.deleted)

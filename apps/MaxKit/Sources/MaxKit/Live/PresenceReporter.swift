@@ -28,22 +28,29 @@ public actor PresenceReporter {
     /// hands over its state every few seconds.
     private static let minimumInterval: TimeInterval = 20
 
-    private let session: URLSession
+    private let makeSocket: @Sendable (URLRequest) -> any PresenceSocket
     private var client: MaxClient?
     private var address: (baseURL: URL, token: String)?
     private var foreground = false
-    private var socket: URLSessionWebSocketTask?
-    private var isConnecting = false
+    private var socket: (any PresenceSocket)?
+    private var connectingSocket: (any PresenceSocket)?
     private var refused = false
     private var lastReportAt: Date?
-    private var heartbeat: Task<Void, Never>?
+    private(set) var heartbeat: Task<Void, Never>?
     /// Bumped by every `update`, so a slower earlier call never
     /// overwrites a newer one's client after its await.
     private var updateGeneration = 0
+    /// Bumped on an applied client change or foreground flip; a
+    /// completion captured before the bump changes nothing (task 931).
+    private var lifecycleGeneration = 0
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "Presence")
 
     public init(session: URLSession = .shared) {
-        self.session = session
+        makeSocket = { WebSocketPresenceSocket(session.webSocketTask(with: $0)) }
+    }
+
+    init(makeSocket: @escaping @Sendable (URLRequest) -> any PresenceSocket) {
+        self.makeSocket = makeSocket
     }
 
     /// The app's current client (nil with no usable connection) and
@@ -58,24 +65,29 @@ public actor PresenceReporter {
             self.client = client
             address = newAddress
             refused = false
+            lifecycleGeneration += 1
             closeSocket()
         }
         let wasForeground = self.foreground
+        if foreground != wasForeground { lifecycleGeneration += 1 }
         self.foreground = foreground
+        let lifecycle = lifecycleGeneration
         if foreground {
             if !wasForeground { refused = false }
             await reportForeground(force: !wasForeground)
+            guard lifecycle == lifecycleGeneration, self.foreground else { return }
             startHeartbeat()
         } else {
             heartbeat?.cancel()
             heartbeat = nil
-            if wasForeground, let socket, !isConnecting,
+            if wasForeground, let socket, connectingSocket == nil,
                 let text = try? LiveControlMessage.presence(foreground: false).encoded()
             {
                 // One background report before the socket closes, so
                 // pushes resume now; a failure only waits out the
                 // engine's expiry, so it is dropped.
-                try? await socket.send(.string(text))
+                try? await socket.send(text)
+                guard lifecycle == lifecycleGeneration, self.socket === socket else { return }
             }
             closeSocket()
         }
@@ -86,26 +98,27 @@ public actor PresenceReporter {
     /// the heartbeat's repeat); a report already connecting covers
     /// this one, because it sends presence after its token.
     private func reportForeground(force: Bool) async {
-        guard foreground, !refused, let address, !isConnecting else { return }
+        guard foreground, !refused, let address, connectingSocket == nil else { return }
         if socket != nil, !force, let lastReportAt,
             Date().timeIntervalSince(lastReportAt) < Self.minimumInterval
         {
             return
         }
+        let lifecycle = lifecycleGeneration
         if socket == nil {
             guard await connect(address) else { return }
         }
-        guard foreground, let socket else { return }
+        guard lifecycle == lifecycleGeneration, foreground, let socket else { return }
         do {
-            try await socket.send(
-                .string(try LiveControlMessage.presence(foreground: true).encoded())
-            )
-            lastReportAt = Date()
+            try await socket.send(try LiveControlMessage.presence(foreground: true).encoded())
+            if lifecycle == lifecycleGeneration, self.socket === socket {
+                lastReportAt = Date()
+            }
         } catch {
             logger.warning(
                 "presence report failed: \(error.localizedDescription, privacy: .public)"
             )
-            if self.socket === socket { closeSocket() }
+            if lifecycle == lifecycleGeneration, self.socket === socket { closeSocket() }
         }
     }
 
@@ -120,15 +133,12 @@ public actor PresenceReporter {
             ClientVersion.current.apiHeaderValue,
             forHTTPHeaderField: ClientVersion.apiHeaderField
         )
-        let socket = session.webSocketTask(with: request)
-        // The first message carries the device token; never send it
-        // on a socket reached through a redirect.
-        socket.delegate = DeviceEndpointRedirectGuard()
+        let socket = makeSocket(request)
         self.socket = socket
-        isConnecting = true
-        defer { isConnecting = false }
-        socket.resume()
+        connectingSocket = socket
+        defer { if connectingSocket === socket { connectingSocket = nil } }
         drain(socket)
+        let lifecycle = lifecycleGeneration
         do {
             let token = try JSONSerialization.data(
                 withJSONObject: ["token": address.token], options: [.sortedKeys]
@@ -137,22 +147,22 @@ public actor PresenceReporter {
                 if self.socket === socket { closeSocket() }
                 return false
             }
-            try await socket.send(.string(text))
+            try await socket.send(text)
         } catch {
-            if self.socket === socket {
+            if lifecycle == lifecycleGeneration, self.socket === socket {
                 noteRefusal(socket)
                 closeSocket()
             }
             return false
         }
-        return self.socket === socket
+        return lifecycle == lifecycleGeneration && self.socket === socket
     }
 
     /// Reads whatever the engine sends back, so a refusal is seen
     /// and the socket never fills: an old engine's answer to a
     /// presence report is ignored, and a close ends the socket so
     /// the next repeat reconnects.
-    private func drain(_ socket: URLSessionWebSocketTask) {
+    private func drain(_ socket: any PresenceSocket) {
         Task { [weak self] in
             while true {
                 do {
@@ -165,7 +175,7 @@ public actor PresenceReporter {
         }
     }
 
-    private func socketEnded(_ socket: URLSessionWebSocketTask) {
+    private func socketEnded(_ socket: any PresenceSocket) {
         guard self.socket === socket else { return }
         noteRefusal(socket)
         closeSocket()
@@ -173,8 +183,8 @@ public actor PresenceReporter {
 
     /// A token or version refusal will not heal by reconnecting:
     /// stop until `update` brings a new client or foreground state.
-    private func noteRefusal(_ socket: URLSessionWebSocketTask) {
-        let code = socket.closeCode.rawValue
+    private func noteRefusal(_ socket: any PresenceSocket) {
+        let code = socket.closeCode
         if code == 4401 || LiveClient.isVersionMismatchClose(code: code) {
             refused = true
         }
@@ -183,12 +193,13 @@ public actor PresenceReporter {
     private func closeSocket() {
         let socket = self.socket
         self.socket = nil
+        if connectingSocket === socket { connectingSocket = nil }
         lastReportAt = nil
-        socket?.cancel(with: .normalClosure, reason: nil)
+        socket?.close()
     }
 
     private func startHeartbeat() {
-        guard heartbeat == nil else { return }
+        guard foreground, heartbeat == nil else { return }
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.repeatInterval)
@@ -197,4 +208,25 @@ public actor PresenceReporter {
             }
         }
     }
+}
+
+/// The reporter's socket; identity guards every completion (task 931).
+protocol PresenceSocket: AnyObject, Sendable {
+    var closeCode: Int { get }
+    func send(_ text: String) async throws
+    func receive() async throws
+    func close()
+}
+
+/// The live socket, retaining its redirect guard (token first).
+private final class WebSocketPresenceSocket: PresenceSocket, @unchecked Sendable {
+    private let task: URLSessionWebSocketTask
+    private let redirectGuard = DeviceEndpointRedirectGuard()
+
+    init(_ task: URLSessionWebSocketTask) { self.task = task; task.delegate = redirectGuard; task.resume() }
+
+    var closeCode: Int { task.closeCode.rawValue }
+    func send(_ text: String) async throws { try await task.send(.string(text)) }
+    func receive() async throws { _ = try await task.receive() }
+    func close() { task.cancel(with: .normalClosure, reason: nil) }
 }
