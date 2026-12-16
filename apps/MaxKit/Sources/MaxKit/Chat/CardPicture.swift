@@ -1,0 +1,88 @@
+import SwiftUI
+
+/// One result card's picture (task 882), the one view the single-card tile,
+/// the sideways row and the product detail all draw.
+///
+/// The item's own picture fills the slot; a site icon (a picture the engine
+/// stored at icon size) sits whole in the middle; a card with neither draws
+/// the outline icon for its kind. Never a letter. The slot's fill and size
+/// are fixed from the first frame, so nothing shifts when the picture
+/// arrives. The caller gives the frame and the clip shape. Decorative: the
+/// card's spoken label already names it.
+struct CardPicture: View {
+    let card: RichCard
+    let images: CardImageLoader?
+    /// The kind icon's side, in points; a site icon draws at twice this.
+    let iconSize: CGFloat
+
+    @State private var picture: CGImage?
+    @State private var load: CardPictureLoad = .pending
+
+    private var content: CardPictureContent {
+        CardPictureContent(hasImage: card.imageID != nil, load: load, kind: card.kind)
+    }
+
+    var body: some View {
+        Rectangle()
+            .fill(MaxTheme.ColorToken.surfaceMuted.color)
+            .overlay { drawn }
+            .clipped()
+            .accessibilityHidden(true)
+            .task(id: loadKey) { await fetch() }
+    }
+
+    @ViewBuilder private var drawn: some View {
+        switch content {
+        case .waiting:
+            EmptyView()
+        case .photo:
+            if let picture {
+                Image(decorative: picture, scale: 1)
+                    .resizable()
+                    .scaledToFill()
+            }
+        case .siteIcon:
+            if let picture {
+                Image(decorative: picture, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: iconSize * 2, height: iconSize * 2)
+                    .clipShape(RoundedRectangle(cornerRadius: iconSize * 0.45, style: .continuous))
+            }
+        case let .kindIcon(kind):
+            kind.icon.view(size: iconSize)
+                .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+        }
+    }
+
+    /// Reloads when the card or the engine's capability changes: a version
+    /// answer arriving after first paint must not leave the kind icon up
+    /// for good.
+    private var loadKey: String {
+        "\(card.imageID ?? "")|\(images?.isAvailable == true)"
+    }
+
+    private func fetch() async {
+        guard let imageID = card.imageID, let images, images.isAvailable else {
+            picture = nil
+            load = .unavailable
+            return
+        }
+        if picture == nil { load = .pending }
+        let found = await images.picture(id: imageID)
+        picture = found
+        load = found.map { .loaded(width: $0.width, height: $0.height) } ?? .unavailable
+    }
+}
+
+extension CardKind {
+    /// The outline icon a card of this kind draws without a picture.
+    var icon: MaxIcon {
+        switch self {
+        case .product: .shoppingBag
+        case .place: .mapPin
+        case .link: .globe
+        }
+    }
+}

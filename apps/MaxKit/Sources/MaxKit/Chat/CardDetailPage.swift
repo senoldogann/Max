@@ -3,18 +3,19 @@ import SwiftUI
 /// One product in the detail view (task 642): the large picture, the
 /// brand or store, the title, the price with the original price struck
 /// through, and the actions. The picture is the engine's copy of the card
-/// image by media id, like the card tile; until the app reads one, the
-/// site's initial on `surfaceMuted` stands in, as on the card.
+/// image by media id, like the card tile: the item's picture, else the
+/// site's icon, else the card kind's outline icon (task 882).
 struct CardDetailPage: View {
     let card: RichCard
     let index: Int
+    let images: CardImageLoader?
     let onBuy: () -> Void
     let onReply: () -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                CardDetailPicture(card: card)
+                CardDetailPicture(card: card, images: images)
                 facts
                 actions
             }
@@ -84,22 +85,17 @@ struct CardDetailPage: View {
     }
 }
 
-/// The detail's large picture: the site's initial on `surfaceMuted` until
-/// the card carries an image the app reads from the engine.
+/// The detail's large picture: the shared `CardPicture` (task 882) in a
+/// square up to 360 pt tall.
 struct CardDetailPicture: View {
     let card: RichCard
+    let images: CardImageLoader?
 
     var body: some View {
-        RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-            .fill(MaxTheme.ColorToken.surfaceMuted.color)
-            .overlay(
-                Text(verbatim: card.initial)
-                    .font(.system(size: 72, weight: .semibold))
-                    .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
-            )
+        CardPicture(card: card, images: images, iconSize: 56)
             .aspectRatio(1, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous))
             .frame(maxWidth: .infinity, maxHeight: 360)
-            .accessibilityHidden(true)
     }
 }
 
