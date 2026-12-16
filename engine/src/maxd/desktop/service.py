@@ -5,11 +5,12 @@ import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
-from maxd.desktop.escape_stop import bind_input, bound_input, input_scope
+from maxd.desktop.escape_stop import input_scope
 from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.pointer import PointerOverlay
 from maxd.desktop.sight import Picture
@@ -132,15 +133,9 @@ class DesktopService:
                 yield
 
     async def _call[T](self, call: Callable[[], T]) -> T:
-        bound = bound_input()
-        if bound is None:
-            return await asyncio.get_running_loop().run_in_executor(self._worker, call)
-
-        def worker() -> T:
-            with bind_input(*bound):
-                return call()
-
-        return await asyncio.get_running_loop().run_in_executor(self._worker, worker)
+        # Copy the caller's context so step timing reaches the worker's settle wait.
+        context = copy_context()
+        return await asyncio.get_running_loop().run_in_executor(self._worker, context.run, call)
 
     def invalidate(self) -> None:
         self._epoch += 1

@@ -336,6 +336,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("activity", "[].icon", ("chat", "clock", "alert")),
     _slot("activity", "[].state", ("waiting", "running", "finished", "failed", "interrupted")),
     _slot("activity", "[].engine_title_kind", ("ideas", "memory_tidy")),
+    _slot("activity", "[].outcome_kind", _TEXT_KINDS),
     _slot(
         "activity",
         "[].actions[]",
