@@ -144,6 +144,7 @@ class BrowserService:
         field_tokens: frozenset[str] | None = None,
         allow_processor_frame: bool = False,
         approved_frame_host: str | None = None,
+        approved_amount: str | None = None,
     ) -> FillSecretResult:
         """Fill a saved password into the field ``ref`` points at (task 310).
 
@@ -189,6 +190,7 @@ class BrowserService:
                 field_tokens,
                 allow_processor_frame,
                 approved_frame_host,
+                approved_amount,
             )
 
         return await session.on_page(run_id, _fill)
