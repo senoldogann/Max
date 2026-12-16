@@ -162,7 +162,7 @@ struct ScheduleSheetFailure: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 14, height: 14)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(message, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)

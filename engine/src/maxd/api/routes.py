@@ -28,7 +28,11 @@ from maxd.api.browser_profiles import register_browser_profiles
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
 from maxd.api.chrome_history import register_chrome_history
 from maxd.api.conversations import register_conversations
-from maxd.api.devices import register_proof_key, register_push_token
+from maxd.api.devices import (
+    register_live_activity_tokens,
+    register_proof_key,
+    register_push_token,
+)
 from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_local_claude_schedule, register_schedules
 from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
@@ -73,6 +77,7 @@ from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
+from maxd.store.live_activity_tokens import LiveActivityTokenStore
 from maxd.store.media import MediaStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_resume import provider_supports_resume
@@ -133,6 +138,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "provider_models",
     "feed_generate",
     "needs_you",
+    "live_activity",
 )
 
 
@@ -369,6 +375,9 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
         w.protected, PolicyStore(w.settings.database_path), w.parts.approval_broker
     ),
     lambda w: register_push_token(w.protected, w.parts.token_store),
+    lambda w: register_live_activity_tokens(
+        w.protected, LiveActivityTokenStore(w.settings.database_path)
+    ),
     lambda w: register_push_preferences(w.protected, w.settings.database_path),
     lambda w: register_proof_key(w.protected, w.parts.token_store),
     lambda w: register_reports(w.protected, w.settings),

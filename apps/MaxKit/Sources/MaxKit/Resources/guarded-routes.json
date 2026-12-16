@@ -102,5 +102,17 @@
   {
     "route": "PUT /v1/push-preferences/{kind}",
     "capability": "push_preferences"
+  },
+  {
+    "route": "PUT /v1/devices/me/live-activity-start-token",
+    "capability": "live_activity"
+  },
+  {
+    "route": "DELETE /v1/devices/me/live-activity-start-token",
+    "capability": "live_activity"
+  },
+  {
+    "route": "PUT /v1/runs/{run_id}/live-activity-token",
+    "capability": "live_activity"
   }
 ]

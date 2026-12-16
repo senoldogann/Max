@@ -593,6 +593,8 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The push switches: `GET /v1/push-preferences` and `PUT
     /// /v1/push-preferences/{kind}`, behind the Notifications pane (task 334).
     case pushPreferences = "push_preferences"
+    /// Live Activity token routes (task 617).
+    case liveActivity = "live_activity"
 }
 
 /// The engine health check.
