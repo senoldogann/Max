@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, StrictBool
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.idea_generation import IdeaGeneration
@@ -47,7 +47,7 @@ class IdeaOut(BaseModel):
     prompt: str
     cron: str | None
     created_at: AwareDatetime
-    emoji: str | None = None
+    emoji: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AcceptedChatIdea(BaseModel):
