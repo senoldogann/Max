@@ -1,12 +1,12 @@
 """Capability-guarded request fields stay breaking without the capability.
 
-The message bodies and the approval decision body refuse unknown fields,
-so an app may send ``reply_to`` (task 641) or ``always_allow_site``
-(task 246) only when the version answer advertises it. Each check plants
-the addition against an engine from before the field shipped, built from
-the baseline, so it holds whichever ``stable-*`` tag is newest: the
-newest tag today, and ``HEAD`` standing in for a tag cut after both
-fields shipped.
+The message bodies, the approval decision body and the schedule create body
+refuse unknown fields, so an app may send ``reply_to`` (task 641),
+``always_allow_site`` (task 246) or the schedule intent ``id`` (task 761)
+only when the version answer advertises it. Each check plants the addition
+against an engine from before the field shipped, built from the baseline,
+so it holds whichever ``stable-*`` tag is newest: the newest tag today, and
+``HEAD`` standing in for a tag cut after the fields shipped.
 """
 
 import copy
@@ -76,6 +76,10 @@ def _before_always_allow_site(schema: JsonObject) -> JsonObject:
     )
 
 
+def _before_schedule_create_id(schema: JsonObject) -> JsonObject:
+    return _without(schema, {"ScheduleCreate": ("id",), "VersionOut": ("schedule_create_id",)})
+
+
 def _baseline(which: str) -> tuple[JsonObject, int]:
     return _b.baseline(_b.newest_stable_tag() if which == "newest-stable" else which)
 
@@ -124,3 +128,17 @@ def test_always_allow_site_addition_remains_breaking_without_advertised_capabili
         "/v1/approvals/{approval_id}/decision" in issue and "always_allow_site" in issue
         for issue in failures
     ), failures
+
+
+@pytest.mark.parametrize("which", _BASELINES)
+def test_schedule_create_id_remains_breaking_without_advertised_capability(which: str) -> None:
+    """Task 761, against both baselines: the schedule create refuses unknown
+    fields, so an app may send the intent ``id`` only when the version answer
+    advertises it."""
+    baseline, baseline_api = _baseline(which)
+    failures = _gate_failures(
+        _before_schedule_create_id(baseline),
+        baseline_api,
+        _head_without_capability("schedule_create_id"),
+    )
+    assert any("POST /v1/schedules request.id" in issue for issue in failures), failures

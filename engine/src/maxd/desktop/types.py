@@ -106,6 +106,7 @@ def step_input(
     step: Step, snapshot: Snapshot, bundle: str, node: AxNode | None,
     element: object, root: object, native: tuple[AX, Events, Front],
     owner: AppInfo, bring: Callable[[], AxNode | None], live: Callable[[], bool],
+    leave_owner_focus: Callable[[], None],
 ) -> StepInput:  # fmt: skip
     """One approved step for input-path dispatch (moved from ``MacDriver``).
     The import is local for the same cycle as ``input_paths_from_env``."""
@@ -113,7 +114,8 @@ def step_input(
 
     ax, events, frontmost = native
     return StepInput(step, snapshot.pid, bundle, node, element, root, ax, events,
-                     frontmost, owner.bundle_id, owner.pid, bring, live)  # fmt: skip
+                     frontmost, owner.bundle_id, owner.pid, bring, live,
+                     leave_owner_focus)  # fmt: skip
 
 
 def config_readiness_error(raw: str | None, config: object) -> str | None:

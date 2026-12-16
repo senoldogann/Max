@@ -101,16 +101,16 @@ public struct Permissions: Decodable, Equatable, Sendable {
     /// Full Disk Access, which lets Max read Messages (task 611). `nil`
     /// from an engine that predates it, so no row shows for it then.
     public let fullDiskAccess: PermissionState?
-    /// Older engines omit this field; nil does not mean Input Monitoring was denied.
-    public let escStop: EscapeStopReadiness?
     /// Contacts, granted, limited or refused. `nil` from an engine that predates it.
     public let contacts: PermissionState?
+    /// Older engines omit this field; nil does not mean Input Monitoring was denied.
+    public let escStop: EscapeStopReadiness?
 
     public init(
         accessibility: PermissionState, screenRecording: PermissionState,
         automation: [Automation], fullDiskAccess: PermissionState? = nil,
         calendar: PermissionState? = nil, reminders: PermissionState? = nil,
-        contacts: PermissionState? = nil, escStop: EscapeStopReadiness? = nil
+        contacts: PermissionState? = nil, escStop: EscapeStopReadiness?
     ) {
         self.accessibility = accessibility
         self.screenRecording = screenRecording

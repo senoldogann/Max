@@ -22,6 +22,7 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api.app import create_app
+from maxd.api.auth import API_VERSION
 from maxd.api.run_launch import (
     RUN_LIMITS,
     STOPPED_MESSAGE,
@@ -369,7 +370,7 @@ def test_the_activity_api_shows_one_row_while_a_scheduled_run_waits(tmp_path: Pa
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture phone")
-    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
     client = cast(httpx.Client, TestClient(app, headers=headers))
     # Seed before the lifespan starts the scheduler: its first tick can land
     # after the schedule row exists but before the seed claims the slot, and

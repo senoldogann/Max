@@ -35,11 +35,14 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger(__name__)
 
+#: The file a ``memory_write`` step or card names, by its ``file`` argument.
+_MEMORY_WRITE_NAMES = {"identity": "IDENTITY.md", "soul": "SOUL.md", "memory": "MEMORY.md"}
+
 #: Every registered tool's step kind; ``None`` records no step. The tidy
 #: registry serves ``memory_write`` alone, under the same name and kind.
 #: ``memory_write`` is refined by its ``file`` argument in ``step_kind``:
-#: a SOUL.md write is a ``soul_write``, not a memory write. Sorted by tool
-#: name (a test keeps it so): a new tool adds its one line where it sorts.
+#: SOUL.md and IDENTITY.md writes are ``soul_write``/``identity_write``.
+#: Sorted by tool name (a test keeps it so): one line per new tool.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # A script is a command_run step with no target (task 324): the
     # script text is the owner's content, never a step's target.
@@ -76,6 +79,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "browser_upload": "page_act",
     "browser_viewport": "page_act",
     "browser_wait_text": "page_read",
+    "calendar_create_event": "calendar_write",
     "calendar_events": "calendar_read",
     # Record that Contacts was read, never the queried name or result.
     "contacts_lookup": "app_read",
@@ -131,6 +135,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "present_page": None,
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
+    "reminders_create": "reminder_write",
     "reminders_list": "calendar_read",
     # The help request is part of the answer itself, like the secret card;
     # its kind never enters a step.
@@ -172,8 +177,11 @@ def step_kind(tool: str, arguments: Mapping[str, object]) -> ToolStepKind | None
     Callers that meet a model-chosen name check the registry first.
     """
     kind = TOOL_STEP_TOOLS[tool]
-    if tool == "memory_write" and arguments.get("file") == "soul":
-        return "soul_write"
+    if tool == "memory_write":
+        # Max's standing self, not a memory write (review-423).
+        file = arguments.get("file")
+        if file in ("soul", "identity"):
+            return cast(ToolStepKind, f"{file}_write")
     if tool == "browser_tabs":
         match arguments.get("action"):
             case "open":
@@ -290,11 +298,7 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             return None
         case "memory_write":
             file = arguments.get("file")
-            return (
-                {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(file)
-                if isinstance(file, str)
-                else None
-            )
+            return _MEMORY_WRITE_NAMES.get(file) if isinstance(file, str) else None
         case "memory_append" | "memory_edit":
             return "MEMORY.md"
         case "mail_search" | "mail_read" | "mail_draft":
@@ -379,7 +383,7 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
             # The card names the fixed endpoint host alone (task 616).
             return KIWI_HOST
         case "memory_write":
-            return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")
+            return _MEMORY_WRITE_NAMES.get(target.name or "")
         case _:
             return None
 

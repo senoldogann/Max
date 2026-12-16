@@ -8,6 +8,30 @@ import SwiftUI
 /// is made (task 623).
 public typealias ChatPictureLoader = @MainActor @Sendable (String) async throws -> Data
 
+/// Only the owner's photos wrap. Pictures in Max's replies remain
+/// individual rows at the original reply size.
+struct ChatMessagePictures: View {
+    let pictures: [ChatPicture]
+    let role: ChatMessage.Role
+    let loader: ChatPictureLoader?
+
+    var body: some View {
+        if role.isOwner {
+            ChatPictureFlow { pictureViews }
+        } else {
+            pictureViews
+        }
+    }
+
+    private var pictureViews: some View {
+        ForEach(Array(pictures.enumerated()), id: \.element.id) { position, picture in
+            ChatPictureView(
+                picture: picture, position: position, count: pictures.count, loader: loader, role: role
+            )
+        }
+    }
+}
+
 /// One picture in a chat bubble, on the iPhone and in the Mac chat
 /// column alike: the same shared view, wider on the Mac. A tap opens
 /// it large (`ChatPictureViewer`), where it can be shared or saved;
@@ -26,6 +50,7 @@ public struct ChatPictureView: View {
     private let position: Int
     private let count: Int
     private let loader: ChatPictureLoader?
+    private let role: ChatMessage.Role
 
     @Environment(\.displayScale) private var displayScale
     @State private var image: CGImage?
@@ -36,30 +61,28 @@ public struct ChatPictureView: View {
     /// `position` is the picture's place among the message's
     /// `count` pictures, from 0, so VoiceOver can tell them apart.
     public init(
-        picture: ChatPicture, position: Int = 0, count: Int = 1, loader: ChatPictureLoader?
+        picture: ChatPicture, position: Int = 0, count: Int = 1, loader: ChatPictureLoader?,
+        role: ChatMessage.Role = .assistant
     ) {
         self.picture = picture
         self.position = position
         self.count = count
         self.loader = loader
+        self.role = role
     }
 
-    /// The widest a picture draws in its bubble: the reply's content
-    /// on the iPhone, a step larger in the Mac's reading column.
-    private var maxWidth: Double {
-        #if os(macOS)
-            return 360
-        #else
-            return 280
-        #endif
+    private var pictureFrame: ChatPictureFrame {
+        let width = image?.width ?? picture.width
+        let height = image?.height ?? picture.height
+        if role.isOwner {
+            return .sentPhoto(pixelWidth: width, pixelHeight: height)
+        }
+        return .reply(aspectRatio: pictureAspectRatio(width: width, height: height) ?? picture.aspectRatio)
     }
 
-    private var maxHeight: Double {
-        #if os(macOS)
-            return 420
-        #else
-            return 340
-        #endif
+    /// Enlarge a tiny photo's tap area, not the photo itself.
+    private var tapMinimum: CGFloat? {
+        role.isOwner ? MaxTheme.Spacing.chromeButtonSize : nil
     }
 
     /// "Picture", or "Picture 2 of 3" when the message has several.
@@ -96,12 +119,11 @@ public struct ChatPictureView: View {
     }
 
     private func loaded(_ image: CGImage) -> some View {
-        let ratio = pictureAspectRatio(width: image.width, height: image.height) ?? picture.aspectRatio
         let corners = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return Button {
             showingViewer = true
         } label: {
-            ChatPictureFrame(aspectRatio: ratio, maxWidth: maxWidth, maxHeight: maxHeight) {
+            pictureFrame {
                 Image(decorative: image, scale: 1)
                     .resizable()
             }
@@ -109,6 +131,7 @@ public struct ChatPictureView: View {
             .overlay {
                 corners.strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
             }
+            .frame(minWidth: tapMinimum, minHeight: tapMinimum)
             .contentShape(corners)
         }
         .buttonStyle(MaxPressedOpacityStyle())
@@ -128,9 +151,7 @@ public struct ChatPictureView: View {
     /// is large, so Try again stays reachable at any Dynamic Type size.
     private var failedState: some View {
         ZStack {
-            ChatPictureFrame(
-                aspectRatio: picture.aspectRatio, maxWidth: maxWidth, maxHeight: maxHeight
-            ) {
+            pictureFrame {
                 Color.clear
             }
             VStack(spacing: 8) {
@@ -161,9 +182,7 @@ public struct ChatPictureView: View {
     /// The picture's shape before its bytes arrive: a quiet fill in
     /// the same box the loaded picture takes, the content centred.
     private var loadingState: some View {
-        ChatPictureFrame(
-            aspectRatio: picture.aspectRatio, maxWidth: maxWidth, maxHeight: maxHeight
-        ) {
+        pictureFrame {
             ZStack {
                 fill
                 if loader == nil {
@@ -177,6 +196,8 @@ public struct ChatPictureView: View {
                 }
             }
         }
+        .clipped()
+        .frame(minWidth: tapMinimum, minHeight: tapMinimum)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(spokenLabel))
         .accessibilityIdentifier("chat-message-picture-loading")
@@ -197,12 +218,13 @@ public struct ChatPictureView: View {
     /// the feature arrives, and the task runs again.
     private func load() async {
         guard image == nil, let loader else { return }
-        let maxPixelSize = chatPictureThumbnailPixelSize(
-            aspectRatio: picture.knownAspectRatio,
-            maxWidth: maxWidth,
-            maxHeight: maxHeight,
-            scale: Double(displayScale)
-        )
+        let maxPixelSize = role.isOwner
+            ? sentPhotoThumbnailPixels(scale: displayScale)
+            : chatPictureThumbnailPixelSize(
+                aspectRatio: picture.knownAspectRatio,
+                maxWidth: pictureFrame.maxWidth, maxHeight: pictureFrame.maxHeight,
+                scale: Double(displayScale)
+            )
         do {
             let bytes = try await loader(picture.id)
             guard !Task.isCancelled else { return }

@@ -83,7 +83,7 @@ final class OnboardingTests: XCTestCase {
         let steps = onboardingSteps(
             permissions: Permissions(
                 accessibility: .granted, screenRecording: .granted, automation: [],
-                calendar: .notAsked, reminders: .denied
+                calendar: .notAsked, reminders: .denied, escStop: nil
             ),
             appNames: [:]
         )
