@@ -1,6 +1,7 @@
 """macOS grant report, and the local route that asks for Calendar access."""
 
 import asyncio
+from dataclasses import replace
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -8,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 
 from maxd.api.auth import require_api_version, require_local_device
 from maxd.calendar.adapter import CalendarUnavailable, request_access
+from maxd.desktop.escape_stop import EscapeStop
 from maxd.desktop.permissions import Permissions, PermissionsUnsupported, read_permissions
 from maxd.store.tokens import Device
 
@@ -20,14 +22,14 @@ class PermissionRequestBody(BaseModel):
     kind: Literal["calendar", "reminders"]
 
 
-def register_permissions(router: APIRouter) -> None:
+def register_permissions(router: APIRouter, esc_stop: EscapeStop) -> None:
     @router.get("/v1/permissions")
     def permissions(response: Response) -> Permissions:
         response.headers["Cache-Control"] = "no-store"
-        return _report()
+        return _report(esc_stop)
 
 
-def register_permission_request(router: APIRouter) -> None:
+def register_permission_request(router: APIRouter, esc_stop: EscapeStop) -> None:
     """Mount the ask route on the Mac listener only (task 440).
 
     The prompt belongs to MaxAgent, so only the Mac app may trigger it;
@@ -51,12 +53,12 @@ def register_permission_request(router: APIRouter) -> None:
                 raise HTTPException(501, str(error)) from error
             except (ImportError, AttributeError) as error:
                 raise HTTPException(503, "Mac permission checks are not installed.") from error
-            return await asyncio.to_thread(_report)
+            return await asyncio.to_thread(_report, esc_stop)
 
 
-def _report() -> Permissions:
+def _report(esc_stop: EscapeStop) -> Permissions:
     try:
-        return read_permissions()
+        return replace(read_permissions(), esc_stop=esc_stop.readiness())
     except PermissionsUnsupported as error:
         raise HTTPException(501, str(error)) from error
     except (ImportError, AttributeError) as error:

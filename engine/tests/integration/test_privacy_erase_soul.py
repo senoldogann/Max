@@ -56,7 +56,7 @@ def test_a_run_soul_write_read_before_the_erase_is_refused_after_it(
     behind the erase, matched the reseeded template and wrote its SOUL.md."""
     client, settings, local = erase_app(tmp_path / "data")
     race = Race()
-    _ = _paused_before(monkeypatch, "soul_write", race)
+    _ = _paused_before(monkeypatch, "standing_write", race)
     with client:
         files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
         assert files.read().soul == _template_soul()
