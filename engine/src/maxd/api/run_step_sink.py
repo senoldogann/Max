@@ -18,10 +18,10 @@ def step_sink(database_path: Path, run_id: str) -> Callable[[ToolStepEvent | Ste
     """Persist a run's tool steps as they finish, in call order, and the
     refusals dispatch makes before a handler runs (task 547).
 
-    The write is synchronous, like the approval store's: a step lands
-    before the tool result returns to the model, so it can never race
-    the terminal event and be dropped after it. A store failure is
-    logged and never fails the call the step accounts for.
+    The run's ordered writer calls this sink off the event loop. A
+    step lands before the tool result returns to the model, and the
+    executor drains registered writes before the terminal event. A
+    store failure is logged and never fails the call it accounts for.
     """
     store = RunStore(database_path)
 

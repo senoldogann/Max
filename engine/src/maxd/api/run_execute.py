@@ -337,9 +337,13 @@ async def execute_run(
     # Before any tool can run, so the first stop ends the run at once (task 370).
     run.activity.stop_sink = stop_sink
     scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
-    outcome, attempt = await _run_outcome(
-        settings, provider, broker, secret_broker, record, run, plan, failure
-    )
+    try:
+        outcome, attempt = await _run_outcome(
+            settings, provider, broker, secret_broker, record, run, plan, failure
+        )
+    finally:
+        # The tool lease has closed. Stop waits for this run task too.
+        await run.activity.step_writes.close()
     desktop_failure = failure is not None and failure.desktop
     outcome, finalized, schedule_failures = await _commit_shielded(
         settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure

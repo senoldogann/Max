@@ -19,10 +19,12 @@ returns look-first. Reads and non-page calls that waited just run.
 import asyncio
 import logging
 from dataclasses import replace
+from functools import partial
 from time import perf_counter
 
 from maxd.agent.prompt_claude import SUB_AGENT_TYPE
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools import refusal_recording
 from maxd.agent.tools.owner_control import (
     CROSS_RUN_TOOLS,
     ENDED_REFUSAL,
@@ -130,7 +132,7 @@ def _sink_step(
     )
 
 
-def _record_step(
+async def _record_step(
     run: RunContext,
     registry: ToolRegistry,
     name: str,
@@ -139,6 +141,7 @@ def _record_step(
     started_at: str,
     started: float,
     cancelled: bool,
+    refusals: refusal_recording.RefusalWrites,
 ) -> None:
     """Persist this call's ``tool_step`` run event (task 548).
 
@@ -147,7 +150,11 @@ def _record_step(
     diagnostics line above still counts it as ``external``.
     """
     refusal = take_step_refusal()
-    if name not in TOOL_STEP_TOOLS or name not in {spec.name for spec in registry.specs}:
+    if name not in TOOL_STEP_TOOLS or run.activity.step_sink is None:
+        if refusals:
+            await run.activity.step_writes.submit(refusal_recording.write_refusals, refusals)
+        return
+    if name not in {spec.name for spec in registry.specs}:
         return
     outcome, reason = (
         ("stopped", "cancelled") if cancelled else call_outcome(result.is_error, refusal)
@@ -160,17 +167,24 @@ def _record_step(
         started_at=started_at,
         duration_ms=round((perf_counter() - started) * 1000),
     )
-    if step is None:
-        return
     timings = take_call_timings()
-    if timings:
+    if step is not None and timings:
         gap, ttft = run.activity.call_timing(step_call_id())
         step = replace(
             step,
             timings=tuple(replace(timing, model_gap_ms=gap, ttft_ms=ttft) for timing in timings),
         )
+    if step is None and not refusals:
+        return
+
+    def persist() -> None:
+        # A refusal and its finished step register before either write.
+        refusal_recording.write_refusals(refusals)
+        if step is not None:
+            run.activity.record_step(step)
+
     try:
-        run.activity.record_step(step)
+        await run.activity.step_writes.submit(persist)
     except Exception as error:
         # The step is an account of the call, never a reason to fail it.
         logger.warning(
@@ -276,6 +290,10 @@ async def _call_waiting_out_a_hold(
                 # the model repeats the call, which waits a fresh slice.
                 note_step_refusal("owner_control")
                 return ToolResult(OWNER_REFUSAL, True, refusal=_refusal_for(name))
+            # Keep refusals from a call parked behind the owner's hands
+            # visible even if the request never reaches a final result.
+            if writes := refusal_recording.take_refusals():
+                await run.activity.step_writes.submit(refusal_recording.write_refusals, writes)
             await control.wait_change(generation, deadline, run.run_id)
             continue
         if pending is not None:
@@ -316,22 +334,21 @@ def visible_tool_metadata(run: RunContext, name: str) -> bool:
     return record is not None and record[0] > 0 and _agent_refusal(record, name) is None
 
 
-async def _refused(
-    run: RunContext, registry: ToolRegistry, name: str, result: ToolResult
-) -> ToolResult:
-    """Record a dispatch refusal the way a gate refusal records (task 387): a
-    ``denied/hard_denied`` step and one ``step_refused`` event, for a Max tool only."""
+def _record_dispatch_refusal(run: RunContext, name: str) -> None:
+    try:
+        run.activity.record_refusal(StepRefused(name, _DISPATCH_STEP_REFUSAL))
+    except Exception as error:
+        # The event is an account of the refusal, never a reason to change it.
+        logger.error(
+            "step_refused_write_failed",
+            extra={"run_id": run.run_id, "reason": "hard_denied", "error": str(error)},
+        )
+
+
+def _refused(run: RunContext, registry: ToolRegistry, name: str, result: ToolResult) -> ToolResult:
     note_step_refusal("hard_denied")
     if run.activity.refusal_sink is not None and name in {spec.name for spec in registry.specs}:
-        event = StepRefused(name, _DISPATCH_STEP_REFUSAL)
-        try:
-            await asyncio.shield(asyncio.to_thread(run.activity.record_refusal, event))
-        except Exception as error:
-            # The event is an account of the refusal, never a reason to change it.
-            logger.error(
-                "step_refused_write_failed",
-                extra={"run_id": run.run_id, "reason": "hard_denied", "error": str(error)},
-            )
+        refusal_recording.stage_refusal(run, partial(_record_dispatch_refusal, run, name))
     return result
 
 
@@ -360,11 +377,11 @@ async def _call(
         return ToolResult("draw it from the results", True)
     # An id-less call in a run with sub-agents cannot be traced either (review 529 r4, M1).
     if record is None and (call_id is not None or run.activity.sub_agents):
-        return await _refused(run, registry, name, ToolResult(UNTRACED_AGENT_REFUSAL, True))
+        return _refused(run, registry, name, ToolResult(UNTRACED_AGENT_REFUSAL, True))
     if record is not None and record[0] > 0:
         refusal = _agent_refusal(record, name)
         if refusal is not None:
-            return await _refused(run, registry, name, refusal)
+            return _refused(run, registry, name, refusal)
     return await registry.call(run, name, arguments)
 
 
@@ -393,13 +410,14 @@ async def dispatch_tool(
     refusal = stop_refusal(run)
     if refusal is not None:
         _sink_step(run.run_id, registry, name, refusal, started)
-        _record_step(run, registry, name, arguments, refusal, started_at, started, False)
+        await _record_step(run, registry, name, arguments, refusal, started_at, started, False, ())
         return refusal
     # Count this call so an item tool can tell whether another tool is
     # still running in the same model step (the drawn-too-early rule).
     alongside = run.activity.begin()
     result = ToolResult("", True)
     cancelled = False
+    batch = refusal_recording.begin_refusals(run)
     try:
         result = await _call_waiting_out_a_hold(
             run, registry, name, arguments, control, alongside, call_id
@@ -408,11 +426,14 @@ async def dispatch_tool(
         cancelled = True
         raise
     finally:
+        refusals = refusal_recording.end_refusals(batch)
         run.activity.end()
         _sink_step(run.run_id, registry, name, result, started)
         # The agent wait came before the call, so the step names its agent here; a
         # stop during that wait still records the step (found in review 529 r1).
-        _record_step(run, registry, name, arguments, result, started_at, started, cancelled)
+        await _record_step(
+            run, registry, name, arguments, result, started_at, started, cancelled, refusals
+        )
     # An owner hold is a wait, not a loop: a call refused because the owner holds
     # the run, or because it ended, never counts toward a repeat or a failure
     # streak, however often the model retries it.

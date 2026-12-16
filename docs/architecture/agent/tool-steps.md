@@ -14,3 +14,7 @@ Part of [Max architecture: agent and approvals](../agent.md).
   built from the stream's tool call with outcome `unknown` and no duration (see [Sub-agents](sub-agents.md)). Steps ride the run-event stream like every other event: an older app skips the unknown
   type, and `kind`, `outcome` and `reason` are listed in `open-response-fields.json` with MaxKit decode
   proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
+
+- **Writing steps (task 752):** dispatch steps and refusal events write off the event loop in registration
+  order. A finished refusal and its step register together. The run drains registered writes before the
+  terminal event, including on Stop. Approval-wait steps and provider sub-agent starts keep their own paths.
