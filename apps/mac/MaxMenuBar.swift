@@ -137,8 +137,8 @@ struct MaxMenuBar: View {
     }
 
     /// The pending-approvals row: opens the inspector on its Approvals segment.
-    private var approvalsTitle: String {
-        String(localized: "Max, \(session.needsYou) approvals waiting")
+    private var approvalsTitle: LocalizedStringResource {
+        "Max, \(session.needsYou) approvals waiting"
     }
 
     /// The status in words, with only the glyph in the status color.
