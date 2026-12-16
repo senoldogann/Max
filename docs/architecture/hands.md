@@ -398,6 +398,15 @@ A separate unregistered output adapter converts terminal bytes to inert text. It
 sequences across reads, masks supplied known secrets before clipping the head/tail window, then uses the
 existing untrusted-output fence. It does not expose a live terminal or identify unknown secrets.
 
+**Readiness proof, not a launch contract.** The Mac test fixture exercises Apple's
+[`POSIX_SPAWN_START_SUSPENDED`](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/posix_spawnattr_getflags.3.html)
+with one bundled marker program: the parent observes a real stop, then only its private release pipe
+may continue its unreaped child; EOF, malformed input or deadline instead kills and reaps it. This
+tests a platform primitive, not TCC, sandbox isolation, or authority against another local process
+that can signal the child. No production helper path uses this protocol. A live adapter still needs
+to bind readiness to the original run, a verified child identity and current command approval, with
+no release channel accessible through terminal bytes. It also owes the native whole-tree stop proof.
+
 ## File tools (task 322)
 
 The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file_trash`.
