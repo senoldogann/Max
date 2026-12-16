@@ -148,6 +148,9 @@ VERSION_FEATURES: tuple[str, ...] = (
     "schedule_run_now",
     "needs_you",
     "live_activity",
+    # ``schedule_run_now``: Run now and the per-schedule run history
+    # (task 541).
+    "schedule_run_now",
 )
 
 
