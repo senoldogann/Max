@@ -29,6 +29,11 @@ struct MaxMenuBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             statusLine
+            // The run line's phase word (task 617).
+            if let phase = menuBarRunPhase(activeRuns: session.runs, needsYou: session.needsYou) {
+                MaxTheme.verbatim(phase.title, style: .caption, color: .textSecondary)
+                    .accessibilityIdentifier("menu-bar-run-phase-\(phase.accessibilityToken)")
+            }
             if agent.status != .enabled {
                 agentWarning
             }
@@ -67,7 +72,8 @@ struct MaxMenuBar: View {
         .task { await refreshBackgroundState() }
         // A new opening starts with no stop line: a stop that finished after
         // the last close must not greet the owner here.
-        .onAppear { session.clearResult() }
+        .onAppear { session.panelOpened() }
+        .onDisappear { session.panelClosed() }
     }
 
     /// "Stop everything" asks inside the panel: the first click opens the
@@ -107,11 +113,19 @@ struct MaxMenuBar: View {
         }
     }
 
-    /// The status in words, with only the glyph in the status color.
+    /// The status in words, the glyph monochrome with its status dot.
     private var statusLine: some View {
         HStack(spacing: 8) {
             session.status.icon.view(size: 16)
-                .foregroundStyle(session.status.tint.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .overlay(alignment: .bottomTrailing) {
+                    if let dot = session.status.statusDot {
+                        Circle()
+                            .fill(dot.color)
+                            .frame(width: 6, height: 6)
+                            .offset(x: 2, y: 2)
+                    }
+                }
             MaxTheme.verbatim(session.status.title, style: .rowTitle)
             Spacer(minLength: 0)
         }
@@ -125,7 +139,13 @@ struct MaxMenuBar: View {
     private var agentWarning: some View {
         HStack(spacing: 8) {
             MaxIcon.circlePlay.view(size: 16)
-                .foregroundStyle(agent.status.glyphToken.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(agent.status.dotToken.color)
+                        .frame(width: 6, height: 6)
+                        .offset(x: 2, y: 2)
+                }
                 .accessibilityHidden(true)
             MaxTheme.text("Not running in the background", style: .caption, color: .textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -187,7 +207,7 @@ struct MenuRowButtonStyle: ButtonStyle {
                 .background(
                     MaxTheme.ColorToken.surfaceMuted.color
                         .opacity(isHovered || configuration.isPressed ? 1 : 0),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: MaxTheme.Radius.rowHover / 2, style: .continuous)
                 )
                 .contentShape(Rectangle())
                 .onHover { isHovered = $0 }

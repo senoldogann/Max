@@ -54,6 +54,18 @@ def make_service(tmp_path: Path) -> BrowserService:
     return BrowserService(config, None, HANDOFF_KEEP_SECONDS)
 
 
+def make_service_with_action_timeout(tmp_path: Path, action_timeout_ms: int) -> BrowserService:
+    """``make_service`` with the Chromium action timeout set to ``action_timeout_ms``."""
+    config = BrowserConfig(
+        tmp_path / "profile",
+        tmp_path / "runs",
+        channel=None,
+        headless=True,
+        action_timeout_ms=action_timeout_ms,
+    )
+    return BrowserService(config, None, HANDOFF_KEEP_SECONDS)
+
+
 def png_size(png: bytes) -> tuple[int, int]:
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     width, height = struct.unpack(">II", png[16:24])
@@ -62,7 +74,7 @@ def png_size(png: bytes) -> tuple[int, int]:
 
 async def open_page(service: BrowserService, run: RunContext, page: Path) -> str:
     await service.session()
-    return await service.view(run.run_id).navigate(page.as_uri())
+    return await service.view(run.run_id, str).navigate(page.as_uri())
 
 
 async def wait_pending(fixture: PolicyFixture) -> Approval:
@@ -152,6 +164,6 @@ def serve_pair() -> tuple[ThreadingHTTPServer, ThreadingHTTPServer, str]:
 
 async def wait_attachment(service: BrowserService, run: RunContext) -> str:
     async with asyncio.timeout(10):
-        while "Attachment" not in (view := await service.view(run.run_id).look()):
+        while "Attachment" not in (view := await service.view(run.run_id, str).look()):
             await asyncio.sleep(0.05)
     return view

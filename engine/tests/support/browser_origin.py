@@ -43,14 +43,18 @@ _FRAME = """<!doctype html><title>Frame</title>
 <script>blob.href = URL.createObjectURL(new Blob(["day,steps"], {type: "text/csv"}))</script>"""
 #: Site B's plain page, the popup's landing page: no frame of another
 #: origin, so at the download the popup is site B through and
-#: through. It tells its opener it is ready, which is the opener's
-#: cue to navigate it to the ``data:`` download.
+#: through. Once its DOM is loaded it tells its opener it is ready, which
+#: is the opener's cue to navigate it to the ``data:`` download; a
+#: message posted earlier lands while the popup's own navigation is
+#: unfinished, and the test waits out the full navigation timeout.
 _PLAIN = """<!doctype html><title>Plain</title>
 <label>Attachment <input type="file" id="attachment" multiple
   onchange="chosen.textContent = [...this.files].map((f) => f.name + ':' + f.size).join(',')">
 </label>
 <div id="chosen">nothing chosen</div>
-<script>if (opener) opener.postMessage("ready", "*")</script>"""
+<script>document.addEventListener("DOMContentLoaded", () => {
+  if (opener) opener.postMessage("ready", "*")
+})</script>"""
 #: Site A's opener page: the click opens the popup on site B, and
 #: site B's ready message makes this page -- site A -- navigate the
 #: popup to a ``data:`` download. ``__POPUP_ORIGIN__`` is site B.

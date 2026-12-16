@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from playwright.async_api import ElementHandle, FilePayload, Frame, Page
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from maxd.agent.tools.registry import ToolResult
 from maxd.browser.driver.files import RunFiles
@@ -74,11 +75,18 @@ async def approved_upload(
 
 
 async def look_eventually(service: BrowserService, run_id: str, needle: str) -> str:
-    """Poll the view until ``needle`` shows (a busy frame may hold a look)."""
+    """Poll the view until ``needle`` shows. A busy frame may hold a look past
+    the action timeout; that look is tried again once the frame is free."""
     async with asyncio.timeout(25):
-        while needle not in (look := await service.view(run_id).look()):
+        while True:
+            try:
+                look = await service.view(run_id, str).look()
+            except PlaywrightTimeoutError:
+                await asyncio.sleep(0.2)
+                continue
+            if needle in look:
+                return look
             await asyncio.sleep(0.2)
-    return look
 
 
 def on_fill(
@@ -102,14 +110,14 @@ async def inner_frame(page: Page) -> Frame:
     return inner[0]
 
 
-def busy_inner(seconds: int, started: asyncio.Event) -> Callable[[Page], Awaitable[None]]:
+def busy_inner(seconds: float, started: asyncio.Event) -> Callable[[Page], Awaitable[None]]:
     """A fill hook: the inner frame spins for ``seconds`` starting now."""
 
     async def before(page: Page) -> None:
         inner = await inner_frame(page)
         await inner.evaluate(
             "setTimeout(() => { const end = Date.now() + "
-            f"{seconds * 1000}; while (Date.now() < end) {{}} }}, 0)"
+            f"{int(seconds * 1000)}; while (Date.now() < end) {{}} }}, 0)"
         )
         await asyncio.sleep(0.2)
         started.set()
@@ -117,14 +125,14 @@ def busy_inner(seconds: int, started: asyncio.Event) -> Callable[[Page], Awaitab
     return before
 
 
-def blocking_change(seconds: int) -> Callable[[Page], Awaitable[None]]:
+def blocking_change(seconds: float) -> Callable[[Page], Awaitable[None]]:
     """A fill hook: the input's change listener spins for ``seconds``."""
 
     async def before(page: Page) -> None:
         inner = await inner_frame(page)
         await inner.evaluate(
             "document.querySelector('input[type=file]').addEventListener('change', () => {"
-            f" const end = Date.now() + {seconds * 1000}; while (Date.now() < end) {{}} }})"
+            f" const end = Date.now() + {int(seconds * 1000)}; while (Date.now() < end) {{}} }})"
         )
 
     return before

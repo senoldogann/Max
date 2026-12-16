@@ -55,6 +55,9 @@ class ConversationSummary(Conversation):
     last_message_at: str | None
     preview: str | None
     preview_kind: EngineMessageKind | None
+    #: Untrusted text (a web page, a search, a desktop view) has entered
+    #: this conversation; it never clears (docs/architecture/hands.md).
+    tainted: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +90,9 @@ class Message:
     reply_to: ReplyTarget | None = None
     #: ``idea`` on an accepted idea's prompt (task 641), null otherwise.
     origin: str | None = None
+    #: The phone's approximate location on this turn as JSON (task 460),
+    #: rounded before storage; null on a message sent without one.
+    location_json: str | None = None
 
 
 type ConversationRow = tuple[
@@ -117,6 +123,7 @@ type MessageRow = tuple[
     str | None,
     str | None,
     str | None,
+    str | None,
 ]
 
 
@@ -133,6 +140,7 @@ def row_to_message(row: MessageRow) -> Message:
         row[13],
         reply_to,
         row[17],
+        row[18],
     )
 
 
@@ -156,7 +164,8 @@ SELECT c.id, c.title, c.created_at, c.approval_mode, c.kind, c.title_kind,
        (SELECT m.role FROM messages m
            WHERE m.conversation_id = c.id
            ORDER BY m.created_at DESC, m.id DESC LIMIT 1),
-       (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id)
+       (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id),
+       c.tainted
 FROM conversations c
 WHERE (:id IS NOT NULL OR c.kind != 'engine')
     AND (:id IS NULL OR c.id = :id)
@@ -183,6 +192,7 @@ _SummaryRow = tuple[
     str | None,
     str | None,
     int | None,
+    int,
 ]
 
 
@@ -217,13 +227,13 @@ def summary_rows(
 
 
 def has_messages(row: _SummaryRow) -> bool:
-    """Whether the row's conversation has a message; the count is the last column."""
+    """Whether the row's conversation has a message; the count is the eleventh column."""
     count = row[10]
     return count is not None and count > 0
 
 
 def summary_from_row(row: _SummaryRow) -> ConversationSummary:
-    key, title, created, mode, kind, title_kind, first, last_at, last, role, count = row
+    key, title, created, mode, kind, title_kind, first, last_at, last, role, count, tainted = row
     stored = _stored_title(title, kind)
     return ConversationSummary(
         id=key,
@@ -236,6 +246,7 @@ def summary_from_row(row: _SummaryRow) -> ConversationSummary:
         last_message_at=last_at,
         preview=message_preview(last),
         preview_kind=engine_message_kind(title_kind, count or 0, role, last),
+        tainted=bool(tainted),
     )
 
 

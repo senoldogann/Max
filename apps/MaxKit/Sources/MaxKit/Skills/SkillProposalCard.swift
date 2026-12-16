@@ -22,13 +22,13 @@ public struct SkillProposalCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if outcome == "approved" {
-                Text(localized("Skill saved"))
+                Text(localized("Skill saved", table: "Skills"))
             } else if outcome == "declined" {
-                Text(localized("Skill declined"))
+                Text(localized("Skill declined", table: "Skills"))
             } else {
-                Text(localized("Save skill?"))
+                Text(localized("Save skill?", table: "Skills"))
                     .font(.headline)
-                Button { showingReview = true } label: { Text(localized("Review skill")) }
+                Button { showingReview = true } label: { Text(localized("Review skill", table: "Skills")) }
                     .buttonStyle(MaxSecondaryCapsuleStyle())
                     .accessibilityIdentifier("skill-proposal-review")
             }
@@ -62,10 +62,10 @@ private struct SkillProposalReview: View {
                     .frame(maxWidth: 620)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
-            .navigationTitle(Text(localized("Save skill?")))
+            .navigationTitle(Text(localized("Save skill?", table: "Skills")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Text(localized("Close")) }
+                    Button { dismiss() } label: { Text(localized("Close", table: "Shared")) }
                         .disabled(busy)
                 }
             }
@@ -82,20 +82,20 @@ private struct SkillProposalReview: View {
             {
                 SkillExactText(slug: slug, title: title, instructions: instructions)
                 if decisionFailed {
-                    SkillInlineNotice(resource: localized("Couldn’t record your decision."), id: "skill-decision-error")
+                    SkillInlineNotice(resource: localized("Couldn’t record your decision.", table: "Skills"), id: "skill-decision-error")
                 }
                 // Deliberately after all content, not a toolbar/default action. The card has no Save.
                 decisionButtons(proposal)
             } else if proposal.status == "approved" {
-                Text(localized("Skill saved"))
+                Text(localized("Skill saved", table: "Skills"))
             } else if proposal.status == "declined" {
-                Text(localized("Skill declined"))
+                Text(localized("Skill declined", table: "Skills"))
             } else {
-                Text(localized("This proposal is no longer available."))
+                Text(localized("This proposal is no longer available.", table: "Skills"))
             }
         } else if loadFailed {
-            SkillInlineNotice(resource: localized("Couldn’t load the skill proposal."), id: "skill-proposal-load-error")
-            Button { loadAttempt += 1 } label: { Text(localized("Try again")) }
+            SkillInlineNotice(resource: localized("Couldn’t load the skill proposal.", table: "Skills"), id: "skill-proposal-load-error")
+            Button { loadAttempt += 1 } label: { Text(localized("Try again", table: "Shared")) }
                 .buttonStyle(MaxSecondaryCapsuleStyle())
         } else {
             ProgressView()
@@ -111,10 +111,10 @@ private struct SkillProposalReview: View {
     }
 
     @ViewBuilder private func decisionActions(_ proposal: SkillProposal) -> some View {
-        Button { submit(.decline, snapshot: proposal) } label: { Text(localized("Decline")) }
+        Button { submit(.decline, snapshot: proposal) } label: { Text(localized("Decline", table: "Skills")) }
             .buttonStyle(MaxSecondaryCapsuleStyle())
             .accessibilityIdentifier("skill-proposal-decline")
-        Button { submit(.approve, snapshot: proposal) } label: { Text(localized("Save skill")) }
+        Button { submit(.approve, snapshot: proposal) } label: { Text(localized("Save skill", table: "Skills")) }
             .buttonStyle(MaxPrimaryCapsuleStyle())
             .accessibilityIdentifier("skill-proposal-save")
     }
@@ -162,11 +162,13 @@ struct SkillExactText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: "/\(slug)").font(.subheadline.monospaced())
-                .accessibilityIdentifier("skill-exact-slug")
-            Text(verbatim: title).font(.headline)
-                .accessibilityIdentifier("skill-exact-title")
-            Text(verbatim: instructions)
+            VStack(alignment: .leading, spacing: 2) {
+                MaxTheme.verbatim(title, style: .rowTitle)
+                    .accessibilityIdentifier("skill-exact-title")
+                MaxTheme.verbatim("/\(slug)", style: .caption)
+                    .accessibilityIdentifier("skill-exact-slug")
+            }
+            MaxTheme.verbatim(instructions, style: .body)
                 .accessibilityIdentifier("skill-exact-instructions")
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -180,8 +182,7 @@ struct SkillInlineNotice: View {
     let id: String
 
     var body: some View {
-        Text(resource)
-            .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+        MaxTheme.text(resource, style: .caption, color: .textPrimary)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier(id)
     }

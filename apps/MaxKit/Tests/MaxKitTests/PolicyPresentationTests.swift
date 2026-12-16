@@ -83,9 +83,12 @@ final class PolicyPresentationTests: XCTestCase {
         let inEnglish = policyDefaultFootnote(locale: english)
         XCTAssertTrue(inEnglish.contains("“Ask before risky actions”"), inEnglish)
         XCTAssertTrue(inEnglish.contains("“Full Auto”"), inEnglish)
+        // Full Auto's Default has the tainted-chat exception (task 319).
+        XCTAssertTrue(inEnglish.contains("read outside content"), inEnglish)
         let inTurkish = policyDefaultFootnote(locale: turkish)
         XCTAssertTrue(inTurkish.contains("“Riskli işlemlerden önce sor”"), inTurkish)
         XCTAssertTrue(inTurkish.contains("“Tam Otomatik”"), inTurkish)
+        XCTAssertTrue(inTurkish.contains("dış içerik okumuş"), inTurkish)
     }
 
     func testStaleRevisionMessageReadsInBothLanguages() {

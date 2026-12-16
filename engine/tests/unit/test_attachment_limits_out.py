@@ -22,12 +22,19 @@ def test_the_published_limits_have_a_fixed_shape() -> None:
         "pdf_max_pages",
         "text_max_bytes",
         "text_suffixes",
+        "video_max_bytes",
+        "video_media_types",
     }
 
 
 def test_the_published_limits_hold_together() -> None:
     limits = attachment_limits()
-    assert limits.max_message_bytes >= limits.max_upload_bytes >= limits.pdf_max_bytes
+    # The upload cap is a video's limit now (task 574); the per-message byte
+    # total bounds the non-video files a run sends, so it no longer covers
+    # the upload cap, and a video totals against its own limit instead.
+    assert limits.max_upload_bytes == limits.video_max_bytes == 200 * 1024 * 1024
+    assert limits.video_media_types == ["video/mp4", "video/quicktime"]
+    assert limits.max_message_bytes >= limits.pdf_max_bytes
     assert limits.image_max_bytes <= limits.max_upload_bytes
     assert limits.text_max_bytes <= limits.max_upload_bytes
     assert all(suffix.startswith(".") for suffix in limits.text_suffixes)

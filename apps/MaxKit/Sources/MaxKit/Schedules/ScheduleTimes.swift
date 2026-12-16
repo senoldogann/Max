@@ -110,7 +110,7 @@ public func scheduleStatusText(_ schedule: Schedule, now: Date, calendar: Calend
         }
         let day = next.formatted(weekdayDayStyle(calendar: zoned, locale: locale))
         let when = "\(day), \(next.formatted(localeTimeStyle(calendar: zoned, locale: locale)))"
-        parts.append(String(localized: LocalizedStringResource("Next: \(when)", locale: locale, bundle: .module)))
+        parts.append(String(localized: LocalizedStringResource("Next: \(when)", table: "Schedules", locale: locale, bundle: .module)))
     }
     if (schedule.consecutiveFailures ?? 0) > 0 {
         parts.append(scheduleWord("Last run didn’t finish", locale: locale))

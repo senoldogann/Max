@@ -9,9 +9,6 @@ import SwiftUI
 /// renders it. No animated transitions: the card appears and leaves with the
 /// transcript's own changes, so Reduce Motion stays still.
 public struct LiveBrowserCard: View {
-    /// The globe tile in the header: smaller than a list avatar, so the
-    /// live frame below stays the card's subject.
-    private static let headerTileSize: CGFloat = 48
     let model: LiveViewModel
     /// The current step in words, for example "youtube.com'da geziniyor".
     let stepText: String
@@ -50,16 +47,9 @@ public struct LiveBrowserCard: View {
     /// the capsule below stays its own button.
     private var header: some View {
         HStack(spacing: 12) {
-            MaxIcon.globe.image
-                .resizable()
-                .scaledToFit()
-                .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
-                .foregroundStyle(MaxTheme.ColorToken.link.color)
-                .frame(width: Self.headerTileSize, height: Self.headerTileSize)
-                .background(MaxTheme.ColorToken.link.color.opacity(0.15), in: Circle())
-                .accessibilityHidden(true)
+            MaxRowIcon(icon: .globe)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.text(localized("Browser"), style: .rowTitle)
+                MaxTheme.text(localized("Browser", table: "Shared"), style: .rowTitle)
                 MaxTheme.verbatim(stepText, style: .rowSubtitle)
                     .lineLimit(1)
             }
@@ -70,6 +60,6 @@ public struct LiveBrowserCard: View {
 
     /// The card's title as VoiceOver reads it, resolved once for the label.
     private var browserTitle: String {
-        String(localized: localized("Browser"))
+        String(localized: localized("Browser", table: "Shared"))
     }
 }

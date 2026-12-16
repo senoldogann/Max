@@ -5,8 +5,6 @@ the named ones: every extractor is pinned with the argument that must
 not reach a step beside the one that may.
 """
 
-import re
-from pathlib import Path
 from typing import cast
 
 import pytest
@@ -29,77 +27,9 @@ from maxd.tool_steps import (
     note_step_refusal,
     take_step_refusal,
 )
+from support.registered_tools import REGISTERED_TOOLS, registered_tool_names
 
-#: The tools the engine registers today, as in ``test_actions``: a scan
-#: that silently finds nothing fails here instead of passing empty.
-EXPECTED_TOOLS = {
-    "browser_navigate",
-    "browser_look",
-    "browser_find",
-    "browser_act",
-    "browser_check",
-    "browser_screenshot",
-    "browser_upload",
-    "browser_extension_load",
-    "browser_extension_list",
-    "browser_extension_remove",
-    "browser_console",
-    "browser_network",
-    "browser_extract",
-    "browser_history",
-    "browser_links",
-    "browser_viewport",
-    "browser_tabs",
-    "browser_wait_text",
-    "browser_action_save",
-    "browser_action_run",
-    "browser_create_login",
-    "safari_open",
-    "safari_read",
-    "safari_act",
-    "desktop_look",
-    "desktop_search",
-    "desktop_act",
-    "desktop_apps",
-    "goal_list",
-    "goal_create",
-    "goal_update_progress",
-    "schedule_list",
-    "schedule_create",
-    "schedule_delete",
-    "memory_recall",
-    "memory_write",
-    "memory_append",
-    "memory_edit",
-    "present_items",
-    "present_page",
-    "ask_owner",
-    "calendar_events",
-    "reminders_list",
-    "messages_read",
-    "messages_send",
-    "one_time_code",
-    "web_fetch",
-    "flight_search",
-    "watch_video",
-    "generate_image",
-    "request_secret",
-    "shell_run",
-    "shell_poll",
-    "shell_kill",
-    "fill_secret",
-    "vault_list",
-}
-
-_SPEC = re.compile(r'(?:_spec|ToolSpec)\(\s*"([a-z][a-z_0-9]*)"')
-
-
-def _registered_tool_names() -> set[str]:
-    tools_dir = Path(__file__).parents[2] / "src" / "maxd" / "agent" / "tools"
-    names: set[str] = set()
-    for path in sorted(tools_dir.glob("*.py")):
-        names.update(_SPEC.findall(path.read_text(encoding="utf-8")))
-    return names
+EXPECTED_TOOLS = set(REGISTERED_TOOLS)
 
 
 def test_the_kind_set_is_the_closed_spec_list() -> None:
@@ -135,12 +65,14 @@ def test_the_kind_set_is_the_closed_spec_list() -> None:
 
 
 def test_every_registered_tool_is_classified() -> None:
-    assert _registered_tool_names() == EXPECTED_TOOLS
+    assert registered_tool_names() == EXPECTED_TOOLS
     # The table names every registered tool, plus the CLI's own search and
     # its sub-agent start (task 547), and nothing else: a new tool missing
     # here fails this test.
     assert set(TOOL_STEP_TOOLS) == EXPECTED_TOOLS | {"web_search", "subagent"}
     assert all(kind in TOOL_STEP_KINDS for kind in TOOL_STEP_TOOLS.values() if kind)
+    # Sorted by tool name (task 648): a new tool adds one line where it sorts.
+    assert list(TOOL_STEP_TOOLS) == sorted(TOOL_STEP_TOOLS)
 
 
 @pytest.mark.parametrize(
@@ -165,8 +97,14 @@ def test_every_registered_tool_is_classified() -> None:
         ("desktop_look", "app_read"),
         ("desktop_act", "app_act"),
         ("desktop_apps", "app_read"),
+        ("desktop_clipboard_read", "app_read"),
+        ("desktop_clipboard_write", "app_act"),
         ("calendar_events", "calendar_read"),
         ("reminders_list", "calendar_read"),
+        ("mail_search", "app_read"),
+        ("mail_read", "app_read"),
+        ("mail_draft", "app_act"),
+        ("contacts_lookup", "app_read"),
         ("memory_recall", "memory_search"),
         ("memory_append", "memory_write"),
         ("goal_list", "goal_read"),
@@ -179,6 +117,7 @@ def test_every_registered_tool_is_classified() -> None:
         ("present_page", None),
         ("ask_owner", None),
         ("request_secret", None),
+        ("request_owner_help", None),
         ("shell_run", "command_run"),
         ("shell_poll", None),
         ("shell_kill", "command_run"),
@@ -211,6 +150,9 @@ def test_a_tool_without_a_kind_raises() -> None:
         ("https://user:password@example.com:8443/x", "example.com"),
         ("https://münchen.de/", "xn--mnchen-3ya.de"),
         ("https://xn--mnchen-3ya.de/", "xn--mnchen-3ya.de"),
+        # A lookalike stays punycode (security review of PR 628).
+        ("https://xn--pple-43d.com/", "xn--pple-43d.com"),
+        ("https://\u0430pple.com/", "xn--pple-43d.com"),
     ],
 )
 def test_a_url_gives_its_host_only(url: str, host: str) -> None:
@@ -235,6 +177,13 @@ def test_a_url_gives_its_host_only(url: str, host: str) -> None:
         "https://nas/",
         "https://printer.local/",
         "https://wiki.internal/",
+        # A browser folds these to a loopback or local name; a step may
+        # not name one (review-553 finding 1).
+        "https://127.0.0.1\u3164/",
+        "https://169.254.169.254\uffa0/",
+        "https://127.0.0.1\U000e0100/",
+        "https://\U0001d7cf\U0001d7ce\U0001d7d9.\U0001d7ce.\U0001d7ce.\U0001d7cf/",
+        "https://foo.\U0001f13b\U0001f13e\U0001f132\U0001f130\U0001f13b/",
         # Malformed and non-string values give nothing.
         "not a url",
         "https://exa mple.com/",
@@ -330,6 +279,7 @@ def test_an_app_value_that_is_not_a_name_gives_none(value: object) -> None:
         ("schedule_create", {"prompt": "secret prompt"}, None),
         ("calendar_events", {"from": "2026-12-14", "to": "2026-12-15"}, None),
         ("reminders_list", {}, None),
+        ("contacts_lookup", {"name": "Fixture Person", "field": "email"}, None),
         ("present_items", {"items": [{"title": "Secret card"}]}, None),
         ("ask_owner", {"question": "Secret question?"}, None),
         # The extension folder and id, and the secret card's copy, are

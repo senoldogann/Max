@@ -27,10 +27,13 @@ from maxd.browser.driver.types import (
     NavigationTimeoutError,
 )
 from maxd.json_types import JsonObject
+from maxd.vault.redaction import keep_head
 
 __all__ = ["MAX_RUN_TABS", "RunTab", "RunTabs", "history_target", "history_urls"]
 
-_TITLE_CHARS = 200
+#: How much of a tab's title is kept raw; the shown cut comes after the run's
+#: redaction, in ``render_tabs`` (task 639).
+_KEPT_TITLE_CHARS = 8000
 
 type _Send = Callable[[str], Awaitable[JsonObject]]
 
@@ -202,7 +205,7 @@ class RunTabs(TabBookkeeping):
             title = await asyncio.wait_for(page.title(), self._config.action_timeout_ms / 1000)
         except (PlaywrightError, TimeoutError):
             return ""
-        return " ".join(title.split())[:_TITLE_CHARS]
+        return keep_head(title, _KEPT_TITLE_CHARS)
 
     def _tab(self, run_id: str, number: int) -> Page:
         for listed, page in self._pages.tabs(run_id):

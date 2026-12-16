@@ -1,7 +1,7 @@
 import XCTest
 
 /// Mac permission flow (task 161) against a real local maxd: Settings →
-/// Permissions lists the seven policy rows in catalog order, Send tightens
+/// Permissions lists the eight policy rows in catalog order, Send tightens
 /// from Default to Block, the engine’s own policy shows send = block at
 /// revision 2, and the loosening choices are disabled with the footnote
 /// under the list.
@@ -50,7 +50,7 @@ final class MaxMacPermissionUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
-        // The Settings window remembers its last section, so the test picks
+        // The settings card remembers its last section, so the test picks
         // the Permissions one instead of trusting where it opens. The window
         // opens from the icon at the foot of the rail, as the owner opens it.
         try E2EHarness.openSettings(in: app)

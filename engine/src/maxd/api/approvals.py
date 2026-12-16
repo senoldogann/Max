@@ -12,14 +12,15 @@ from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetailKind,
     ApprovalIcon,
+    ApprovalScope,
     ApprovalStatus,
     ApprovalTitleKey,
     DecidedCredentialKind,
+    ScopeNotOfferedError,
 )
 from maxd.diagnostics.current import request_id_of
 from maxd.response_model import ResponseModel
 from maxd.schedules.models import ProofBody
-from maxd.store.approval_credential import DeviceKeyRequiredError
 from maxd.store.device_proof import DeviceProof, DeviceProofError
 
 _LOG = logging.getLogger(__name__)
@@ -85,16 +86,18 @@ class ApprovalOut(ResponseModel):
     #: ``scheme://host`` a rule would name, null when the card carries
     #: no offer. Additive optional; listed in optional-response-fields.
     always_allow_site: str | None = None
+    scope_offered: bool = False
 
 
 class DecisionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     allow: StrictBool
-    #: The device proof an allow carries when the deciding device has
-    #: an enrolled proof key (task 215). A deny never needs one, and a
-    #: device with no key sends none either way: once any device has a
-    #: key, a paired device without one cannot allow (task 279).
+    #: How far an allow reaches (task 392); unoffered ``run`` is 422.
+    scope: ApprovalScope = "once"
+    #: The device proof a site-rule allow carries (task 246); plain
+    #: allows and denies are bearer-only (task 717), so any proof sent
+    #: with them is ignored and never consumed.
     proof: ProofBody | None = None
     #: "Always allow this site" (task 246): with an allow, store the
     #: card's per-site Web rule; a card never offered one stores nothing.
@@ -136,23 +139,15 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
                 device_id,
                 proof,
                 request_id_of(request.headers.get("x-max-request-id")),
-                body.always_allow_site,
+                always_allow_site=body.always_allow_site,
+                scope=body.scope,
             )
-        except DeviceKeyRequiredError:
-            # Some device has a proof key, so a bearer alone no longer
-            # allows: this device has none and must enroll one first.
-            _LOG.info(
-                "approval_decision_needs_device_key",
-                extra={"approval_id": approval_id, "device_id": device_id},
-            )
-            raise HTTPException(
-                status_code=403,
-                detail={
-                    "code": "needs_device_key",
-                    "error": "To approve from this device, remove it on your Mac"
-                    " and pair it again with Face ID or Touch ID on.",
-                },
-            ) from None
+        except ScopeNotOfferedError:
+            detail = {
+                "code": "scope_not_offered",
+                "error": "This approval did not offer allowing for the whole run.",
+            }
+            raise HTTPException(status_code=422, detail=detail) from None
         except DeviceProofError as error:
             # Every proof failure answers the same 403; the reason goes
             # only to the structured log, never to the client.
@@ -164,7 +159,7 @@ def register_approvals(router: APIRouter, broker: ApprovalBroker) -> None:
                 status_code=403,
                 detail={
                     "code": "needs_device_proof",
-                    "error": "Approving this action needs proof on this device.",
+                    "error": "Allowing this site needs proof on this device.",
                 },
             ) from None
         if decided is None:

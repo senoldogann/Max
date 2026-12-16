@@ -24,10 +24,17 @@ struct ProfileSheet: View {
     let initialSoulFile: MemoryDocumentFile?
 
     @Environment(\.dismiss) private var dismiss
-    @State private var segment: ProfileSegmentedBar.Segment
+    /// The segment on show, owned by the root (task 433, slice 3):
+    /// a manual change writes back through this binding, so the
+    /// root always knows the segment actually shown and a push
+    /// naming the opening segment still switches to it. A push
+    /// writes the same value from the other side.
+    @Binding private var segment: ProfileSegmentedBar.Segment
     @State private var activitySession: ActivitySession?
     @State private var schedulesSession: SchedulesSession?
     @State private var approvalsSession: ApprovalsSession?
+    /// The top bar's plus asked the Schedules segment for its empty editor.
+    @State private var creatingSchedule = false
     /// The client the Live view segment last ran on, kept through an
     /// offline switch so a short engine restart never closes the browser
     /// sheet or the desktop stream the owner has open.
@@ -38,7 +45,7 @@ struct ProfileSheet: View {
     init(
         connection: IOSConnection,
         chatSession: ChatSession?,
-        initialSegment: ProfileSegmentedBar.Segment,
+        segment: Binding<ProfileSegmentedBar.Segment>,
         initialSoulFile: MemoryDocumentFile? = nil,
         onOpenConversation: @escaping (String) -> Void,
         unavailableButton: IOSUnavailableButton?,
@@ -46,11 +53,11 @@ struct ProfileSheet: View {
     ) {
         self.connection = connection
         self.chatSession = chatSession
+        _segment = segment
         self.initialSoulFile = initialSoulFile
         self.onOpenConversation = onOpenConversation
         self.unavailableButton = unavailableButton
         self.onVisibleSegment = onVisibleSegment
-        _segment = State(initialValue: initialSegment)
         let sessions = Self.sessions(for: connection)
         _activitySession = State(initialValue: sessions.activity)
         _schedulesSession = State(initialValue: sessions.schedules)
@@ -135,17 +142,21 @@ struct ProfileSheet: View {
         .onChange(of: segment) { _, segment in
             // Leaving the segment stops its streams, so nothing is held open.
             if segment != .liveView { liveOpen = [] }
+            onVisibleSegment(segment)
         }
     }
 
     private func select(_ segment: ProfileSegmentedBar.Segment) {
+        // Writing the binding is the report: the root tracks the
+        // manual change, and `onChange(of: segment)` above tells
+        // the report logic which segment is visible now.
         self.segment = segment
-        onVisibleSegment(segment)
     }
 
     /// The avatar sits in the same row as the close circle, level with it,
-    /// as in the reference. A clear 44 pt frame balances the close circle
-    /// so the avatar stays centered.
+    /// as in the reference. The trailing 44 pt slot balances the close
+    /// circle so the avatar stays centered; on Schedules it holds the plus
+    /// that adds one, mirroring the close circle (owner, 2026-12-15).
     private var topBar: some View {
         HStack {
             CircleIconButton(icon: .close, label: String(localized: "Close the profile"), diameter: 44) {
@@ -155,6 +166,18 @@ struct ProfileSheet: View {
             Spacer()
             avatar
             Spacer()
+            trailingControl
+        }
+    }
+
+    @ViewBuilder
+    private var trailingControl: some View {
+        if segment == .schedules, schedulesSession != nil {
+            CircleIconButton(icon: .plus, label: SchedulesScreen.createLabel, diameter: 44) {
+                creatingSchedule = true
+            }
+            .accessibilityIdentifier("schedules-create")
+        } else {
             Color.clear.frame(width: 44, height: 44)
         }
     }
@@ -240,6 +263,7 @@ struct ProfileSheet: View {
             if let schedulesSession {
                 SchedulesScreen(
                     embeddedSession: schedulesSession,
+                    createRequest: $creatingSchedule,
                     onOpenConversation: { id in
                         dismiss()
                         onOpenConversation(id)
@@ -301,6 +325,10 @@ private struct ProfileSheetAvatar: View {
     let chatSession: ChatSession?
 
     var body: some View {
-        AvatarView(state: chatSession?.avatarState ?? .sleeping, size: MaxTheme.Spacing.avatarSize) { _ in }
+        AvatarView(
+            state: chatSession?.avatarState ?? .sleeping, size: MaxTheme.Spacing.avatarSize
+        ) { state in
+            chatSession?.reactionFinished(state)
+        }
     }
 }
