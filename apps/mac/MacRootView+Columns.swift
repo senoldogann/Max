@@ -121,12 +121,12 @@ extension MacRootView {
                     // connection state (task 795).
                     showsAvatarStatus: railMascotIsShown,
                     showsMascot: railMascotIsShown,
-                    isInspectorShown: showInspector,
                     canStartNewChat: sideChatListAvailable,
                     onSelect: { selection = $0 },
                     onSearch: toggleCommandPalette,
                     onNewChat: startNewChat,
-                    onAvatar: toggleInspector,
+                    onAvatarEditName: openMemoryPanel,
+                    onToggleInspector: toggleInspector,
                     onNeedsYou: openNeedsYou,
                     onStopEverything: stopEverythingAction,
                     onSettings: { showSettings.toggle() }

@@ -35,19 +35,23 @@ struct MacRail: View {
     /// Whether the avatar carries the connection dot and approvals
     /// badge: only on the pages where the status pill is not visible,
     /// so the state shows in one place at a time (decision 3317). In
-    /// chat the pill carries it, and the inspector header while the
-    /// inspector is open.
+    /// chat the pill carries it.
     let showsAvatarStatus: Bool
     /// Whether the rail shows its mascot: only where no large one
     /// does, so it never shows twice (task 795). Where it stands
-    /// down, its space and ⌘I stay; the toggle pill is the visible way.
+    /// down, its space stays; the toggle pill is the visible way to
+    /// the inspector and ⌘I stays on a hidden button either way.
     let showsMascot: Bool
-    let isInspectorShown: Bool
     let canStartNewChat: Bool
     let onSelect: (Destination) -> Void
     let onSearch: () -> Void
     let onNewChat: () -> Void
-    let onAvatar: () -> Void
+    /// Opens the inspector on its Soul and Memory segment: the rail
+    /// avatar menu's first item (`AvatarMenu`, task 854).
+    let onAvatarEditName: () -> Void
+    /// Toggles the inspector, on the hidden ⌘I button: the avatar
+    /// itself opens its menu, so the shortcut needs its own home.
+    let onToggleInspector: () -> Void
     /// Opens the Needs you list sheet.
     let onNeedsYou: () -> Void
     /// Stops every run in flight, after the root's confirmation; nil while
@@ -66,24 +70,14 @@ struct MacRail: View {
                     connectionState: connectionState,
                     pendingApprovals: pendingApprovals,
                     showsStatus: showsAvatarStatus,
-                    isInspectorShown: isInspectorShown,
-                    action: onAvatar
+                    onEditName: onAvatarEditName
                 )
                 .padding(.bottom, 12)
             } else {
-                // The mascot's space, so destinations do not move,
-                // with ⌘I on a hidden button as the avatar carried it.
+                // The mascot's space, so destinations do not move.
                 Color.clear
                     .frame(width: avatarSize, height: avatarSize)
                     .padding(.bottom, 12)
-                    .background {
-                        Button("", action: onAvatar)
-                            .keyboardShortcut("i", modifiers: .command)
-                            .frame(width: 0, height: 0)
-                            .opacity(0)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
             }
             needsYouButton
                 .padding(.bottom, 8)
@@ -121,6 +115,17 @@ struct MacRail: View {
         }
         .padding(.top, 40)
         .padding(.bottom, 12)
+        .background {
+            // ⌘I from every destination: the avatar opens its menu
+            // and the toggle pill shows only in chat, so the
+            // shortcut lives on this hidden button (task 854).
+            Button("", action: onToggleInspector)
+                .keyboardShortcut("i", modifiers: .command)
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .frame(width: MaxTheme.Spacing.railWidth)
         .frame(maxHeight: .infinity)
         .background(MaxTheme.ColorToken.background.color)
@@ -221,21 +226,20 @@ private struct MacRailAvatar: View {
     let connectionState: MacConnectionState
     let pendingApprovals: Int
     let showsStatus: Bool
-    let isInspectorShown: Bool
-    let action: () -> Void
+    let onEditName: () -> Void
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
     @State private var isHovered = false
-    @FocusState private var isFocused: Bool
 
     /// The avatar, capped at the rail size, with the connection dot on
     /// its lower-right edge and the approvals badge above it while
-    /// `showsStatus` holds. Clicking it toggles the inspector; the
-    /// panel's one trailing-edge toggle is the floating pill over the
-    /// chat (`MacInspectorTogglePill`, task 534), which carries the
-    /// `inspector-show` / `inspector-hide` identifiers, so the avatar
-    /// keeps its own identifier and carries ⌘I from every destination.
+    /// `showsStatus` holds. Clicking it opens the avatar menu
+    /// (`AvatarMenu`: Soul and Memory, the background picker), which
+    /// moved here when the inspector header lost its avatar (task
+    /// 854). The panel's toggles are the floating pill over the chat
+    /// (`MacInspectorTogglePill`, task 534) and ⌘I on the rail's
+    /// hidden button, so the avatar keeps its own identifier.
     var body: some View {
-        Button(action: action) {
+        AvatarMenu(onEditName: onEditName) {
             AvatarView(
                 state: session?.avatarState ?? .sleeping,
                 size: min(
@@ -267,20 +271,20 @@ private struct MacRailAvatar: View {
                 }
             }
             .overlay {
-                if isHovered || isFocused {
+                if isHovered {
                     Circle().strokeBorder(
                         MaxTheme.ColorToken.controlStroke.color, lineWidth: 1
                     )
                 }
             }
             .contentShape(Rectangle())
+            // Label on the picture too, the menu's only content.
+            .accessibilityLabel(avatarLabel)
         }
-        .buttonStyle(.maxPlain)
-        .focused($isFocused)
         .onHover { isHovered = $0 }
-        .keyboardShortcut("i", modifiers: .command)
-        .help(isInspectorShown ? Text("Hide panel") : Text("Show panel"))
+        .help(Text("Soul, memory and avatar background"))
         .accessibilityLabel(avatarLabel)
+        .accessibilityHint(Text("Soul, memory and avatar background"))
         .accessibilityIdentifier("rail-avatar")
     }
 

@@ -20,6 +20,16 @@ extension MacRootView {
         openApprovalsPanel(approvalID: id)
     }
 
+    /// The rail avatar menu's Soul and Memory item: the inspector on
+    /// its Memory segment, over whichever page shows, as the rail
+    /// avatar's old toggle opened it (task 854). Only while maxd
+    /// answers, like the toggle.
+    func openMemoryPanel() {
+        guard inspectorAvailable else { return }
+        inspectorPanel = .memory
+        showInspector = true
+    }
+
     /// Shows or hides the inspector. Opening it while approvals wait shows
     /// them, since the avatar's badge is what invited the click.
     /// Whether the inspector can show at all: only while maxd answers.

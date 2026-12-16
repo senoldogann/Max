@@ -38,8 +38,8 @@ Live view, Soul and Memory) at the right.
   column; below ~900 pt it overlays with a scrim; a close `x` sits top-right and `Esc`
   closes it. One floating toggle (`panel-right`) at the trailing edge of the chat column
   sits beside the panel it opens in both its states — next to the status pill while the
-  panel is closed, alone while it is open. The rail avatar (⌘I), the status pill and the
-  menu bar toggle it too; the avatar's badge counts waiting approvals on the pages where
+  panel is closed, alone while it is open. ⌘I (a hidden button in the rail; the rail
+  avatar opens its menu, task 854), the status pill and the menu bar toggle it too; the avatar's badge counts waiting approvals on the pages where
   the status pill is not visible, the Approvals segment badges the ones whose chat card is
   not on screen, and opening it while approvals wait shows them. While the panel is open
   the status pill and the avatar's dot and badge stand down: the header is the one place.
