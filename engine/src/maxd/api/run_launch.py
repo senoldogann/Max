@@ -147,6 +147,7 @@ class RunLauncher(LauncherEntries):
             lambda run_id, schedule_id: self._scheduled.track(run_id, schedule_id=schedule_id),
             self.stopping,
             self._now,
+            self._scheduled.reservations,
         )
 
     def _stop_everything(self) -> StopAll:
@@ -190,8 +191,8 @@ class RunLauncher(LauncherEntries):
             self._schedules.start_claimed_schedule,
             self._after_resume,
             ChatSeams(
-                lambda path, chat, scheduled: claim_next_chat_message(
-                    path, chat, include_scheduled=scheduled
+                lambda path, chat, scheduled, reserved: claim_next_chat_message(
+                    path, chat, include_scheduled=scheduled, reserved_schedules=reserved
                 ),
                 lambda path: waiting_chats(path),
                 lambda: finish_chat_message,

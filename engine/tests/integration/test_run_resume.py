@@ -270,6 +270,7 @@ def test_scheduled_retry_waits_the_full_delay_on_the_virtual_clock(tmp_path: Pat
             track=lambda run_id, schedule_id: None,
             paused=lambda: False,
             now=lambda: NOW + timedelta(seconds=loop.time()),
+            reservations=lambda: (),
         )
         retry.startup()
         await asyncio.sleep(60)
