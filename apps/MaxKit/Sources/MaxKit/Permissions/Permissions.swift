@@ -142,7 +142,7 @@ public enum PermissionRequestKind: String, Sendable {
         switch pane {
         case .calendar: self = .calendar
         case .reminders: self = .reminders
-        case .accessibility, .screenRecording, .automation, .fullDiskAccess, .contacts:
+        case .accessibility, .screenRecording, .automation, .fullDiskAccess, .inputMonitoring, .contacts:
             return nil
         }
     }
