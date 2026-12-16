@@ -46,6 +46,7 @@ private struct ChatProductCards: ViewModifier {
     private func detailView(_ selection: CardDetailSelection) -> some View {
         CardDetailView(
             selection: selection,
+            images: session.cardImages,
             onBuy: { card in
                 detail = nil
                 Task {

@@ -135,8 +135,10 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     /// Opening a card's page in the in-app browser.
     case externalLink = "external-link"
     case reply = "reply"
-    /// "Buy with Max".
+    /// "Buy with Max", and a product card with no picture (task 882).
     case shoppingBag = "shopping-bag"
+    /// A place card with no picture (task 882).
+    case mapPin = "map-pin"
 
     /// The Lucide icon name, as published by the Lucide project.
     public var lucideName: String {
