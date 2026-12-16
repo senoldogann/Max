@@ -180,7 +180,7 @@ final class ScheduleHomeChatTests: XCTestCase {
     func testLibraryMessageIDResolvesOnlyAMessageTheTranscriptHolds() throws {
         let id = try XCTUnwrap(UUID(uuidString: "12345678-1234-1234-1234-1234567890AB"))
         let carrying = ChatMessage(
-            id: id, role: .user, text: "photo",
+            id: id, role: .owner, text: "photo",
             date: try isoDate("2026-12-14T08:30:00Z"), failure: nil
         )
         let hex = "123456781234123412341234567890ab"
