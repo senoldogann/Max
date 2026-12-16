@@ -52,7 +52,7 @@ def test_a_withdrawn_ref_recovers_only_when_needed(
     async def verify() -> None:
         driver = _ListDriver()
         service = DesktopService(driver, monotonic)
-        tools = DesktopTools(service, FullAutoGate()).registry()
+        tools = DesktopTools(service, FullAutoGate(), None).registry()
         try:
             first = await tools.call(_RUN, "desktop_look", {})
             ref = _ref(first.text, "Action 10")

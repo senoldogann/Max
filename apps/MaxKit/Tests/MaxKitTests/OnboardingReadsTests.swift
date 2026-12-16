@@ -9,7 +9,7 @@ import XCTest
 final class OnboardingReadsTests: XCTestCase {
 
     private func permissions(accessibility: PermissionState) -> Permissions {
-        Permissions(accessibility: accessibility, screenRecording: .granted, automation: [])
+        Permissions(accessibility: accessibility, screenRecording: .granted, automation: [], escStop: nil)
     }
 
     /// The welcome window's task is cancelled in the middle of the read: the
@@ -163,7 +163,7 @@ final class FakeGrantsReader: OnboardingGrantsReading, @unchecked Sendable {
             return nil
         }
         continuation.resume(returning: late ?? Permissions(
-            accessibility: .denied, screenRecording: .granted, automation: []
+            accessibility: .denied, screenRecording: .granted, automation: [], escStop: nil
         ))
     }
 
@@ -180,7 +180,7 @@ final class FakeGrantsReader: OnboardingGrantsReading, @unchecked Sendable {
             throw URLError(.cannotConnectToHost)
         case .sleeps:
             try await Task.sleep(for: .seconds(60))
-            return Permissions(accessibility: .denied, screenRecording: .granted, automation: [])
+            return Permissions(accessibility: .denied, screenRecording: .granted, automation: [], escStop: nil)
         case .holds:
             return try await withCheckedThrowingContinuation { continuation in
                 lock.withLock { firstRead = continuation }

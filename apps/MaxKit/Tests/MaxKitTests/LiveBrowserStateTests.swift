@@ -43,12 +43,15 @@ final class LiveBrowserStateTests: XCTestCase {
         XCTAssertEqual(state.display, .waiting)
     }
 
-    func testIdleEndingWithAFrameShowsLive() {
+    /// Task 780: the frame before idle is the stale prior picture.
+    /// Idle ending before the new page's first frame waits; it does
+    /// not show that picture as live again.
+    func testIdleEndingWithOnlyAPriorFrameStaysWaiting() {
         var state = LiveBrowserStreamState()
         state.apply(.frame(Self.frame()))
         state.apply(.browserIdle(true))
         state.apply(.browserIdle(false))
-        XCTAssertEqual(state.display, .live)
+        XCTAssertEqual(state.display, .waiting)
     }
 
     func testReconnectingShowsReconnecting() {
@@ -211,6 +214,18 @@ final class LiveFrameDecodeGateTests: XCTestCase {
         XCTAssertNil(gate.finish())
         XCTAssertNil(gate.decoding)
         XCTAssertEqual(gate.offer(frame(2))?.sequence, 2, "the next frame decodes at once again")
+    }
+
+    /// Task 780: going blank resets the gate while a decode runs.
+    /// That decode finishing late must not release the new page's
+    /// frame, which the gate now holds.
+    func testALateDecodeAfterResetDoesNotReleaseTheNewFrame() {
+        var gate = LiveFrameDecodeGate()
+        _ = gate.offer(frame(1))
+        gate.reset()
+        _ = gate.offer(frame(2))
+        XCTAssertNil(gate.finish(frame(1)))
+        XCTAssertEqual(gate.decoding?.sequence, 2)
     }
 
     func testResetForgetsTheRunningDecodeAndTheWaiter() {

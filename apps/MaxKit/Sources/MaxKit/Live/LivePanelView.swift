@@ -72,9 +72,10 @@ public struct LivePanelView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .accessibilityIdentifier("inspector-live-source")
             switch selection.presentation(hasChatBrowser: chatBrowser != nil) {
             case .preview:
-                openButton
+                previewEmptyState
             case .browser:
                 LiveBrowserView(
                     model: browser, showsCaptionAndControls: showsCaptionAndControls,
@@ -102,13 +103,44 @@ public struct LivePanelView: View {
         .frame(maxWidth: .infinity, alignment: .top)
     }
 
+    /// Before the owner asks for a picture: the calm centred empty
+    /// state of the other inspector segments, filling the panel under
+    /// the source switch (task 795). The switch stays: it picks what
+    /// the action opens, and the action keeps its identifiers.
+    private var previewEmptyState: some View {
+        return VStack(spacing: 0) {
+            MaxIcon.monitor.view(size: MaxTheme.Spacing.rowIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .accessibilityHidden(true)
+            MaxTheme.text(localized("Nothing live yet", table: "Live"), style: .rowTitle)
+                .multilineTextAlignment(.center)
+                .padding(.top, 16)
+            openButton
+                .padding(.top, 20)
+        }
+        .frame(maxWidth: MaxStateMetrics.textWidth)
+        .frame(maxWidth: .infinity, minHeight: 400)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("inspector-live-empty")
+    }
+
     private var openButton: some View {
         let browserSelected = selection.choice == .browser
         return Button {
             selection.open()
         } label: {
-            Text(browserSelected ? localized("Open browser", table: "Shared") : localized("Show desktop", table: "Live"))
+            MaxTheme.text(
+                browserSelected
+                    ? localized("Open browser", table: "Shared")
+                    : localized("Show desktop", table: "Live"),
+                style: .namePill, color: .textPrimary
+            )
+            .padding(.horizontal, 20)
+            .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
+            .maxGlassSurface(Capsule(), fill: .surfaceMuted)
+            .contentShape(Capsule())
         }
+        .buttonStyle(MaxPressedOpacityStyle())
         .accessibilityIdentifier(browserSelected ? "inspector-open-browser" : "inspector-show-desktop")
     }
 }

@@ -3,13 +3,13 @@
 The gate reads the policy fresh on every check (docs/permissions.md): the applicable categories are
 the tool's own category plus the resolved risk category, and Block beats Ask, which beats Allow,
 across them. An explicit Ask or Block applies in Full Auto too; Inherit keeps the run's saved mode
-deciding. A SOUL.md write, giving a page a file the run did not download, and a run download going
-to another site (task 398) always ask unless blocked, and so does a memory, goal or schedule write
-in a tainted conversation, which then carries the Memory category for that check (task 319). An
-unreadable policy fails closed for categorized tools, and ``live`` re-reads the policy so a mid-run
-Block refuses the next step of a multi-step act. Each check and each ``live`` reads the policy and
-the run state in one statement on one connection, off the event loop, so a locked database never
-blocks the loop (task 397).
+deciding. An IDENTITY.md or SOUL.md write, giving a page a file the run did not download, and a
+run download going to another site (task 398) always ask unless blocked, and so does a memory,
+goal or schedule write in a tainted conversation, which then carries the Memory category for that
+check (task 319). An unreadable policy fails closed for categorized tools, and ``live`` re-reads
+the policy so a mid-run Block refuses the next step of a multi-step act. Each check and each
+``live`` reads the policy and the run state in one statement on one connection, off the event
+loop, so a locked database never blocks the loop (task 397).
 """
 
 import asyncio

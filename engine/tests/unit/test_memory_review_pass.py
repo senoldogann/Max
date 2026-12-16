@@ -78,6 +78,7 @@ class _Provider:
 def _setup(tmp_path: Path, memory: str = MEMORY) -> tuple[MemoryFiles, MemoryWriter]:
     templates = tmp_path / "defaults"
     templates.mkdir(exist_ok=True)
+    (templates / "IDENTITY.md").write_text("identity\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text(memory, encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)

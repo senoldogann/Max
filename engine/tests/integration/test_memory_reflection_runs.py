@@ -372,7 +372,7 @@ def test_stop_and_stop_all_end_a_reflection_run(tmp_path: Path) -> None:
         assert run_id is not None
         async with asyncio.timeout(HANG_GUARD_SECONDS):
             await started.wait()
-        assert await launcher.stop(run_id) == "stopped"
+        assert await launcher.stop(run_id, reason="owner") == "stopped"
         run = RunStore(settings.database_path).get_run(run_id)
         assert run is not None and run.status == "error"
         assert _messages(settings) == 0
