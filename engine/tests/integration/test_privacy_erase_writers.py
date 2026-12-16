@@ -187,12 +187,15 @@ def test_idea_dismiss_in_flight_leaves_nothing_after_the_erase(
     client, settings, local = _app(tmp_path / "data")
     race = Race()
     batch = [
-        {"kind": "chat", "title": f"{IDEA} {n}", "why": "w", "prompt": f"p{n}"} for n in range(3)
+        {"kind": "chat", "title": f"{IDEA} {n}", "why": "w", "prompt": f"p{n}", "emoji": "🫖"}
+        for n in range(3)
     ]
     specs = parse_ideas(json.dumps(batch))
     # Stored before the app starts: added after, a startup write could replace
     # them, and the dismiss then had no idea to bring back (recheck-386-r2, F7).
     _ = IdeaStore(settings.data_dir / "ideas.json").add(specs, datetime.now(UTC), "Etc/UTC")
+    sidecar = settings.data_dir / ".ideas-emoji.cache.tmp"
+    assert sidecar.is_file()
     with client:
         listed = client.get("/v1/ideas", headers=local).json()
         first = next(idea["id"] for idea in listed if IDEA in idea["title"])
@@ -215,6 +218,7 @@ def test_idea_dismiss_in_flight_leaves_nothing_after_the_erase(
 
         _race(race, threading.Thread(target=dismiss), lambda: race.erase(client, local))
     _assert_erased(race, settings, (IDEA,))
+    assert not sidecar.exists()
 
 
 def test_ideas_job_built_before_the_erase_writes_nothing_after_it(

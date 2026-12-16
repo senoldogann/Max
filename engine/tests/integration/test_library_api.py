@@ -68,3 +68,46 @@ def test_the_version_answer_lists_the_library_feature(tmp_path: Path) -> None:
     answer = client.get("/v1/version")
     assert answer.status_code == 200
     assert "library" in answer.json()["features"]
+
+
+def test_a_reply_picture_reaches_its_chat_but_not_the_next_prompt_as_pixels(
+    tmp_path: Path,
+) -> None:
+    """Task 917: verify the existing delivery path with a synthetic drawing, not a screen."""
+    from maxd.providers.base import Done
+    from maxd.store.chat_queue import (
+        accept_chat_message,
+        claim_next_chat_message,
+        finish_chat_message,
+    )
+    from support.attachments_api import wait_finished
+
+    settings = Settings(data_dir=tmp_path)
+    provider = RecordingProvider()
+    with client_for(settings, provider) as client:
+        chat = conversation(client)
+        other = conversation(client)
+        db = settings.database_path
+        key = accept_chat_message(db, chat, "A picture", "scripted", None)
+        run = claim_next_chat_message(db, chat)
+        assert run is not None and run.id == key
+        picture = DrawnPicture(png(16, 16, metadata=False), 16, 16)
+        media_id = DrawnImageStore(db, settings.attachments_dir).save(
+            run.id, chat, picture, datetime(2026, 12, 15, 12, tzinfo=UTC)
+        )
+        assert finish_chat_message(db, run, Done(), "Here it is.")
+        path = f"/v1/conversations/{chat}/messages"
+        reply = client.get(path).json()[-1]
+        assert reply["role"] == "assistant"
+        assert [item["id"] for item in reply["attachments"]] == [media_id]
+        assert client.get(f"/v1/conversations/{other}/messages").json() == []
+        listing = client.get("/v1/library?limit=2")
+        assert listing.status_code == 200
+        [item] = listing.json()
+        assert (item["id"], item["conversation_id"], item["kind"]) == (media_id, chat, "media")
+        assert client.get(f"/v1/attachments/{media_id}").content == picture.data
+        posted = client.post(path, json={"text": "Thanks"})
+        assert posted.status_code == 201
+        wait_finished(settings, str(posted.json()["run_id"]))
+        [stub] = [file for turn in provider.calls[-1] for file in turn.attachments]
+        assert (stub.id, stub.data) == (media_id, None)

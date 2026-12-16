@@ -38,6 +38,12 @@ final class MaxStatusPoller {
 
     private let approvals: ApprovalNotifier
     private let finishedRuns: RunNotifier
+    /// Tells maxd Max is the active app, so a push that does not
+    /// need the owner's answer is not sent to the phone while they
+    /// are looking at Max here (task 884). Fed by every poll and by
+    /// the app becoming active or resigning, so leaving Max reports
+    /// background at once instead of at the next poll.
+    private let presenceReporter = PresenceReporter()
     private var client: MaxClient?
     private var pollTask: Task<Void, Never>?
     /// The notifier work of the polls so far, chained so each poll's
@@ -64,6 +70,16 @@ final class MaxStatusPoller {
     /// starts a second poller.
     func start() {
         guard pollTask == nil else { return }
+        for name in [
+            NSApplication.didBecomeActiveNotification,
+            NSApplication.didResignActiveNotification,
+        ] {
+            _ = NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reportPresence() }
+            }
+        }
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -71,6 +87,14 @@ final class MaxStatusPoller {
                 try? await Task.sleep(for: Self.pollInterval)
             }
         }
+    }
+
+    /// Hands the presence reporter the poller's client and whether
+    /// Max is the active app (task 884).
+    private func reportPresence() {
+        let client = self.client
+        let foreground = NSApp.isActive
+        Task { await presenceReporter.update(client: client, foreground: foreground) }
     }
 
     /// Stops every run in flight, then reads the state again. The typed
@@ -153,9 +177,11 @@ final class MaxStatusPoller {
         let ticket = approvals.notificationConnection.beginPoll()
         guard let client = connectedClient() else {
             guard approvals.notificationConnection.finishPoll(ticket) else { return }
+            reportPresence()
             markUnreachable()
             return
         }
+        reportPresence()
         let polled: PolledState
         do {
             polled = try await read(client)

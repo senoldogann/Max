@@ -25,6 +25,12 @@ public enum LiveControlMessage: Sendable, Equatable {
     /// only from the connection that holds the run, behind the
     /// `live_remote_input` feature; success is silent.
     case input(runID: String, events: [LiveInputEvent])
+    /// This app came to the foreground, or left it (task 884). The
+    /// engine expires a foreground report after 90 seconds, so the
+    /// reporter repeats it while the app stays in the foreground;
+    /// while any client reports foreground, a push that does not
+    /// need the owner's answer is not sent at all.
+    case presence(foreground: Bool)
 
     /// The message as the JSON text the engine parses. Keys are sorted so
     /// the encoding is exact and testable.
@@ -49,6 +55,8 @@ public enum LiveControlMessage: Sendable, Equatable {
             fields = ["control": "agent", "run_id": runID]
         case .input(let runID, let events):
             fields = ["input": events.map(\.fields), "run_id": runID]
+        case .presence(let foreground):
+            fields = ["presence": foreground ? "foreground" : "background"]
         }
         let data = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
         guard let text = String(data: data, encoding: .utf8) else {

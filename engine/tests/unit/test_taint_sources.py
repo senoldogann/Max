@@ -52,3 +52,10 @@ def test_flight_search_taints_the_conversation() -> None:
     no-op untrusted hook, like web_search, so this set alone marks a conversation
     that read Kiwi.com's quotes; taking the tool out of it failed no test."""
     assert taints_conversation("flight_search")
+
+
+def test_screenshot_name_uses_the_desktop_read_floor_and_is_untrusted() -> None:
+    """Task 917: pin the policy defaults before serving an owner screenshot tool."""
+    for tainted in (False, True):
+        assert tool_category("desktop_screenshot", tainted) == "desktop_control"
+    assert taints_conversation("desktop_screenshot")

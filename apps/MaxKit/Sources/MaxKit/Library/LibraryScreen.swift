@@ -98,8 +98,8 @@ public struct LibraryScreen: View {
         }
     }
 
-    /// The Files | Media segmented capsule: one glass track, the
-    /// chosen half on the muted fill.
+    /// The Files | Media segmented capsule: one frosted glass track,
+    /// the chosen half on the floating glass selection pill (task 873).
     private var capsule: some View {
         HStack(spacing: 2) {
             ForEach(LibraryTab.allCases) { tab in
@@ -111,11 +111,7 @@ public struct LibraryScreen: View {
                         color: session.tab == tab ? .textPrimary : .textSecondary
                     )
                     .frame(maxWidth: .infinity, minHeight: 38)
-                    .background {
-                        if session.tab == tab {
-                            Capsule().fill(MaxTheme.ColorToken.surfaceMuted.color)
-                        }
-                    }
+                    .maxSegmentSelection(selected: session.tab == tab)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -136,16 +132,13 @@ public struct LibraryScreen: View {
                 Button {
                     session.filter = chip
                 } label: {
-                    MaxTheme.text(chip.title, style: .namePill, color: .textPrimary)
+                    MaxTheme.text(
+                        chip.title, style: .namePill,
+                        color: session.filter == chip ? .textPrimary : .textSecondary
+                    )
                         .padding(.horizontal, 14)
                         .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-                        .background {
-                            Capsule().fill(
-                                session.filter == chip
-                                    ? MaxTheme.ColorToken.surfaceMuted.color
-                                    : Color.clear
-                            )
-                        }
+                        .maxSegmentSelection(selected: session.filter == chip)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

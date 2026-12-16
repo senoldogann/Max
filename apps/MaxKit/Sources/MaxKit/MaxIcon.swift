@@ -110,6 +110,9 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case search = "search"
     case squarePen = "square-pen"
     case fileText = "file-text"
+    /// Excel and PowerPoint files on the office file row (task 915).
+    case fileSpreadsheet = "file-spreadsheet"
+    case presentation = "presentation"
     case maximize = "maximize-2"
     /// Collapses a sheet, as in the document viewer, and jumps the chat
     /// down to its latest message.

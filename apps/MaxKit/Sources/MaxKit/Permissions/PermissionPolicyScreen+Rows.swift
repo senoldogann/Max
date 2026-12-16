@@ -35,7 +35,12 @@ extension PermissionPolicyScreen {
                     }
                 }
             }
-            .disabled(!policyChoiceIsEnabled(choice, for: category, availability: availability))
+            .disabled(
+                !policyChoiceIsEnabled(
+                    choice, for: category, availability: availability,
+                    neverAsk: policy?.neverAsk ?? false
+                )
+            )
             .accessibilityIdentifier("policy-choice-\(choice.rawValue)")
         }
     }
@@ -47,7 +52,7 @@ extension PermissionPolicyScreen {
         _ menu: Content, category: PolicyCategory
     ) -> some View {
         menu
-            .disabled(changing != nil || removing != nil)
+            .disabled(changing != nil || removing != nil || changingNeverAsk)
             .accessibilityLabel(policyCategoryTitle(category.id, locale: locale))
             .accessibilityValue(policyChoiceLabel(category.choice, locale: locale))
             .accessibilityIdentifier(
@@ -74,7 +79,7 @@ extension PermissionPolicyScreen {
                 MaxTheme.verbatim(policySiteRuleRemoveLabel(locale: locale), style: .body)
             }
         }
-        .disabled(removing != nil || changing != nil)
+        .disabled(removing != nil || changing != nil || changingNeverAsk)
         .accessibilityLabel(policySiteRuleRemoveAccessibilityLabel(rule, locale: locale))
         .accessibilityIdentifier("policy-site-rule-remove-\(rule.scheme)-\(rule.host)")
     }
@@ -119,6 +124,11 @@ extension PermissionPolicyScreen {
     /// change's notice, and why loosening is off on this device.
     var policyFooter: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if policy?.neverAsk == true {
+                MaxTheme.verbatim(neverAskFooter(locale: locale), style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("policy-never-ask-footer")
+            }
             MaxTheme.verbatim(policyDefaultFootnote(locale: locale), style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
             if let notice {

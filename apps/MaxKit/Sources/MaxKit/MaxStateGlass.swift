@@ -35,6 +35,21 @@ public enum MaxStateGlass {
     /// that the white knob reads on it in both appearances.
     public static let switchTrackOpacity: Double = 0.55
 
+    /// The selected segment's floating pill: a neutral `textPrimary`
+    /// wash inside the same 12-34% band, so the chosen segment floats
+    /// as tinted glass in the frosted track instead of a flat muted
+    /// fill, and the words keep `textPrimary` on it (unit-tested).
+    public static let selectionWashOpacity: Double = 0.14
+
+    /// The selection pill's specular rim: the wash hue, stronger.
+    public static let selectionRimOpacity: Double = 0.22
+
+    /// The selection pill's motion between segments: a short spring,
+    /// skipped while Reduce Motion is on at the call site.
+    public static var selectionAnimation: Animation {
+        .spring(response: 0.35, dampingFraction: 0.85)
+    }
+
     /// The pure dress of one state, so the tests cover it without a view.
     public struct Style: Equatable, Sendable {
         /// The wash hue and its strength.
@@ -76,6 +91,78 @@ extension View {
     /// glass never reacts to touch.
     public func maxStateGlassCapsule(active: Bool) -> some View {
         modifier(MaxStateGlassCapsuleModifier(active: active))
+    }
+
+    /// The floating glass selection pill behind the chosen segment of
+    /// a segmented control or tab bar (task 873), in `shape`: tinted
+    /// regular glass with a specular rim, or — while Reduce
+    /// Transparency or Increase Contrast is on — the same wash drawn
+    /// flat over `surface` with a soft shadow, so the selected words
+    /// keep their contrast. Unselected segments draw nothing and
+    /// recede in `textSecondary` at the call site.
+    public func maxSegmentSelection<S: InsettableShape>(
+        selected: Bool, in shape: S, verticalInset: CGFloat = 0
+    ) -> some View {
+        modifier(
+            MaxSegmentSelectionModifier(
+                selected: selected, shape: shape, verticalInset: verticalInset
+            )
+        )
+    }
+
+    /// The capsule form of `maxSegmentSelection(selected:in:)`, for
+    /// the pill-shaped segmented bars.
+    public func maxSegmentSelection(
+        selected: Bool, verticalInset: CGFloat = 0
+    ) -> some View {
+        maxSegmentSelection(
+            selected: selected, in: Capsule(), verticalInset: verticalInset
+        )
+    }
+}
+
+private struct MaxSegmentSelectionModifier<S: InsettableShape>: ViewModifier {
+    let selected: Bool
+    let shape: S
+    let verticalInset: CGFloat
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    func body(content: Content) -> some View {
+        content.background {
+            if selected {
+                pill.padding(.vertical, verticalInset)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var pill: some View {
+        let wash = MaxTheme.ColorToken.textPrimary.color
+            .opacity(MaxStateGlass.selectionWashOpacity)
+        let rim = MaxTheme.ColorToken.textPrimary.color
+            .opacity(MaxStateGlass.selectionRimOpacity)
+        if MaxGlassDecision.usesGlass(
+            reduceTransparency: reduceTransparency,
+            increaseContrast: colorSchemeContrast == .increased
+        ) {
+            Color.clear
+                .glassEffect(Glass.regular.tint(wash), in: shape)
+                .overlay {
+                    shape.strokeBorder(rim, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+        } else {
+            shape
+                .fill(MaxTheme.ColorToken.surface.color)
+                .overlay { shape.fill(wash) }
+                .overlay {
+                    shape.strokeBorder(rim, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+        }
     }
 }
 
