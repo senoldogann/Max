@@ -109,6 +109,29 @@ type ToolStepReason = Literal[
     "cancelled",
     "tool_error",
 ]
+#: A bounded cause for a failed tool call, when the tool can name one.
+#: The result text stays the model's; this is only the account and diagnostics.
+type ToolStepError = Literal[
+    "bot_check",
+    "http_error",
+    "timeout",
+    "unreachable",
+    "parse_error",
+    "withheld",
+    "invalid_query",
+    "other",
+]
+
+TOOL_STEP_ERRORS: tuple[ToolStepError, ...] = (
+    "bot_check",
+    "http_error",
+    "timeout",
+    "unreachable",
+    "parse_error",
+    "withheld",
+    "invalid_query",
+    "other",
+)
 
 TOOL_STEP_REASONS: tuple[ToolStepReason, ...] = (
     "owner_denied",
@@ -172,6 +195,8 @@ class ToolStepEvent:
     counts: ToolStepCounts = field(default_factory=ToolStepCounts)
     #: Per desktop step clocks (task 690); empty for every other step.
     timings: tuple[StepTiming, ...] = ()
+    #: A bounded failure cause, when the tool gave one; never the query.
+    error_code: ToolStepError | None = None
 
 
 #: The gate's refusal for the call this task is running, if it made one.
@@ -299,6 +324,8 @@ def tool_step_to_dict(event: ToolStepEvent) -> JsonObject:
     }
     if event.timings:
         data["timings"] = [timing.to_dict() for timing in event.timings]
+    if event.error_code is not None:
+        data["error_code"] = event.error_code
     return data
 
 
@@ -366,6 +393,9 @@ def tool_step_from_dict(data: JsonObject) -> ToolStepEvent:
         if not isinstance(raw_timings, list):
             raise ValueError("tool step field 'timings' must be a list")
         timings = tuple(timing_from_dict(item) for item in raw_timings)
+    error_code = data.get("error_code")
+    if error_code is not None and error_code not in TOOL_STEP_ERRORS:
+        raise ValueError(f"unknown tool step error_code {error_code!r}")
     return ToolStepEvent(
         call_id=_require_string(data, "call_id"),
         kind=kind,
@@ -379,6 +409,7 @@ def tool_step_from_dict(data: JsonObject) -> ToolStepEvent:
         depth=_require_int(data, "depth"),
         counts=_counts_from_dict(data.get("counts")),
         timings=timings,
+        error_code=error_code,
     )
 
 

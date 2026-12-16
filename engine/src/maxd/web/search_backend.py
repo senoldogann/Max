@@ -9,7 +9,7 @@ text, which reaches the model inside the fence or not at all.
 """
 
 import asyncio
-from typing import Protocol
+from typing import Literal, Protocol
 
 from maxd.net.fetch import (
     MAX_BYTES,
@@ -23,9 +23,22 @@ from maxd.net.fetch import (
 from maxd.web.documents import decode_body
 from maxd.web.search import SearchHit, is_challenge, lite_search_url, parse_lite_results
 
+type SearchErrorCode = Literal[
+    "bot_check",
+    "http_error",
+    "timeout",
+    "unreachable",
+    "parse_error",
+    "other",
+]
+
 
 class SearchError(Exception):
     """A search that gave no results; the message is Max's, safe to hand the model."""
+
+    def __init__(self, message: str, code: SearchErrorCode = "other") -> None:
+        super().__init__(message)
+        self.code: SearchErrorCode = code
 
 
 class SearchBackend(Protocol):
@@ -59,15 +72,29 @@ class DuckDuckGoLite:
         try:
             fetched = await self._fetcher.get(self.address(query))
         except FetchError as error:
-            raise SearchError(f"The search engine could not be reached. {error}") from error
+            code: SearchErrorCode = (
+                "timeout"
+                if error.kind == "timeout"
+                else "unreachable"
+                if error.kind == "network"
+                else "other"
+            )
+            raise SearchError(f"The search engine could not be reached. {error}", code) from error
         if fetched.status != 200:
+            code = "bot_check" if fetched.status == 202 else "http_error"
             raise SearchError(
-                f"The search engine answered HTTP {fetched.status}, so there are no results."
+                f"The search engine answered HTTP {fetched.status}, so there are no results.", code
             )
         page = decode_body(fetched.body, fetched.charset)
         if is_challenge(page):
             raise SearchError(
                 "The search engine asked for a human check, so there are no results. "
-                "Search in the browser instead."
+                "Search in the browser instead.",
+                "bot_check",
             )
-        return await asyncio.to_thread(parse_lite_results, page)
+        try:
+            return await asyncio.to_thread(parse_lite_results, page)
+        except Exception as error:
+            raise SearchError(
+                "The search engine answered with a page Max could not read.", "parse_error"
+            ) from error
