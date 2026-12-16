@@ -79,6 +79,24 @@ package struct EngineSettingsOut: Decodable {
     }
 }
 
+/// `GET`/`PUT /v1/settings/claude-choice` (task 629): the one Claude choice a
+/// paired phone may read and write, with no other settings field.
+package struct ClaudeChoiceOut: Decodable {
+    package var claudeModel: String
+    package var claudeEffort: String
+
+    package var settings: EngineSettings {
+        EngineSettings(
+            claudeModel: claudeModel, claudeEffort: ClaudeEffort(rawValue: claudeEffort)
+        )
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case claudeModel = "claude_model"
+        case claudeEffort = "claude_effort"
+    }
+}
+
 /// The body of `PUT /v1/settings`: only the keys the Claude section edits, so
 /// the engine merges them into the file it owns.
 package struct EngineSettingsBody: Encodable {

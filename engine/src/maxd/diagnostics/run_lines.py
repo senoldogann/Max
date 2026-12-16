@@ -88,14 +88,33 @@ def provider_call(
     duration_ms: float,
     code: ErrorCode | None,
     ttft_ms: int | None,
+    *,
+    prompt_chars: int | None = None,
+    history_chars: int | None = None,
+    prompt_version: int | None = None,
 ) -> ProviderCall:
     """The line for one provider stream.
 
     The stream reports neither an HTTP status nor token counts, so those fields
     stay empty, and the model is ``custom`` because the stream does not name it.
     ``ttft_ms`` is the provider's measured first-token time, when it gave one.
+    ``prompt_chars`` and ``history_chars`` are the sizes of the system prompt and
+    history this run sent, tied to ``prompt_version``.
     """
-    return ProviderCall(run_id, provider, "custom", duration_ms, None, code, None, None, ttft_ms)
+    return ProviderCall(
+        run_id,
+        provider,
+        "custom",
+        duration_ms,
+        None,
+        code,
+        None,
+        None,
+        ttft_ms,
+        prompt_chars,
+        history_chars,
+        prompt_version,
+    )
 
 
 def run_finalized(run_id: str, event: Done | Error, duration_ms: float) -> RunFinalized:

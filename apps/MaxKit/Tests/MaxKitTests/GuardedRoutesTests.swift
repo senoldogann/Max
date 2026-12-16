@@ -204,6 +204,16 @@ final class GuardedRoutesTests: XCTestCase {
                     providerID: "claude-subscription", engine: engine
                 )
             }
+        case "GET /v1/settings/claude-choice":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.claudeChoice(engine: engine)
+            }
+        case "PUT /v1/settings/claude-choice":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.saveClaudeChoice(
+                    EngineSettings(claudeModel: "haiku", claudeEffort: .low), engine: engine
+                )
+            }
         case "GET /v1/feed/prompt":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.feedPrompt(engine: engine)
