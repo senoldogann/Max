@@ -61,6 +61,12 @@ alike, never a hand-rolled fill in a screen:
   clear 4.5:1 on `background` and `surface`, unit-tested) whatever scrolls underneath.
 - The switch track while on is `statusGreen` at 55%: a translucent sage wash, still dark enough for the
   white knob in both appearances.
+- The badge sites wear it as follows: Permissions through `MaxStatusBadge`; the approvals history "×N"
+  count on the inactive capsule; the schedule weekday chips chosen-active / unchosen-inactive. Where a
+  site's words would dip under 4.5:1 as `textSecondary` on the blended inactive wash (the "×N" count on
+  the light `background`, the weekday chips on the dark grouped card), the words keep `textPrimary` and
+  the wash and rim carry the state. Vault and Proactive have no screens yet; their badges take
+  `MaxStatusBadge` when they land.
 
 Segmented pills and tab bars take the same language — a frosted glass container with a floating glass
 selection pill — in the slices that follow; surfaces stay the crisp `background`/`surface`/`surfaceMuted`
