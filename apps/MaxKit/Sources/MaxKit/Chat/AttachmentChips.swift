@@ -19,61 +19,83 @@ func attachmentGlyph(_ kind: AttachmentKind) -> MaxIcon {
     }
 }
 
-/// The pending attachments above the composer's field: one chip per
-/// picked file, scrolling sideways inside the composer surface so a
-/// full set of five never pushes the field off the screen.
+/// How a pending attachment draws (task 803): picture or video poster
+/// is a square tile; anything else is a file line.
+enum ComposerAttachmentLayout: Equatable, Sendable {
+    case tile
+    case line
+
+    static func of(_ kind: AttachmentKind) -> ComposerAttachmentLayout {
+        kind == .image || kind == .video ? .tile : .line
+    }
+}
+
+/// Pending attachments above the field: tiles, then one line per file.
 struct AttachmentChips: View {
     let attachments: [PendingAttachment]
     let onRemove: (UUID) -> Void
     let onRetry: (UUID) -> Void
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(attachments) { attachment in
-                    AttachmentChip(
-                        attachment: attachment,
-                        onRemove: { onRemove(attachment.id) },
-                        onRetry: { onRetry(attachment.id) }
-                    )
+        VStack(alignment: .leading, spacing: 8) {
+            let tiles = attachments.filter { ComposerAttachmentLayout.of($0.kind) == .tile }
+            let lines = attachments.filter { ComposerAttachmentLayout.of($0.kind) == .line }
+            if !tiles.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(tiles.enumerated()), id: \.element.id) { index, item in
+                            chip(item, index: index)
+                        }
+                    }
+                    .padding(.vertical, 2)
                 }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
-            .padding(.vertical, 2)
+            ForEach(Array(lines.enumerated()), id: \.element.id) { index, item in
+                chip(item, index: index)
+            }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    private func chip(_ attachment: PendingAttachment, index: Int) -> some View {
+        AttachmentChip(attachment: attachment, index: index,
+            onRemove: { onRemove(attachment.id) }, onRetry: { onRetry(attachment.id) })
     }
 }
 
-/// One pending attachment: a 40 pt thumbnail for an image, or a glyph,
-/// the name and the size for a file. Uploading shows a progress bar;
-/// a failure shows its reason and "Try again" beside the remove
-/// button, so nothing picked is lost silently.
+/// One pending attachment (task 803): an image or video poster is a
+/// square tile (88 pt iPhone, 96 pt Mac) with a close circle; a file is
+/// one line of glyph, name, size and remove. Uploading shows a thin
+/// progress bar; a failure shows its reason and "Try again". On the Mac
+/// the focused attachment answers Delete, and the close circle is full
+/// only while hovered or focused.
 private struct AttachmentChip: View {
     let attachment: PendingAttachment
+    /// The place among its own kind, for the accessibility identifier.
+    let index: Int
     let onRemove: () -> Void
     let onRetry: () -> Void
 
     @State private var thumbnail: CGImage?
     @State private var announcedFailure = false
+    @State private var hovering = false
+    @State private var showingPreview = false
+    @FocusState private var focused: Bool
 
+    private var layout: ComposerAttachmentLayout { .of(attachment.kind) }
+
+    @ViewBuilder
     var body: some View {
-        HStack(spacing: 8) {
-            tile
-            info
-            if isFailed {
-                retryButton
-            }
-            removeButton
-        }
-        .padding(.leading, 6)
-        .padding(.trailing, 2)
-        .padding(.vertical, 6)
-        .background(
-            MaxTheme.ColorToken.surfaceMuted.color,
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
+        Group { if layout == .tile { tileBody } else { lineBody } }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("chat-attachment-chip")
+        .accessibilityIdentifier(layout == .tile
+            ? "composer-attachment-tile-\(index)" : "composer-attachment-file-\(index)")
+        #if os(macOS)
+            .focusable()
+            .focused($focused)
+            .onHover { hovering = $0 }
+            .onKeyPress(.delete) { onRemove(); return .handled }
+        #endif
         // The preview bytes land during preparation, after the chip
         // first shows: their arrival, not only the chip, starts a load.
         .task(id: "\(attachment.id)|\(attachment.previewData?.count ?? 0)") {
@@ -83,25 +105,128 @@ private struct AttachmentChip: View {
         .onChange(of: attachment.state) { _, _ in announceFailureIfNeeded() }
     }
 
-    private var isFailed: Bool {
-        if case .failed = attachment.state { return true }
-        return false
+    private var isFailed: Bool { attachment.failureMessage != nil }
+
+    /// The tile, its close circle, and a failure under it. A tap opens
+    /// the preview large; only preview bytes exist before the send.
+    private var tileBody: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ZStack(alignment: .topTrailing) {
+                Button {
+                    if thumbnail != nil { showingPreview = true }
+                } label: { tile }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: spokenLabel))
+                    .accessibilityValue(Text(verbatim: spokenValue))
+                closeButton
+            }
+            if isFailed { statusLine; retryButton }
+        }
+        .frame(width: tileSide, alignment: .leading)
+        #if os(iOS)
+            .fullScreenCover(isPresented: $showingPreview) { preview }
+        #else
+            .sheet(isPresented: $showingPreview) { preview }
+        #endif
     }
 
-    /// The picture slot: the picked image, or a video's poster,
-    /// once decoded off the main actor; the kind's glyph on
-    /// `surface` until then and for files. A video's poster keeps
-    /// a play badge, so it never reads as a still photo.
+    /// One file line: glyph, middle-truncated name, size, remove.
+    private var lineBody: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                attachmentGlyph(attachment.kind).view(size: 20)
+                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color).accessibilityHidden(true)
+                Text(verbatim: attachment.name)
+                    .font(MaxTheme.TextStyle.rowSubtitle.font)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                    .lineLimit(1).truncationMode(.middle)
+                    .accessibilityLabel(Text(verbatim: spokenLabel))
+                    .accessibilityValue(Text(verbatim: spokenValue))
+                caption(attachmentSizeText(attachment.byteSize))
+                Spacer(minLength: 0)
+                if isFailed { retryButton }
+                removeButton
+            }
+            if attachment.state != .ready { statusLine }
+            if case .uploading(let progress) = attachment.state {
+                ProgressView(value: min(max(progress, 0), 1)).progressViewStyle(.linear)
+                    .tint(MaxTheme.ColorToken.textSecondary.color)
+            }
+        }
+    }
+
+    /// The tile's close circle: 24 pt dark disc, 44 pt iPhone target;
+    /// dim on the Mac until hovered or focused, with a pointer cursor.
+    private var closeButton: some View {
+        Button(action: onRemove) {
+            MaxIcon.close.view(size: 12)
+                .foregroundStyle(MaxTheme.ColorToken.cardText.color)
+                .frame(width: 24, height: 24)
+                .background(
+                    Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle()
+                ).padding(6)
+                .frame(width: controlHeight, height: controlHeight, alignment: .topTrailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(closeOpacity)
+        .maxPointerCursor()
+        .accessibilityLabel(Text(localized("Remove attachment", table: "Chat")))
+        .accessibilityIdentifier("chat-attachment-remove")
+    }
+
+    private var closeOpacity: Double {
+        #if os(macOS)
+            hovering || focused ? 1 : 0.4
+        #else
+            1
+        #endif
+    }
+
+    /// The preview large on black, with a close circle; the Mac sheet
+    /// also closes with `Esc`, as the picture viewer does.
+    private var preview: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            if let thumbnail {
+                Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityLabel(Text(verbatim: spokenLabel))
+            }
+            Button { showingPreview = false } label: {
+                MaxIcon.close.view(size: 16)
+                    .foregroundStyle(MaxTheme.ColorToken.cardText.color)
+                    .frame(width: 36, height: 36)
+                    .background(Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle())
+                    .padding(12).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(localized("Close", table: "Shared")))
+        }
+        #if os(macOS)
+            .frame(minWidth: 480, idealWidth: 720, minHeight: 360, idealHeight: 560)
+        #endif
+    }
+
+    /// The tile's side: 88 pt on the iPhone, 96 pt on the Mac.
+    private var tileSide: CGFloat {
+        #if os(macOS)
+            96
+        #else
+            88
+        #endif
+    }
+
+    /// The picture slot: image or video poster, aspect-filled into the
+    /// square; the kind's glyph until decoded. Posters keep a play badge.
     private var tile: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
             .fill(MaxTheme.ColorToken.surface.color)
             .overlay {
                 if let thumbnail {
-                    Image(decorative: thumbnail, scale: 1)
-                        .resizable()
-                        .scaledToFill()
+                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFill()
                 } else {
-                    attachmentGlyph(attachment.kind).view(size: 20)
+                    attachmentGlyph(attachment.kind).view(size: 28)
                         .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 }
             }
@@ -111,39 +236,31 @@ private struct AttachmentChip: View {
                         .foregroundStyle(MaxTheme.ColorToken.cardText.color)
                         .frame(width: 18, height: 18)
                         .background(
-                            Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity),
-                            in: Circle()
-                        )
-                        .padding(3)
+                            Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle()
+                        ).padding(3)
                 }
             }
-            .frame(width: 40, height: 40)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(alignment: .bottom) { uploadBar }
+            .frame(width: tileSide, height: tileSide)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1) }
             .accessibilityHidden(true)
     }
 
-    /// Name over status, spoken as one element: "report.pdf, 2.4 MB,
-    /// uploading", with the percentage as the value. The buttons stay
-    /// their own elements after it, in visual order.
-    private var info: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: attachment.name)
-                .font(MaxTheme.TextStyle.rowSubtitle.font)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            statusLine
-            if case .uploading(let progress) = attachment.state {
-                ProgressView(value: min(max(progress, 0), 1))
-                    .progressViewStyle(.linear)
-                    .tint(MaxTheme.ColorToken.textSecondary.color)
-                    .frame(width: 120)
-            }
+    /// Thin upload bar along the tile's bottom; preparing is indeterminate.
+    @ViewBuilder
+    private var uploadBar: some View {
+        if attachment.state == .preparing || attachment.isUploading {
+            ProgressView(value: uploadFraction).progressViewStyle(.linear).tint(.white)
+                .padding(.horizontal, 8).padding(.bottom, 6)
         }
-        .frame(maxWidth: 160, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: spokenLabel))
-        .accessibilityValue(Text(verbatim: spokenValue))
+    }
+
+    private var uploadFraction: Double? {
+        if case .uploading(let progress) = attachment.state { return min(max(progress, 0), 1) }
+        return nil
     }
 
     @ViewBuilder
@@ -241,7 +358,7 @@ private struct AttachmentChip: View {
         #endif
     }
 
-    /// Decodes the preview bytes off the main actor at chip size. The
+    /// Decodes the preview bytes off the main actor at tile size. The
     /// bytes may be the picked original (HEIC included) or the
     /// prepared JPEG; ImageIO reads both. The current thumbnail
     /// stays up while its replacement decodes, so the preview
@@ -257,7 +374,7 @@ private struct AttachmentChip: View {
             return
         }
         let decoded = await Task.detached(priority: .userInitiated) {
-            attachmentDecodedImage(data, maxPixelSize: 120)
+            attachmentDecodedImage(data, maxPixelSize: 288)
         }.value
         guard !Task.isCancelled, let decoded else { return }
         thumbnail = decoded

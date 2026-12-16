@@ -21,7 +21,7 @@ enum E2EHarness {
         /// Composer field (MaxKit `Composer`).
         static let composer = "chat-composer-field"
         /// Composer send button (MaxKit `Composer`).
-        static let send = "chat-composer-send"
+        static let send = "composer-send"
         /// Composer mic button while idle (MaxKit `Composer`).
         static let record = "chat-composer-record"
         /// The read-only history line under the composer (MaxKit `ChatScreenParts`).
@@ -33,7 +33,7 @@ enum E2EHarness {
         static let attach = "chat-composer-attach"
         /// A picked file's chip above the composer field, its remove
         /// button and its failed state's Try again (MaxKit `Composer`).
-        static let attachmentChip = "chat-attachment-chip"
+        static let attachmentChip = "composer-attachment-tile-0"
         static let attachmentRemove = "chat-attachment-remove"
         static let attachmentRetry = "chat-attachment-retry"
         /// A message's image thumbnail and file row in its bubble

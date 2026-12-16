@@ -277,7 +277,7 @@ new shared flow uses the same helpers and keeps no copy of its own.
 Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 
 - `testChatSendAndScriptedReply` — types in the composer
-  (`chat-composer-field`), taps send (`chat-composer-send`), and waits for
+  (`chat-composer-field`), taps send (`composer-send`, value `idle` or `queue`), and waits for
   the scripted reply bubble.
 - `testChatLaunchesInDarkMode` — launches with `-appearance dark`, which
   pins the mode for that launch over the stored settings, and reaches the
