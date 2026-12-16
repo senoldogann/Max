@@ -20,6 +20,6 @@ extension MacRootView {
         dropSessions()
         chatSearchText = ""
         await erased?.forgetAfterOwnerErase()
-        if isConnecting { reconnectWhenIdle = true } else { await connect() }
+        await connect(request: .afterErase)
     }
 }

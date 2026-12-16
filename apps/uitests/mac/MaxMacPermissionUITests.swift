@@ -49,7 +49,7 @@ final class MaxMacPermissionUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
-        // The Settings window remembers its last section, so the test picks
+        // The settings card remembers its last section, so the test picks
         // the Permissions one instead of trusting where it opens. The window
         // opens from the icon at the foot of the rail, as the owner opens it.
         try E2EHarness.openSettings(in: app)

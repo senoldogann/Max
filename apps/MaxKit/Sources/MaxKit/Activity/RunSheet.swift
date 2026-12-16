@@ -17,7 +17,9 @@ struct RunSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MaxTheme.Spacing.sectionGap) {
                 header
-                if let narrative = item.narrative, !narrative.isEmpty {
+                if let narrative = activityNarrativeText(for: item, locale: .current),
+                    !narrative.isEmpty
+                {
                     MaxTheme.verbatim(narrative, style: .body)
                 }
                 stepGroups
@@ -56,7 +58,9 @@ struct RunSheet: View {
                 activityTitleText(for: item, locale: .current), style: .sheetTitle
             )
             .accessibilityAddTraits(.isHeader)
-            if let outcome = item.outcome, !outcome.isEmpty {
+            if let outcome = activityOutcomeText(for: item, locale: .current),
+                !outcome.isEmpty
+            {
                 MaxTheme.verbatim(outcome, style: .rowSubtitle)
             }
             if let refusal = activityRefusalText(for: item, locale: .current) {

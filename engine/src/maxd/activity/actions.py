@@ -34,6 +34,8 @@ ActivityActionKind = Literal[
 #: search reads "Searched the web" in a row, like browsing, so it needs no new kind.
 #: Sorted by tool name (a test keeps it so): a new tool adds its one line where it sorts.
 TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
+    # A script drives the Mac's own apps (task 324), like the shell.
+    "apple_script": "used_mac",
     # A question is part of the answer itself, like a card.
     "ask_owner": "replied",
     "browser_act": "browsed_web",
@@ -58,11 +60,17 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_viewport": "browsed_web",
     "browser_wait_text": "browsed_web",
     "calendar_events": "used_mac",
+    "contacts_lookup": "used_mac",
     "desktop_act": "used_mac",
     "desktop_apps": "used_mac",
+    "desktop_clipboard_read": "used_mac",
+    "desktop_clipboard_write": "used_mac",
     "desktop_look": "used_mac",
+    "desktop_point": "used_mac",
     "desktop_search": "used_mac",
     "fill_secret": "browsed_web",
+    # Looking up a tool description is not an owner-visible action.
+    "find_help": "replied",
     # Kiwi.com's flight search reads the web like a search (task 616).
     "flight_search": "browsed_web",
     # A drawn picture is attached to the reply itself, like a card.
@@ -70,6 +78,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "goal_create": "updated_goals",
     "goal_list": "read_goals",
     "goal_update_progress": "updated_goals",
+    # Imported Chrome history reads as browsing (task 679).
+    "history_search": "browsed_web",
     "mail_draft": "used_mac",
     "mail_read": "used_mac",
     "mail_search": "used_mac",
@@ -86,6 +96,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "present_items": "replied",
     "present_page": "replied",
     "reminders_list": "used_mac",
+    "request_owner_help": "replied",
     # The secret card is part of the answer itself, like the question.
     "request_secret": "replied",
     # The owner's own Safari reads and acts like a browser (task 634).
@@ -110,7 +121,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
 
 #: Tools that are no action of their own: a sub-agent start (task 547), whose
 #: work the row already shows through the tools the sub-agent used.
-NON_ACTION_TOOLS = frozenset({"subagent"})
+NON_ACTION_TOOLS = frozenset({"subagent", "find_help"})
 
 
 def action_kind(tool_name: str) -> ActivityActionKind:

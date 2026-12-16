@@ -1089,6 +1089,16 @@
         }
       }
     },
+    "Max is working" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max çalışıyor"
+          }
+        }
+      }
+    },
     "Max isn’t available" : {
       "localizations" : {
         "en" : {
@@ -1311,6 +1321,16 @@
         }
       }
     },
+    "Not running" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışmıyor"
+          }
+        }
+      }
+    },
     "Nothing finished yet" : {
       "localizations" : {
         "en" : {
@@ -1355,6 +1375,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aç"
+          }
+        }
+      }
+    },
+    "Open Max to see it." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görmek için Max’i aç."
           }
         }
       }
@@ -1953,6 +1983,22 @@
         }
       }
     },
+    "Soul, memory and avatar background" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul, memory and avatar background"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh, hafıza ve avatar arka planı"
+          }
+        }
+      }
+    },
     "Start a new chat" : {
       "localizations" : {
         "en" : {
@@ -2257,22 +2303,6 @@
         }
       }
     },
-    "Update Max on your Mac to keep working with this app." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update Max on your Mac to keep working with this app."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu uygulamayla çalışmaya devam etmek için Mac’teki Max’i güncelle."
-          }
-        }
-      }
-    },
     "Update needed" : {
       "localizations" : {
         "en" : {
@@ -2285,22 +2315,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Güncelleme gerekiyor"
-          }
-        }
-      }
-    },
-    "Update this app to keep working with Max on your Mac." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update this app to keep working with Max on your Mac."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac’teki Max’le çalışmaya devam etmek için bu uygulamayı güncelle."
           }
         }
       }

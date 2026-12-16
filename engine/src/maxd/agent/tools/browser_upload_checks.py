@@ -61,7 +61,8 @@ class UploadStart:
     element: ElementRef | None
     ref: str | None
     frame: InputFrame
-    #: ``site_origin(frame.url)``, computed in Python: the Site row.
+    #: ``site_origin(frame.url)``, computed in Python: the origin the
+    #: download rule compares, and the Site row's host source.
     origin: str
     #: Whether the input takes several files, read at capture (the
     #: ref's live ``multiple``, the chooser's ``is_multiple()``), so

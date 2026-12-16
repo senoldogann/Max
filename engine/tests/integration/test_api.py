@@ -93,17 +93,25 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "schedule_home_chat",
                 "claude_model_choice",
                 "live_remote_input",
+                "chrome_sign_in_import",
                 "scheduler_hold",
+                "card_media",
                 "data_export",
                 "run_resume",
                 "activity_run_steps",
                 "run_artifacts",
+                "permission_request",
                 "library",
+                "chrome_history",
+                "provider_models",
+                "feed_generate",
+                "needs_you",
             ],
             # The limits the attachments feature enforces, from one place.
             "attachment_limits": attachment_limits().model_dump(),
             "goal_hierarchy": True,
             "reply_to": True,
+            "always_allow_site": True,
         }
     finally:
         client.close()
