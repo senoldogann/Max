@@ -15,8 +15,8 @@ struct CreateGoalSheet: View {
     var body: some View {
         GoalEditorSheet(
             session: session,
-            heading: creation.parent == nil ? localized("Create a goal") : localized("Add subgoal"),
-            saveTitle: creation.parent == nil ? localized("Create goal") : localized("Add subgoal"),
+            heading: creation.parent == nil ? localized("Create a goal", table: "Shared") : localized("Add subgoal", table: "Goals"),
+            saveTitle: creation.parent == nil ? localized("Create goal", table: "Goals") : localized("Add subgoal", table: "Goals"),
             title: "",
             category: creation.category,
             tracking: creation.parent?.status != .active
@@ -36,8 +36,8 @@ struct EditGoalSheet: View {
     var body: some View {
         GoalEditorSheet(
             session: session,
-            heading: localized("Edit goal"),
-            saveTitle: localized("Save"),
+            heading: localized("Edit goal", table: "Goals"),
+            saveTitle: localized("Save", table: "Shared"),
             title: goal.title,
             category: goal.category,
             tracking: goal.status == .tracking
@@ -82,7 +82,7 @@ private struct GoalEditorSheet: View {
         VStack(alignment: .leading, spacing: 20) {
             MaxTheme.text(heading, style: .sheetTitle)
                 .frame(maxWidth: .infinity, alignment: .center)
-            TextField(localized("Goal title"), text: $title)
+            TextField(localized("Goal title", table: "Goals"), text: $title)
                 .accessibilityIdentifier("goal-editor-title")
                 .textFieldStyle(.plain)
                 .font(MaxTheme.TextStyle.body.font)
@@ -117,9 +117,9 @@ private struct GoalEditorSheet: View {
     private var optionsCard: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                MaxTheme.text(localized("Category"), style: .body)
+                MaxTheme.text(localized("Category", table: "Shared"), style: .body)
                 Spacer(minLength: 8)
-                Picker(localized("Category"), selection: $category) {
+                Picker(localized("Category", table: "Shared"), selection: $category) {
                     ForEach(categoryOptions, id: \.self) { item in
                         categoryLabel(item).tag(item)
                     }
@@ -133,7 +133,7 @@ private struct GoalEditorSheet: View {
             RowDivider()
                 .padding(.leading, 16)
             Toggle(isOn: $tracking) {
-                MaxTheme.text(localized("Track this goal"), style: .body)
+                MaxTheme.text(localized("Track this goal", table: "Goals"), style: .body)
             }
             .padding(.horizontal, 16)
             .frame(minHeight: GoalEditorMetrics.rowHeight)
@@ -161,7 +161,7 @@ private struct GoalEditorSheet: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 16, height: 16)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(failure, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
@@ -173,7 +173,7 @@ private struct GoalEditorSheet: View {
     private var buttons: some View {
         HStack(spacing: 12) {
             Button { dismiss() } label: {
-                Text("Cancel", bundle: .module)
+                Text("Cancel", tableName: "Shared", bundle: .module)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(MaxSecondaryCapsuleStyle())

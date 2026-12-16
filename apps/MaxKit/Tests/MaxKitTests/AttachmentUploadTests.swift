@@ -13,10 +13,10 @@ final class AttachmentUploadTests: XCTestCase {
         let id = UUID(uuidString: "123e4567-e89b-42d3-a456-426614174000")!
 
         try await client.uploadAttachment(
-            id: id, conversationID: "c-1", name: "kış fotoğrafı.heic",
-            contentType: "image/jpeg", data: Data("jpeg".utf8)
+            id: id, conversationID: "c-1", filename: "kış fotoğrafı.heic",
+            data: Data("jpeg".utf8), contentType: "image/jpeg", progress: { _ in }
         )
-        try await client.deleteAttachment(id: id)
+        try await client.deleteAttachment(id: id.uuidString.lowercased())
 
         let requests = UploadEngine.requests(host: host)
         XCTAssertEqual(requests.map(\.line), [
@@ -35,8 +35,8 @@ final class AttachmentUploadTests: XCTestCase {
         defer { UploadEngine.release(host: host) }
         do {
             try await client.uploadAttachment(
-                id: UUID(), conversationID: "c-1", name: "a.pdf",
-                contentType: "application/pdf", data: Data()
+                id: UUID(), conversationID: "c-1", filename: "a.pdf",
+                data: Data(), contentType: "application/pdf", progress: { _ in }
             )
             XCTFail("a 413 must throw")
         } catch let error as MaxClientError {
@@ -56,8 +56,8 @@ final class AttachmentUploadTests: XCTestCase {
         let attachmentID = UUID(uuidString: "123e4567-e89b-42d3-a456-426614174002")!
 
         let run = try await client.sendMessage(
-            conversationID: "c-1", text: "", messageID: messageID,
-            attachmentIDs: [attachmentID]
+            conversationID: "c-1", text: "",
+            attachmentIDs: [attachmentID.uuidString.lowercased()], messageID: messageID
         )
 
         XCTAssertEqual(run.runID, "run-1")

@@ -10,7 +10,7 @@ final class LiveStreamEndTests: XCTestCase {
         let outcome = try XCTUnwrap(
             liveStreamEnd(state: LiveBrowserStreamState(), generation: 2, current: 2, errorMessage: nil)
         )
-        XCTAssertEqual(outcome.state.display, .ended)
+        XCTAssertEqual(outcome.state.display, .ended(error: nil))
         XCTAssertNil(outcome.errorMessage)
     }
 
@@ -20,7 +20,7 @@ final class LiveStreamEndTests: XCTestCase {
         let outcome = try XCTUnwrap(
             liveStreamEnd(state: live, generation: 3, current: 3, errorMessage: "The live view failed.")
         )
-        XCTAssertEqual(outcome.state.display, .ended)
+        XCTAssertEqual(outcome.state.display, .ended(error: "The live view failed."))
         XCTAssertEqual(outcome.errorMessage, "The live view failed.")
     }
 
@@ -37,7 +37,7 @@ final class LiveStreamEndTests: XCTestCase {
         let ended = try XCTUnwrap(
             liveStreamEnd(state: LiveBrowserStreamState(), generation: 1, current: 1, errorMessage: nil)
         )
-        XCTAssertEqual(ended.state.display, .ended)
+        XCTAssertEqual(ended.state.display, .ended(error: nil))
         // A retry starts from a new state, not from the ended one.
         XCTAssertEqual(LiveBrowserStreamState().display, .waiting)
     }

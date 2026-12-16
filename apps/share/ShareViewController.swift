@@ -127,30 +127,14 @@ final class ShareModel {
         var problems: [String] = []
         for provider in items.flatMap({ $0.attachments ?? [] }) {
             do {
-                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                    // loadFileRepresentation copies into the container, so
-                    // the sandbox can read what another app shared.
-                    let url = try await provider.loadFileRepresentation(
-                        forTypeIdentifier: UTType.fileURL.identifier
-                    )
-                    let name = url.lastPathComponent
-                    let contentType = UTType(filenameExtension: url.pathExtension)?
-                        .preferredMIMEType ?? "application/octet-stream"
-                    let kind = ShareFileKind.of(name: name, contentType: contentType)
-                    guard let kind else {
-                        problems.append(ShareAdmissionRefusal.unsupported.message(fileName: name))
-                        continue
-                    }
-                    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                    guard size <= ShareAdmission.maxTotalBytes else {
-                        problems.append(ShareAdmissionRefusal.tooLarge.message(fileName: name))
-                        continue
-                    }
-                    try keep(
-                        name: name, contentType: contentType, kind: kind,
-                        data: Data(contentsOf: url), admission: &admission,
-                        problems: &problems
-                    )
+                // A movie first: it also conforms to fileURL, and loading
+                // it as one can hand back an address the sandbox cannot
+                // read. loadFileRepresentation copies into the container.
+                if let fileType = [UTType.movie, UTType.fileURL].first(where: {
+                    provider.hasItemConformingToTypeIdentifier($0.identifier)
+                }) {
+                    let loaded = try await loadFile(provider, typeIdentifier: fileType.identifier)
+                    try keepLoaded(loaded, admission: &admission, problems: &problems)
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                     let item = try await provider.loadItem(
                         forTypeIdentifier: UTType.url.identifier
@@ -175,8 +159,8 @@ final class ShareModel {
                         kind: .image, data: data, admission: &admission, problems: &problems
                     )
                 } else {
-                    // A movie or anything else maxd cannot take: say so
-                    // instead of dropping it silently.
+                    // Anything else maxd cannot take: say so instead of
+                    // dropping it silently.
                     problems.append(
                         ShareAdmissionRefusal.unsupported.message(fileName: provider.suggestedName ?? "")
                     )
@@ -187,6 +171,25 @@ final class ShareModel {
         }
         problem = problems.first
         isReading = false
+    }
+
+    /// Keeps a file read from another app, or records why it stays out.
+    /// A file maxd cannot take or one too large arrives without its bytes.
+    private func keepLoaded(
+        _ loaded: LoadedFile, admission: inout ShareAdmission, problems: inout [String]
+    ) throws {
+        guard let kind = loaded.kind else {
+            problems.append(ShareAdmissionRefusal.unsupported.message(fileName: loaded.name))
+            return
+        }
+        guard let data = loaded.data else {
+            problems.append(ShareAdmissionRefusal.tooLarge.message(fileName: loaded.name))
+            return
+        }
+        try keep(
+            name: loaded.name, contentType: loaded.contentType, kind: kind,
+            data: data, admission: &admission, problems: &problems
+        )
     }
 
     /// Converts an image to what the engine takes, checks the limits on
@@ -240,6 +243,47 @@ final class ShareModel {
         } catch {
             problem = ShareInbox.keepFailedMessage
             isSending = false
+        }
+    }
+}
+
+/// A shared file read while the system still holds its copy. `data` is
+/// nil when the file is one maxd cannot take (`kind` nil) or is over the
+/// limit for one message, so it is never read into memory.
+private struct LoadedFile {
+    let name: String
+    let contentType: String
+    let kind: ShareFileKind?
+    let data: Data?
+}
+
+/// Reads a shared file inside the completion handler: the copy the system
+/// hands over is deleted when the handler returns, so it cannot be read
+/// afterwards. A file maxd cannot take, or over 20 MiB, is not read.
+private func loadFile(_ provider: NSItemProvider, typeIdentifier: String) async throws
+    -> LoadedFile
+{
+    try await withCheckedThrowingContinuation { continuation in
+        _ = provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
+            do {
+                guard let url else {
+                    throw error ?? CocoaError(.fileReadUnknown)
+                }
+                let name = url.lastPathComponent
+                let contentType = UTType(filenameExtension: url.pathExtension)?
+                    .preferredMIMEType ?? "application/octet-stream"
+                let kind = ShareFileKind.of(name: name, contentType: contentType)
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                let readable = kind != nil && size <= ShareAdmission.maxTotalBytes
+                continuation.resume(returning: LoadedFile(
+                    name: name,
+                    contentType: contentType,
+                    kind: kind,
+                    data: readable ? try Data(contentsOf: url) : nil
+                ))
+            } catch {
+                continuation.resume(throwing: error)
+            }
         }
     }
 }

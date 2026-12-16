@@ -3,7 +3,8 @@ import SwiftUI
 /// One schedule row: the kind glyph in the 40 pt icon column; when it runs
 /// in plain words ("Weekdays at 09:00") as the title, the prompt's first
 /// line under it, then the next run and how the last one went, or why it
-/// cannot run; an on/off switch; and the ellipsis menu with how risky
+/// cannot run, and "Max created this" on a schedule Max made; an on/off
+/// switch; and the ellipsis menu with how risky
 /// actions run (ask first, or run without asking behind a device proof)
 /// and delete. Tapping the words opens the editor.
 struct ScheduleRow: View {
@@ -24,7 +25,7 @@ struct ScheduleRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(MaxPressedOpacityStyle())
-            .accessibilityHint(Text(localized("Opens the schedule to edit it")))
+            .accessibilityHint(Text(localized("Opens the schedule to edit it", table: "Schedules")))
             // VoiceOver reads the switch by when the schedule runs.
             Toggle(isOn: enabled) {
                 Text(verbatim: scheduleWhenText(schedule, calendar: .current, locale: .current))
@@ -34,6 +35,9 @@ struct ScheduleRow: View {
             menu
         }
         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+        .maxRowHover()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("schedule-row-\(schedule.id)")
     }
 
     private var words: some View {
@@ -44,6 +48,13 @@ struct ScheduleRow: View {
                 .lineLimit(1)
             if let status = scheduleStatusText(schedule, now: now, calendar: .current, locale: .current) {
                 MaxTheme.verbatim(status, style: .caption)
+            }
+            if scheduleIsHighToken(schedule) {
+                ScheduleHighTokenLabel()
+            }
+            if schedule.createdByMax {
+                MaxTheme.text(localized("Max created this", table: "Schedules"), style: .caption)
+                    .accessibilityIdentifier("schedule.createdByMax")
             }
             if let blockedLine = scheduleBlockedLine(schedule.blocked, locale: .current) {
                 MaxTheme.verbatim(blockedLine, style: .caption)
@@ -68,14 +79,15 @@ struct ScheduleRow: View {
     private var menu: some View {
         Menu {
             Picker(selection: approvalMode) {
-                Text(localized("Ask before risky actions")).tag(ApprovalMode.askRisky)
-                Text(localized("Run without asking")).tag(ApprovalMode.fullAuto)
+                Text(localized("Ask before risky actions", table: "Schedules")).tag(ApprovalMode.askRisky)
+                Text(localized("Run without asking", table: "Schedules")).tag(ApprovalMode.fullAuto)
             } label: {
-                Text(localized("Risky actions"))
+                Text(localized("Risky actions", table: "Schedules"))
             }
             .pickerStyle(.inline)
             Divider()
-            Button(role: .destructive, action: onDelete) { Text("Delete", bundle: .module) }
+            Button(role: .destructive, action: onDelete) { Text("Delete", tableName: "Shared", bundle: .module) }
+                .accessibilityIdentifier("schedule-delete")
         } label: {
             MaxIcon.more.image
                 .renderingMode(.template)
@@ -95,11 +107,12 @@ struct ScheduleRow: View {
         // The 44 pt target reaches past the row's text column on the right.
         .padding(.trailing, -10)
         .accessibilityLabel(menuLabel)
+        .accessibilityIdentifier("schedule-options-\(schedule.id)")
     }
 
     /// "Options for Check the inbox", read for the ellipsis menu.
     private var menuLabel: Text {
-        Text(localized("Options for \(activityPromptTitle(schedule.prompt))"))
+        Text(localized("Options for \(activityPromptTitle(schedule.prompt))", table: "Shared"))
     }
 
     /// The menu's checkmarked choice; choosing the other mode asks the
@@ -138,5 +151,30 @@ struct ScheduleRow: View {
             }
             .frame(width: MaxTheme.Spacing.rowIconColumn)
             .accessibilityHidden(true)
+    }
+}
+
+/// The high-token mark a schedule row and its editor share: the alert
+/// glyph in `destructive` beside the words in `caption`, so the mark
+/// reads as a warning without painting the row red. VoiceOver reads
+/// the words; the glyph is decorative.
+struct ScheduleHighTokenLabel: View {
+    /// The row's id by default; the editor passes its own so a UI
+    /// test can tell the two marks apart.
+    var accessibilityIdentifier = "schedule.highToken"
+
+    var body: some View {
+        HStack(spacing: 4) {
+            MaxIcon.alert.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .accessibilityHidden(true)
+            MaxTheme.text(localized("High-token task", table: "Schedules"), style: .caption)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(accessibilityIdentifier)
     }
 }

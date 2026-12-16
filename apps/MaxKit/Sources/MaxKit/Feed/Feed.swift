@@ -80,7 +80,7 @@ extension FeedMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidDate(let time):
-            return String(localized: "the feed returned an invalid time: \(time)", bundle: .module)
+            return String(localized: "the feed returned an invalid time: \(time)", table: "Feed", bundle: .module)
         }
     }
 }
@@ -166,27 +166,27 @@ extension FeedItem: Decodable {
     }
 }
 
-/// The tint of a feed row's schedule glyph: done is green, failed is
-/// destructive, interrupted is the badge yellow, and a status this build
-/// does not know is neutral.
-public func feedStatusTint(_ status: FeedStatus) -> MaxTheme.ColorToken {
+/// The status dot of a feed row: done is green, failed is destructive,
+/// interrupted is amber, and a status this build does not know carries
+/// no dot. The glyph itself stays monochrome.
+public func feedStatusDot(_ status: FeedStatus) -> MaxTheme.ColorToken? {
     switch status {
     case .done: return .statusGreen
     case .failed: return .destructive
-    case .interrupted: return .badgeYellow
-    case .unknown: return .textSecondary
+    case .interrupted: return .statusAmber
+    case .unknown: return nil
     }
 }
 
-/// One feed row as the screens draw it: the clock glyph tinted by status,
-/// the title, the summary under it and the relative finish time as meta.
+/// One feed row as the screens draw it: the monochrome clock glyph with
+/// its status dot, the title, the summary under it and the relative finish time as meta.
 public struct FeedRowModel: Identifiable, Equatable, Sendable {
     public var id: String
     public var title: String
     public var subtitle: String
     public var meta: String
     public var icon: MaxIcon
-    public var tint: MaxTheme.ColorToken
+    public var statusDot: MaxTheme.ColorToken?
     public var conversationID: String
     /// The run this row finished: tapping the row opens the schedule's
     /// home chat scrolled to that run's event line (task 567).
@@ -198,7 +198,7 @@ public struct FeedRowModel: Identifiable, Equatable, Sendable {
         subtitle: String,
         meta: String,
         icon: MaxIcon,
-        tint: MaxTheme.ColorToken,
+        statusDot: MaxTheme.ColorToken?,
         conversationID: String,
         runID: String = ""
     ) {
@@ -207,7 +207,7 @@ public struct FeedRowModel: Identifiable, Equatable, Sendable {
         self.subtitle = subtitle
         self.meta = meta
         self.icon = icon
-        self.tint = tint
+        self.statusDot = statusDot
         self.conversationID = conversationID
         self.runID = runID
     }
@@ -223,7 +223,7 @@ public func feedTitleText(for item: FeedItem, locale: Locale) -> String {
     case .prompt:
         return item.title
     case .scheduled:
-        return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Scheduled work", table: "Shared", locale: locale, bundle: .module))
     case .unknown:
         return item.title
     }
@@ -249,7 +249,7 @@ public func feedRowModel(_ item: FeedItem, now: Date, calendar: Calendar, locale
         subtitle: feedSummaryText(for: item, locale: locale),
         meta: relativeTimeText(item.finishedAt, now: now, calendar: calendar, locale: locale),
         icon: .clock,
-        tint: feedStatusTint(item.status),
+        statusDot: feedStatusDot(item.status),
         conversationID: item.conversationID,
         runID: item.id
     )
