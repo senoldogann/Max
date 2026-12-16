@@ -280,14 +280,7 @@ def moment_text(start: datetime, end: datetime, all_day: bool, zone: tzinfo) -> 
     local_start = start.astimezone(zone)
     local_end = end.astimezone(zone)
     if all_day:
-        # The end is exclusive (next midnight) or the last day's 23:59:59,
-        # so the days covered are the span rounded up. A multi-day event
-        # names its first and last day, never only its first (review-429).
-        days = max(1, -(-(local_end - local_start) // timedelta(days=1)))
-        last_day = local_start.date() + timedelta(days=days - 1)
-        if last_day > local_start.date():
-            return f"{local_start:%Y-%m-%d} to {last_day:%Y-%m-%d} all day"
-        return f"{local_start:%Y-%m-%d} all day"
+        return _all_day_text(local_start, local_end)
     if local_start.date() == local_end.date():
         return f"{local_start:%Y-%m-%d %H:%M}-{local_end:%H:%M}"
     return f"{local_start:%Y-%m-%d %H:%M} to {local_end:%Y-%m-%d %H:%M}"
@@ -304,6 +297,20 @@ def _event_line(event: CalendarEvent, zone: tzinfo) -> str:
     if event.location:
         line += f" @ {event.location}"
     return line
+
+
+def _all_day_text(start: datetime, end: datetime) -> str:
+    """An all-day span by its first and last day, both in the owner's zone.
+
+    EventKit ends an all-day event at the last day's 23:59:59 or the next
+    midnight, so the days covered are the wall-clock span rounded up; a
+    three-day absence names its last day instead of reading as one day.
+    """
+    days = max(1, -(-(end - start) // timedelta(days=1)))
+    last_day = start.date() + timedelta(days=days - 1)
+    if last_day > start.date():
+        return f"{start:%Y-%m-%d} to {last_day:%Y-%m-%d} all day"
+    return f"{start:%Y-%m-%d} all day"
 
 
 def format_reminders(reminders: tuple[Reminder, ...], now: datetime, zone: tzinfo) -> str:

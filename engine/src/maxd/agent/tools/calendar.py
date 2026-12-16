@@ -108,9 +108,9 @@ def _fenced(body: str) -> str:
 def _local_zone() -> ZoneInfo | ToolResult:
     """The Mac's named time zone, or the error saying it cannot be read.
 
-    A named zone, never today's UTC offset: a moment on the far side of a
-    daylight-saving change has a different offset, and reading it with
-    today's lands it an hour off (review-429).
+    A named zone, never today's UTC offset: a day on the far side of a
+    daylight-saving change has another offset, and reading it with today's
+    moves its midnight and every label by an hour (task 730).
     """
     try:
         return ZoneInfo(system_zone())
