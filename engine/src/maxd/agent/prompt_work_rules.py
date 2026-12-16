@@ -180,7 +180,7 @@ LESSONS_RULE = """\
 
 IDENTITY_RULE = """\
 - IDENTITY.md changes only when you and the owner settle a change to who you are together:
-  write it with memory_write, which always asks the owner first, never silently.
+  write it with memory_write, which always asks the owner first.
 """
 
 HUMAN_CHECK_RULE = """\
