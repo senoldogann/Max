@@ -66,8 +66,9 @@ def test_create_list_and_delete_each_ask_even_in_full_auto(tmp_path: Path) -> No
         assert not created.is_error, created.text
         assert card.tool == "schedule_create"
         assert card.category == "system_settings"
-        assert card.title_key == "generic"
+        assert card.title_key == "schedule_create"
         assert _rows(card)["Schedule"] == "Brief me on the weather"
+        assert "Action" not in _rows(card) and "Goal ID" not in _rows(card)
         assert _rows(card)["When"] == "0 8 * * * · Europe/Istanbul"
         assert _rows(card)["Risky actions"] == "ask_risky"
         [stored] = schedules.list(None)
@@ -86,7 +87,9 @@ def test_create_list_and_delete_each_ask_even_in_full_auto(tmp_path: Path) -> No
         )
         assert not deleted.is_error, deleted.text
         assert card.category == "delete"
+        assert card.title_key == "schedule_delete"
         assert _rows(card)["Schedule"] == "Brief me on the weather"
+        assert "Action" not in _rows(card)
         assert schedules.list(None) == []
 
     asyncio.run(scenario())
@@ -149,6 +152,7 @@ def test_a_blocked_schedule_step_carries_its_typed_refusal(tmp_path: Path) -> No
         )
         assert created.refusal is not None
         assert created.refusal.reason == "blocked_by_policy"
+        assert created.refusal.title_key == "schedule_create"
         assert "system_settings" in created.refusal.categories
 
         owners = schedules.create(
@@ -159,6 +163,7 @@ def test_a_blocked_schedule_step_carries_its_typed_refusal(tmp_path: Path) -> No
         )
         assert deleted.refusal is not None
         assert deleted.refusal.reason == "blocked_by_policy"
+        assert deleted.refusal.title_key == "schedule_delete"
         assert "delete" in deleted.refusal.categories
         assert schedules.get(owners.id) == owners
 

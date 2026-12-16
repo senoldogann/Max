@@ -26,6 +26,8 @@ public func approvalTitleText(
         return memoryGoalTitleText(key ?? .generic, args: args, locale: locale)
     case .calendarCreateEvent, .calendarCreateReminder:
         return calendarTitleText(key ?? .generic, args: args, category: category, locale: locale)
+    case .scheduleCreate, .scheduleDelete:
+        return scheduleTitleText(key ?? .generic, locale: locale)
     case .generic, .unknown:
         return genericTitleText(category: category, locale: locale)
     }
@@ -157,6 +159,17 @@ private func calendarTitleText(
         // No calendar kind to word it with: ask the category's question
         // rather than name an action this build cannot confirm.
         return genericTitleText(category: category, locale: locale)
+    }
+}
+
+private func scheduleTitleText(_ key: ApprovalTitleKey, locale: Locale) -> String {
+    switch key {
+    case .scheduleCreate:
+        return titleText("Should Max create a schedule?", locale: locale)
+    case .scheduleDelete:
+        return titleText("Should Max delete a schedule?", locale: locale)
+    default:
+        return titleText("Approval needed", table: "Shared", locale: locale)
     }
 }
 

@@ -221,7 +221,9 @@ def test_goal_and_schedule_cards_show_each_stored_field() -> None:
     assert goal["Title"] == title
     assert goal["Progress note"] == note
     # The schedule card is main's (task 326): the whole prompt across its
-    # Schedule rows, plus the goal and desktop fields the write saves.
+    # Schedule rows, plus the desktop field the write saves. Task 802: the
+    # title names create/delete, the action row would repeat it, and the
+    # no-goal placeholder never reaches the card.
     schedule = approval_presentation(
         "schedule_create",
         "memory",
@@ -230,10 +232,10 @@ def test_goal_and_schedule_cards_show_each_stored_field() -> None:
             "schedule_create",
             name=prompt[:100],
             stored=(("Goal ID", "no goal"), ("Needs desktop", "false")),
-            schedule=ScheduleFacts("cron: 0 9 * * *", "ask_risky", prompt),
+            schedule=ScheduleFacts("0 9 * * * · Europe/Helsinki", "ask_risky", prompt),
         ),
     )
-    assert schedule.title_key == "generic"
+    assert schedule.title_key == "schedule_create"
 
     def shown(details: tuple[ApprovalDetail, ...]) -> tuple[str, dict[str, str]]:
         whole = "".join(d.value for d in details if d.label.startswith("Schedule"))
@@ -241,10 +243,40 @@ def test_goal_and_schedule_cards_show_each_stored_field() -> None:
 
     whole, rows = shown(schedule.details)
     assert whole == prompt
-    assert rows["Goal ID"] == "no goal" and rows["Needs desktop"] == "false"
+    assert rows["When"] == "0 9 * * * · Europe/Helsinki"
+    assert rows["Needs desktop"] == "false"
+    assert "Goal ID" not in rows and "Action" not in rows
+    assert "no goal" not in rows.values()
     stored: JsonObject = {"presentation": presentation_json(schedule)}
     read_back = presentation_from_stored("schedule_create", "memory", stored)
+    assert read_back.title_key == "schedule_create"
     assert shown(read_back.details)[0] == prompt
+
+    with_goal = _rows(
+        "schedule_create",
+        "memory",
+        ToolTarget(
+            "",
+            "schedule_create",
+            name="Plan",
+            stored=(("Goal ID", "goal-1"), ("Needs desktop", "false")),
+            schedule=ScheduleFacts("0 9 * * *", "ask_risky", "Plan"),
+        ),
+    )
+    assert with_goal["Goal"] == "goal-1" and "Goal ID" not in with_goal
+
+    deleted = approval_presentation(
+        "schedule_delete",
+        "delete",
+        ToolTarget(
+            "",
+            "schedule_delete",
+            name="Plan",
+            schedule=ScheduleFacts("0 9 * * *", "ask_risky", "Plan"),
+        ),
+    )
+    assert deleted.title_key == "schedule_delete"
+    assert "Action" not in {detail.label for detail in deleted.details}
 
 
 def test_stored_text_fits_card_only_whole_and_unhidden() -> None:
