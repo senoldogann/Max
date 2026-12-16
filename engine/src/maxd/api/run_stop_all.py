@@ -25,7 +25,7 @@ class StopAllIncomplete(Exception):
     """Stop-all stopped every run it could; these runs' stops failed, and
     these schedules' waiting slots could not be recorded as skipped."""
 
-    def __init__(self, run_ids: tuple[str, ...], schedule_ids: tuple[str, ...] = ()) -> None:
+    def __init__(self, run_ids: tuple[str, ...], schedule_ids: tuple[str, ...]) -> None:
         parts = [f"{len(run_ids)} run(s) could not be stopped: {', '.join(run_ids)}"]
         if schedule_ids:
             parts.append(
