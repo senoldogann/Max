@@ -148,8 +148,8 @@ def test_go_never_starts_a_claimed_retry_with_an_empty_prompt(tmp_path: Path) ->
     async def scenario() -> None:
         settings = Settings(data_dir=tmp_path, provider="opencode-go")
         original = _cut_off_slot(settings, provider="opencode-go")
-        due = datetime.now(UTC) - timedelta(seconds=1)
-        assert claim_scheduled_retry(settings.database_path, original, "note", due)
+        # Due before the launcher's pinned clock (task 781), not the wall clock.
+        assert claim_scheduled_retry(settings.database_path, original, "note", NOW)
         bodies: list[bytes] = []
         launcher = launcher_for(settings, go_provider(bodies), retry_seconds=0.01)  # pyright: ignore[reportArgumentType]
         launcher.resume_queue()
