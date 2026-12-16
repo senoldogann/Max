@@ -213,6 +213,11 @@ class BrowserTools:
                 return ToolResult(
                     f"The browser could not open this page: {reason}.{closed_hint(reason)}", True
                 )
+            except BrowserDriverError as error:
+                _LOG.warning(
+                    "browser_tool_failed", extra={"tool": "browser_navigate", "error": str(error)}
+                )
+                return ToolResult(f"The browser could not open this page: {error}.", True)
 
     async def look(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:

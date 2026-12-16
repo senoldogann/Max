@@ -196,6 +196,20 @@ ROUTES: tuple[Route, ...] = (
     _route("settings", "GET", "/v1/settings", "EngineSettingsOut", "json"),
     _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
+    _route(
+        "browser-import-chrome",
+        "POST",
+        "/v1/browser/import-chrome",
+        "ChromeImportResult",
+        "json",
+    ),
+    _route(
+        "browser-sign-in-window",
+        "POST",
+        "/v1/browser/sign-in-window",
+        "SignInWindowResult",
+        "json",
+    ),
     # A card picture's bytes: no JSON body to decode, so the fixture
     # records the status only, as a void route's does (task 626).
     _route("card-picture", "GET", "/v1/media/{media_id}", "Data", "void"),
@@ -220,6 +234,13 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ),
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
+    ),
+    ("GET", "/v1/push-preferences"): (
+        "the Notifications settings pane lands in a later task; "
+        "no MaxKit call site lists the switches"
+    ),
+    ("PUT", "/v1/push-preferences/{kind}"): (
+        "the Notifications settings pane lands in a later task; no MaxKit call site moves a switch"
     ),
     ("GET", "/v1/providers/{provider_id}/models"): (
         "the apps slice adds the MaxKit client behind the provider_models capability"

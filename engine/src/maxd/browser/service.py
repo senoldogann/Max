@@ -1,8 +1,10 @@
 """One browser profile for Max tools and the live view, one tab per run."""
 
 import asyncio
+import contextlib
 import logging
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from pathlib import Path
 from time import monotonic
 
 from playwright.async_api import CDPSession, Page
@@ -11,6 +13,8 @@ from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.driver.extensions import ExtensionLoader
 from maxd.browser.driver.fill_secret import FillSecretResult, field_autocomplete, fill_secret_field
 from maxd.browser.driver.types import ElementRef
+from maxd.browser.profile.errors import BrowserInUseError, BrowserLessonOpenError
+from maxd.browser.profile.holder import refuse_launch_over_held_profile
 from maxd.browser.view import BrowserView
 from maxd.desktop.escape_stop import EscapeStop
 from maxd.erase_gate import EraseGate
@@ -36,6 +40,8 @@ class BrowserServiceClosed(RuntimeError):
 
 class BrowserErasing(BrowserServiceClosed):
     """The owner's erase runs: Chrome is not launched on the profile about to go."""
+
+    code = "browser_erasing"
 
 
 class BrowserService:
@@ -80,6 +86,11 @@ class BrowserService:
             self._run_locks[run_id] = lock
         return lock
 
+    @property
+    def profile_dir(self) -> Path:
+        """Max's Chrome user data directory."""
+        return self._config.profile_dir
+
     async def session(self) -> ChromeSession:
         async with self._lifecycle:
             if self._closed:
@@ -88,6 +99,9 @@ class BrowserService:
                 # No action or lesson relaunches Chrome on the old profile
                 # while the erase removes it (recheck-386-r2, fix 1).
                 raise BrowserErasing("Max is erasing its data")
+            if not self._session.is_started:
+                # A sign-in window may hold Max's profile (task 555).
+                await asyncio.to_thread(refuse_launch_over_held_profile, self._config.profile_dir)
             await self._session.start()
             return self._session
 
@@ -150,6 +164,54 @@ class BrowserService:
             )
 
         return await session.on_page(run_id, _fill)
+
+    def _run_in_browser(self) -> bool:
+        """Whether a run is using the browser right now.
+
+        A run mid-action holds its actions lock (its first action may not
+        have opened its tab yet); a run between actions, and a tab held for
+        the owner after its run ended, still own a live tab.
+        """
+        return any(lock.locked() for lock in self._run_locks.values()) or (
+            self._session.active_run() is not None
+        )
+
+    @contextlib.asynccontextmanager
+    async def profile_work(self, lesson_open: Callable[[], bool]) -> AsyncGenerator[None]:
+        """Close the idle runs' session for work on the profile itself.
+
+        Importing the owner's sign-ins and opening a sign-in window
+        need the profile free: Chrome holds it while it runs. While a
+        run is using the browser this refuses with
+        :class:`BrowserInUseError` and closes nothing — a run must
+        never lose its page under it. An idle session is closed, held
+        tabs are dropped, and ``session()`` waits on the lifecycle
+        lock until the work is done; the next browser action
+        relaunches Chrome on the profile as the work left it.
+        While ``lesson_open`` says a browser lesson's tab is open it
+        refuses with :class:`BrowserLessonOpenError` the same way.
+        ``lesson_open`` is required, with no default: a caller that
+        forgets it must fail loudly, not silently skip the lesson check
+        (task 555, PR #418 follow-up).
+        """
+        async with self._lifecycle:
+            if self._closed:
+                raise BrowserServiceClosed("Max browser service is closed")
+            if self.erase_gate.up:
+                # No import or sign-in window writes or opens the profile
+                # the erase is removing (PR #418 review).
+                raise BrowserErasing("Max is erasing its data; try again when it is done")
+            if self._run_in_browser():
+                raise BrowserInUseError(
+                    "Max is using the browser for a task; stop it or wait, then try again"
+                )
+            if lesson_open():
+                raise BrowserLessonOpenError(
+                    "a browser lesson is open; finish or discard it, then try again"
+                )
+            self._forget_tabs()
+            await self._session.close()
+            yield
 
     async def field_autocomplete(self, run_id: str, ref: str, expected: ElementRef) -> str | None:
         """The field's autocomplete attribute, read before any secret (task 376)."""
@@ -231,6 +293,14 @@ class BrowserService:
         self._forget_run(run_id)
         await self._session.close_page(run_id)
 
+    def _forget_tabs(self) -> None:
+        """Drop every held tab's timer, every hold and every run's view."""
+        for task in tuple(self._keep.values()):
+            task.cancel()
+        self._keep.clear()
+        self._held.clear()
+        self._views.clear()
+
     def _forget_run(self, run_id: str) -> None:
         self._views.pop(run_id, None)
         self._run_locks.pop(run_id, None)
@@ -265,11 +335,7 @@ class BrowserService:
         try:
             async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS), self._lifecycle:
                 self._closed = True
-                for task in tuple(self._keep.values()):
-                    task.cancel()
-                self._keep.clear()
-                self._held.clear()
-                self._views.clear()
+                self._forget_tabs()
                 self._run_locks.clear()
                 await self._session.close()
         except TimeoutError:
