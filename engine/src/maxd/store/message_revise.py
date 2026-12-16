@@ -47,6 +47,7 @@ from uuid import uuid4
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
+from maxd.store.run_resume import resume_origins_in, resume_root
 from maxd.store.transcript_order import Link, interleave
 
 logger = logging.getLogger(__name__)
@@ -132,8 +133,7 @@ def revise_message(
                 " WHERE messages.run_id = runs.id AND messages.role = 'user')",
                 (run_id, carry_from, conversation_id),
             )
-    for attachment_id in attachment_ids:
-        (attachments_root / attachment_id).unlink(missing_ok=True)
+    _unlink_attachments(attachments_root, attachment_ids)
     logger.info(
         "message_revised",
         extra={
@@ -294,11 +294,12 @@ def _owner_of_reply(
     """
     if run_id is None:
         return _owner_before(db, conversation_id, rowid)
+    answered = resume_root(resume_origins_in(db, conversation_id), run_id)
     row = cast(
         "tuple[str] | None",
         db.execute(
             "SELECT id FROM messages WHERE conversation_id = ? AND role = 'user' AND run_id = ?",
-            (conversation_id, run_id),
+            (conversation_id, answered),
         ).fetchone(),
     )
     return None if row is None else row[0]
@@ -336,11 +337,13 @@ def _transcript_ids(db: sqlite3.Connection, conversation_id: str) -> list[str]:
         ).fetchall(),
     )
     owner_row = {row[4]: row[0] for row in rows if row[2] == "user" and row[4] is not None}
+    origins = resume_origins_in(db, conversation_id)
 
     def placement(row: _TranscriptRow) -> Link:
         if row[5] is not None and row[5] in owner_row:
             return (owner_row[row[5]], 1)
-        owner = owner_row.get(row[4]) if row[4] is not None else None
+        answering = resume_root(origins, row[4]) if row[4] is not None else None
+        owner = owner_row.get(answering) if answering is not None else None
         if owner is None:
             return None
         return (owner, 2 if row[2] != "user" else 0)
@@ -348,6 +351,22 @@ def _transcript_ids(db: sqlite3.Connection, conversation_id: str) -> list[str]:
     owner_stamps = {row[0]: (row[3], row[1]) for row in rows if row[2] == "user"}
     ordered = interleave(rows, placement, lambda row: (row[3], row[1]), owner_stamps)
     return [row[1] for row in ordered]
+
+
+def _unlink_attachments(root: Path, attachment_ids: list[str]) -> None:
+    """Unlink cut attachment files after the commit, never raising (task 726).
+
+    A failed unlink leaves a file with no row; the upload sweep takes it later.
+    The edit and its queued run must still return and dispatch.
+    """
+    for attachment_id in attachment_ids:
+        try:
+            (root / attachment_id).unlink(missing_ok=True)
+        except OSError as error:
+            logger.warning(
+                "attachment_cleanup_failed",
+                extra={"attachment_id": attachment_id, "error": str(error)},
+            )
 
 
 def _delete(db: sqlite3.Connection, message_ids: tuple[str, ...]) -> list[str]:
