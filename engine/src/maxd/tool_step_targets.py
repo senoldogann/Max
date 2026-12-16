@@ -88,6 +88,14 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "desktop_search": "app_read",
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
+    # Files on the owner's Mac (task 322); the step names the file's name
+    # only, never its folder or its text.
+    "file_edit": "file_write",
+    "file_list": "file_read",
+    "file_read": "file_read",
+    "file_trash": "file_trash",
+    "file_undo": "file_write",
+    "file_write": "file_write",
     "fill_secret": "page_act",
     "find_help": None,
     # Kiwi.com's flight search is a public web read; the step names the
@@ -291,6 +299,8 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
             return "MEMORY.md"
         case "mail_search" | "mail_read" | "mail_draft":
             return "Mail"
+        case "file_read" | "file_list" | "file_write" | "file_edit" | "file_trash" | "file_undo":
+            return file_target(arguments.get("path"))
         case _:
             return None
 

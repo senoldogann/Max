@@ -2,13 +2,14 @@
 
 import sqlite3
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from maxd.ideas.delivery import IdeaDelivery, delivery_day
 from maxd.ideas.models import ChatIdea
+from maxd.ideas.push_settings import IdeaPushSettings
 from maxd.ideas.store import IdeaStore
 from maxd.store.db import connect, migrate
 
@@ -97,7 +98,7 @@ def test_ledger_keeps_only_safe_status_and_never_resends(
     assert ideas.add_daily([idea("private_title")], now, "Etc/UTC", None, delivery.stage)
     claimed = delivery.claim(ideas, now, "Etc/UTC", True)
     assert claimed is not None
-    delivery.record(claimed, "unknown", None)
+    delivery.record(claimed, "unknown", None, now)
     with closing(sqlite3.connect(delivery.path)) as conn:
         assert conn.execute(
             "SELECT kind, state, apns_status, reason FROM idea_pushes"
@@ -116,3 +117,40 @@ def test_a_pending_batch_still_qualifies_when_one_idea_remains(
     assert ideas.dismiss(first.id) == first
     assert ideas.list_open() == [second]
     assert delivery.claim(ideas, now, "Etc/UTC", True) == first.id
+
+
+def test_pause_keeps_first_accepted_clock_after_ledger_pruning(
+    stores: tuple[IdeaStore, IdeaDelivery],
+) -> None:
+    ideas, delivery = stores
+    prefs = IdeaPushSettings(delivery.path)
+    day = at("2026-03-20T14:00:00+02:00")
+    assert not prefs.enabled()
+    prefs.set_enabled(True, day - timedelta(seconds=1))
+    assert prefs.enabled()
+    assert ideas.add_daily([idea("First")], day, "Europe/Helsinki", None, delivery.stage)
+    claim = delivery.claim(ideas, day, "Europe/Helsinki", True)
+    assert claim is not None
+    delivery.record(claim, "accepted", 200, day)
+    future = at("2026-04-03T00:00:00+03:00")
+    assert not prefs.paused(future - timedelta(seconds=1), "Europe/Helsinki")
+    assert prefs.paused(future, "Europe/Helsinki")
+    assert delivery.claim(ideas, future + timedelta(days=61), "Europe/Helsinki", True) is None
+    assert prefs.paused(future + timedelta(days=61), "Europe/Helsinki")
+    prefs.set_enabled(False, future + timedelta(days=61))
+    prefs.set_enabled(True, future + timedelta(days=61, seconds=1))
+    assert not prefs.paused(future + timedelta(days=61, seconds=1), "Europe/Helsinki")
+
+
+def test_late_acceptance_cannot_undo_a_response_while_sending(
+    stores: tuple[IdeaStore, IdeaDelivery],
+) -> None:
+    ideas, delivery = stores
+    prefs = IdeaPushSettings(delivery.path)
+    day = at("2026-12-01T10:00:00+00:00")
+    assert ideas.add_daily([idea("First")], day, "Etc/UTC", None, delivery.stage)
+    claim = delivery.claim(ideas, day, "Etc/UTC", True)
+    assert claim is not None
+    prefs.responded(day + timedelta(seconds=1))
+    delivery.record(claim, "accepted", 200, day + timedelta(seconds=2))
+    assert not prefs.paused(day + timedelta(days=15), "Etc/UTC")

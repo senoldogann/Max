@@ -38,7 +38,7 @@ class IdeaDelivery:
             db.execute(
                 "INSERT INTO idea_pushes(idea_id, idea_ids, kind, admitted_at, state, reason)"
                 " VALUES (?, ?, 'idea', ?, 'pending', 'new') ON CONFLICT(idea_id) DO NOTHING",
-                (idea_ids[0], json.dumps(idea_ids), now.astimezone(UTC).isoformat()),
+                (idea_ids[0], json.dumps(idea_ids), utc_stamp(now)),
             )
 
     def claim(self, ideas: IdeaStore, now: datetime, zone: str, apns_available: bool) -> str | None:
@@ -61,16 +61,27 @@ class IdeaDelivery:
                 reason = "zone_unavailable" if local_now(now, zone) is None else "quiet_hours"
                 _mark_pending(db, "pending", reason)
                 return None
-            return _reserve(db, day, {idea.id for idea in ideas.list_open()})
+            return _reserve(db, day, utc_stamp(now), {idea.id for idea in ideas.list_open()})
 
-    def record(self, idea_id: str, outcome: Outcome, apns_status: int | None) -> None:
+    def record(
+        self, idea_id: str, outcome: Outcome, apns_status: int | None, now: datetime
+    ) -> None:
         """Record a bounded provider result, never an alert, token or response body."""
+        accepted_at = utc_stamp(now) if outcome == "accepted" else None
         with closing(connect_existing(self.path)) as db, db:
-            db.execute(
-                "UPDATE idea_pushes SET state=?, apns_status=?, reason=?"
-                " WHERE idea_id=? AND state='sending'",
-                (outcome, apns_status, outcome, idea_id),
-            )
+            changed = db.execute(
+                "UPDATE idea_pushes SET state=?, apns_status=?, reason=?, accepted_at=?"
+                " WHERE idea_id=? AND state='sending' RETURNING claimed_at",
+                (outcome, apns_status, outcome, accepted_at, idea_id),
+            ).fetchone()
+            if accepted_at is not None and changed is not None and changed[0] is not None:
+                db.execute(
+                    "INSERT INTO idea_push_settings(id, unanswered_at) VALUES (1, ?)"
+                    " ON CONFLICT(id) DO UPDATE SET unanswered_at=MIN(excluded.unanswered_at,"
+                    " COALESCE(idea_push_settings.unanswered_at, excluded.unanswered_at))"
+                    " WHERE COALESCE(idea_push_settings.responded_at, '') < ?",
+                    (accepted_at, changed[0]),
+                )
 
 
 def _mark_pending(db: sqlite3.Connection, state: str, reason: str) -> None:
@@ -80,7 +91,7 @@ def _mark_pending(db: sqlite3.Connection, state: str, reason: str) -> None:
     )
 
 
-def _reserve(db: sqlite3.Connection, day: str, open_ids: set[str]) -> str | None:
+def _reserve(db: sqlite3.Connection, day: str, now: str, open_ids: set[str]) -> str | None:
     rows = db.execute(
         "SELECT idea_id, EXISTS (SELECT 1 FROM json_each(idea_pushes.idea_ids) AS admitted"
         " WHERE admitted.value IN (SELECT value FROM json_each(?))) FROM idea_pushes"
@@ -100,8 +111,13 @@ def _reserve(db: sqlite3.Connection, day: str, open_ids: set[str]) -> str | None
         _mark_pending(db, "skipped", "daily_limit")
         return None
     db.execute(
-        "UPDATE idea_pushes SET delivery_day=?, state='sending', reason='claimed' WHERE idea_id=?",
-        (day, candidate),
+        "UPDATE idea_pushes SET delivery_day=?, state='sending', reason='claimed', claimed_at=?"
+        " WHERE idea_id=?",
+        (day, now, candidate),
     )
     _mark_pending(db, "skipped", "daily_limit")
     return candidate
+
+
+def utc_stamp(now: datetime) -> str:
+    return now.astimezone(UTC).isoformat(timespec="microseconds")
