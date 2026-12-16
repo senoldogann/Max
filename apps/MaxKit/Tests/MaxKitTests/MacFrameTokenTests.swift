@@ -14,6 +14,7 @@ final class MacFrameTokenTests: XCTestCase {
             XCTAssertEqual(MaxIconButtonStyle.selected.ink(accent: accent, highlighted: true), accent)
             XCTAssertNotEqual(MaxIconButtonStyle.quiet.ink(accent: accent, highlighted: false), accent)
             XCTAssertEqual(MaxIconButtonStyle.quiet.ink(accent: accent, highlighted: true), MaxTheme.ColorToken.textPrimary.pair)
+            XCTAssertEqual(MaxIconButtonStyle.picture.ink(accent: accent, highlighted: true), MaxTheme.ColorToken.cardText.pair)
         }
     }
 

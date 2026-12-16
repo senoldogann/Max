@@ -138,6 +138,7 @@ struct MediaViewer: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .maxPointerCursor()
         }
         .padding(MaxTheme.Spacing.screenMargin)
     }
@@ -165,15 +166,12 @@ struct MediaViewer: View {
             dismiss()
         } label: {
             MaxIcon.close.view(size: MaxIcon.renderedSize)
-                .foregroundStyle(MaxTheme.ColorToken.cardText.color)
                 .frame(
                     width: MaxTheme.Spacing.chromeButtonSize,
                     height: MaxTheme.Spacing.chromeButtonSize
                 )
-                .background(Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle())
-                .contentShape(Circle())
         }
-        .buttonStyle(MaxPressedOpacityStyle())
+        .buttonStyle(MaxIconButtonStyle.picture)
         .accessibilityLabel(Text(localized("Close full screen", table: "Shared")))
         .accessibilityIdentifier("chat-media-close")
         #if os(macOS)
@@ -210,6 +208,7 @@ struct MediaViewer: View {
             barLabel(icon: .download, title: saveTitle)
         }
         .buttonStyle(.plain)
+        .maxPointerCursor()
         .disabled(isSaving)
         .accessibilityIdentifier("chat-media-save")
     }
@@ -229,6 +228,7 @@ struct MediaViewer: View {
                 barLabel(icon: .share, title: localized("Share", table: "Chat"))
             }
             .buttonStyle(.plain)
+            .maxPointerCursor()
             .accessibilityIdentifier("chat-media-share")
         }
     }

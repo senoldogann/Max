@@ -29,6 +29,7 @@ struct RunSheet: View {
                 } label: {
                     Text(localized("Open conversation", table: "ActivityActions"))
                 }
+                .maxPointerCursor()
                 .accessibilityIdentifier("run-sheet-open-conversation")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -88,6 +89,7 @@ struct RunSheet: View {
                             stepRow(step)
                         }
                         .buttonStyle(.plain)
+                        .maxPointerCursor()
                         .accessibilityIdentifier("run-step-row")
                         .accessibilityHint(Text(localized("Opens step details", table: "ActivityActions")))
                     }

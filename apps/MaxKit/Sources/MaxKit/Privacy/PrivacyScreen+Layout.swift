@@ -105,6 +105,7 @@ extension PrivacyScreen {
                     }
                 }
             }
+            .maxPointerCursor()
             .disabled(isPhoneSurface || !status.consent || isImportingChromeHistory)
             .accessibilityIdentifier("privacy-chrome-history-import")
             if status.importedCount > 0 {
@@ -184,6 +185,7 @@ extension PrivacyScreen {
                         }
                     }
                 }
+                .maxPointerCursor()
                 .disabled(isExporting)
                 .accessibilityIdentifier("privacy-download")
             } header: {
@@ -228,6 +230,7 @@ extension PrivacyScreen {
                         }
                     }
                 }
+                .maxPointerCursor()
                 .disabled(!confirmationMatches || isErasing)
                 .accessibilityIdentifier("privacy-erase")
             } header: {

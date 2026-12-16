@@ -102,6 +102,7 @@ struct ScheduleEditorSheet: View {
             } label: {
                 Text("Cancel", tableName: "Shared", bundle: .module)
             }
+            .maxPointerCursor()
             .disabled(saving)
         }
         ToolbarItem(placement: .confirmationAction) {
@@ -112,6 +113,7 @@ struct ScheduleEditorSheet: View {
                     Text(schedule == nil ? localized("Create", table: "Schedules") : localized("Save", table: "Shared"))
                         .fontWeight(.semibold)
                 }
+                .maxPointerCursor()
                 .disabled(!canSave)
                 .accessibilityIdentifier("schedule-editor-save")
             }

@@ -238,6 +238,7 @@ struct MacSettingsView: View {
                     Text(verbatim: dictationLanguageName(stored: "en-US")).tag("en-US")
                 }
                 .pickerStyle(.segmented)
+                .maxPointerCursor()
                 LabeledContent {
                     HStack(spacing: 8) {
                         Text(verbatim: dictationModelStatusText(onboarding.modelState))
@@ -273,6 +274,7 @@ struct MacSettingsView: View {
                     Button("Show welcome window") {
                         openWindow(id: "onboarding")
                     }
+                    .maxPointerCursor()
                 }
             }
         }

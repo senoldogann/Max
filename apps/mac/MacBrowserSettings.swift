@@ -85,6 +85,7 @@ struct MacBrowserSettingsPane: View {
                 Button("Import") {
                     confirmingImport = true
                 }
+                .maxPointerCursor()
                 .disabled(busy)
                 .accessibilityIdentifier("browser-import-chrome")
             }
@@ -100,6 +101,7 @@ struct MacBrowserSettingsPane: View {
                 Button("Open sign-in window") {
                     Task { await openSignInWindow() }
                 }
+                .maxPointerCursor()
                 .disabled(busy)
                 .accessibilityIdentifier("browser-open-sign-in-window")
             }
