@@ -50,11 +50,11 @@ A conversation is **tainted** once untrusted text has entered it.
   - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
   - steps classified as `system_settings` ask after taint, including accessing a known
     local network destination. A permission Block still refuses instead of asking.
-  - every generic Mac input step asks before dispatch in every mode, even when the target's
-    visible label cannot describe its effect; desktop observation still follows its normal policy.
-    This covers app and menu actions, shortcuts, editing controls, and activity in a different
-    app through the desktop, without guessing from keys, labels or app names. A decision made before
-    taint cannot dispatch after taint. Existing explicit Blocks still refuse.
+  - **Shipped:** generic Mac input asks in every mode; desktop observation follows its normal policy.
+    App/menu actions, shortcuts, editing controls and other apps are included. Decisions made
+    before taint cannot dispatch after taint, and explicit Blocks refuse.
+    [Task 699 proposes effect floors](desktop.md#effect-floors-proposed) in `agent/tools/gate_categories.py`.
+    The current gate and all other rules stay until a replacement is reviewed and implemented.
   - Mac approval cards remove invisible characters from display labels, show reviewable typed text
     with known secrets redacted, and require opening the card rather than allowing from a push
     summary. Overlong text is left to the owner. The native driver refuses protected startup
@@ -150,8 +150,8 @@ notification an older app posted opens the app instead of allowing from the summ
 
 ## `desktop_act` in a tainted chat (task 371, design)
 
-Design only; no code until the lead and one independent reviewer accept this section. It answers the open
-question from the review of PR #312: #312 makes the writes that can launder untrusted content ask the owner
+**Historical design, not the shipped rule or task 699.** See [Taint](#taint-task-319).
+This proposal answers PR #312: that design makes writes of untrusted content ask the owner
 even under Full Auto (memory, goals, schedules, SOUL.md, and every shell command), but `desktop_act` is not
 on that list. In a tainted chat under Full Auto the agent can still type into any app, press keys and click,
 reaching a terminal, a mail compose window, a chat app and System Settings. Typing page text into another
