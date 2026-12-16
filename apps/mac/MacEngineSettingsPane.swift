@@ -155,6 +155,15 @@ struct MacEngineSettingsPane: View {
             if session.restartFailed {
                 failureText(String(localized: "Max did not start again. Open Max again, then try once more."))
             }
+            if session.restartUnconfirmed {
+                failureText(
+                    String(
+                        localized:
+                            "Saved, but Max could not confirm the restart. The settings shown are the ones Max reports now."
+                    )
+                )
+                .accessibilityIdentifier("engine-restart-unconfirmed")
+            }
             if let loadError = session.loadError {
                 failureText(loadError)
             }

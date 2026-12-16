@@ -19,8 +19,9 @@ The page counts the owner's data from the store and the memory files:
 - the size of IDENTITY.md, SOUL.md and MEMORY.md.
 
 Everything else Max knows (which provider, which model, the tailnet address) is configuration, not data. The
-page says so in one sentence: the work the owner asks for goes to the model they chose, and nothing else
-leaves the Mac.
+page says what leaves the Mac in plain words: the work the owner asks for goes to the model they chose, and
+notification previews go through Apple and can show the start of a reply, a scheduled run's title, and what
+Max needs from the owner; nothing else leaves it.
 
 ## Location on a turn (task 460)
 
