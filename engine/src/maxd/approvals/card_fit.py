@@ -27,6 +27,13 @@ from maxd.memory.diff import LineChange, LineCounts
 #: Stored rows are read back cut to 300 characters, so a card row stays under it.
 EXCERPT_LIMIT = 280
 
+
+def excerpt(text: str) -> str:
+    """Text for a card row, cleaned and cut to ``EXCERPT_LIMIT`` with an ellipsis."""
+    flat = clean_label(text, EXCERPT_LIMIT + 1)
+    return flat if len(flat) <= EXCERPT_LIMIT else flat[: EXCERPT_LIMIT - 1] + "…"
+
+
 #: Why a text or change does not fit the card.
 CardMisfit = Literal["size", "whitespace", "hidden"]
 

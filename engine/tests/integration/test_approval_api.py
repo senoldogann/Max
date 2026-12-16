@@ -21,7 +21,17 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.api import create_app
 from maxd.api.auth import API_VERSION
 from maxd.approvals.broker import ApprovalBroker
-from maxd.approvals.types import Approval, ApprovalOpenRefusal, ApprovalRequest, ApprovalStatus
+from maxd.approvals.presentation import presentation_json
+from maxd.approvals.types import (
+    Approval,
+    ApprovalDetail,
+    ApprovalFullTextRow,
+    ApprovalOpenRefusal,
+    ApprovalPresentation,
+    ApprovalRequest,
+    ApprovalStatus,
+    ApprovalTitleArgs,
+)
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
@@ -309,6 +319,60 @@ def test_listing_accepts_a_status_list_in_one_request(tmp_path: Path) -> None:
         assert [row["id"] for row in only_allowed] == [opened[0]]
         still_pending: list[dict[str, Any]] = client.get("/v1/approvals?limit=10").json()
         assert [row["id"] for row in still_pending] == [opened[1]]
+
+
+def test_listing_sends_full_text_only_to_a_declaring_client(tmp_path: Path) -> None:
+    """Task 361: the capability header decides whole text or excerpt."""
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    conversations = ConversationStore(settings.database_path)
+    conversation = conversations.create_conversation("Memory")
+    record = enqueue(
+        settings.database_path,
+        MessageRun(conversation.id, "fixture", "claude-subscription", "ask_risky", None),
+    )
+    assert record is not None
+    long_text = "Always answer in Turkish.\n" * 40
+    presentation = ApprovalPresentation(
+        "memory_append",
+        ApprovalTitleArgs(file="MEMORY.md"),
+        "memory",
+        (ApprovalDetail("Text", long_text[:279] + "…"),),
+        (ApprovalFullTextRow("Text", long_text),),
+    )
+    approval = ApprovalStore(settings.database_path).open(
+        ApprovalRequest(
+            record.id,
+            "memory_append",
+            "memory",
+            "Memory",
+            {"presentation": presentation_json(presentation)},
+            categories=("memory",),
+            title_key="memory_append",
+            title_args=presentation.title_args,
+            icon="memory",
+            details=presentation.details,
+            full_text=presentation.full_text,
+        )
+    )
+    assert approval is not None
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
+    with client:
+        [old] = client.get("/v1/approvals?status=pending").json()
+        assert "full_text" not in old
+        assert old["details"][0]["kind"] == "detail"
+        assert len(old["details"][0]["value"]) <= 280
+        assert old["details"][0]["value"].endswith("…")
+        [new] = client.get(
+            "/v1/approvals?status=pending",
+            headers={"X-Max-Capabilities": "approval-full-text"},
+        ).json()
+        assert new["full_text"] == [{"label": "Text", "value": long_text, "sensitive": False}]
+        assert new["details"] == old["details"]
 
 
 def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
