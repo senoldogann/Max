@@ -325,6 +325,10 @@ private struct ProfileSheetAvatar: View {
     let chatSession: ChatSession?
 
     var body: some View {
-        AvatarView(state: chatSession?.avatarState ?? .sleeping, size: MaxTheme.Spacing.avatarSize) { _ in }
+        AvatarView(
+            state: chatSession?.avatarState ?? .sleeping, size: MaxTheme.Spacing.avatarSize
+        ) { state in
+            chatSession?.reactionFinished(state)
+        }
     }
 }

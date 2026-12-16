@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The two capsule buttons of `docs/design.md`: a filled one for the one main
-/// action of a screen or sheet, and a muted one for everything beside it.
+/// The two capsule buttons of `docs/design.md`: prominent glass tinted
+/// with the accent for the one main action of a screen or sheet, and
+/// plain glass for everything beside it.
 /// Both are at least 44 pt tall, with the label in the `namePill` style; they
 /// dim while pressed and while disabled. A caller that wants equal-width
 /// buttons gives each label `.frame(maxWidth: .infinity)`.
@@ -16,7 +17,7 @@ public struct MaxPrimaryCapsuleStyle: ButtonStyle {
     }
 }
 
-/// Every other action: `textPrimary` on `surfaceMuted`.
+/// Every other action: `textPrimary` on plain glass.
 public struct MaxSecondaryCapsuleStyle: ButtonStyle {
     public init() {}
 
@@ -24,7 +25,7 @@ public struct MaxSecondaryCapsuleStyle: ButtonStyle {
         MaxCapsule(
             label: configuration.label,
             ink: MaxTheme.ColorToken.textPrimary.color,
-            fill: MaxTheme.ColorToken.surfaceMuted.color,
+            tint: nil,
             isPressed: configuration.isPressed
         )
     }
@@ -38,7 +39,7 @@ private struct MaxPrimaryCapsule: View {
         MaxCapsule(
             label: configuration.label,
             ink: Color(pair: appearance.tokens.onAccent),
-            fill: Color(pair: appearance.tokens.accent),
+            tint: Color(pair: appearance.tokens.accent),
             isPressed: configuration.isPressed
         )
     }
@@ -47,7 +48,8 @@ private struct MaxPrimaryCapsule: View {
 private struct MaxCapsule: View {
     let label: ButtonStyleConfiguration.Label
     let ink: Color
-    let fill: Color
+    /// The accent of the one main action; nil for plain glass beside it.
+    let tint: Color?
     let isPressed: Bool
     @Environment(\.isEnabled) private var isEnabled
 
@@ -58,8 +60,22 @@ private struct MaxCapsule: View {
             .tint(ink)
             .padding(.horizontal, 20)
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-            .background(fill, in: Capsule())
+            .modifier(MaxCapsuleGlass(tint: tint))
             .contentShape(Capsule())
             .opacity(isPressed || !isEnabled ? 0.6 : 1)
+    }
+}
+
+/// The capsule's glass: prominent and tinted for the one main action,
+/// plain beside it, both from the shared floating-control dress.
+private struct MaxCapsuleGlass: ViewModifier {
+    let tint: Color?
+
+    func body(content: Content) -> some View {
+        if let tint {
+            content.maxProminentGlassSurface(Capsule(), tint: tint)
+        } else {
+            content.maxGlassSurface(Capsule(), fill: .surfaceMuted)
+        }
     }
 }

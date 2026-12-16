@@ -196,6 +196,22 @@ public actor MaxClient {
         try await perform(.get, path: "v1/permissions")
     }
 
+    /// Asks macOS for Calendar or Reminders access (task 440). The prompt
+    /// belongs to MaxAgent, so the engine raises it; the answer is the
+    /// grant report after the owner replies. Guarded by
+    /// `permission_request`: an older engine is never sent the route.
+    /// The wait outlasts a person reading the prompt, so this call gets
+    /// a longer timeout than a read.
+    public func requestPermission(
+        _ kind: PermissionRequestKind, engine: VersionOut
+    ) async throws -> Permissions {
+        try engine.require(.permissionRequest)
+        return try await perform(
+            .post, path: "v1/permissions/request",
+            body: PermissionRequestBody(kind: kind.rawValue), timeout: 100
+        )
+    }
+
     // MARK: - Settings
 
     /// The engine settings the Mac's Claude section edits. The route exists on

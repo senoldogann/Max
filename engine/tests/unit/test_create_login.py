@@ -44,6 +44,9 @@ class FakeActivity:
     def add_filled_host(self, host: str) -> None:
         self.hosts.append(host)
 
+    def redact(self, text: str) -> str:
+        return text
+
 
 class FakeView:
     def issued_ref(self, ref: str) -> ElementRef | None:
@@ -64,7 +67,7 @@ class FakeBrowser:
         self.fills: list[tuple[str, str]] = []
         self.fail_on: str | None = None
 
-    def view(self, run_id: str) -> FakeView:
+    def view(self, run_id: str, redact: object) -> FakeView:
         return FakeView()
 
     async def session(self) -> FakeSession:
@@ -196,9 +199,9 @@ def test_a_made_password_holds_every_class_and_reads_clean() -> None:
 def test_a_made_login_always_asks() -> None:
     target = ToolTarget(URL, "create_login")
     assert always_asks("browser_create_login", target)
-    assert tool_category("browser_create_login") == "web_browsing"
-    assert tool_category("safari_act") == "web_browsing"
-    assert tool_category("safari_read") == "web_browsing"
+    assert tool_category("browser_create_login", False) == "web_browsing"
+    assert tool_category("safari_act", False) == "web_browsing"
+    assert tool_category("safari_read", False) == "web_browsing"
 
 
 @_async

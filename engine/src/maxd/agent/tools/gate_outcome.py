@@ -6,8 +6,11 @@ can never read a neighbour check's state (task 478).
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
+from maxd.agent.tools.gate_categories import line_category
 from maxd.approvals.types import ApprovalResolution
 from maxd.desktop.protected import (
     PROTECTED_APP_BUNDLE_IDS,
@@ -16,6 +19,8 @@ from maxd.desktop.protected import (
     refused_app_message,
 )
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
+from maxd.diagnostics.current import write_line
+from maxd.diagnostics.lines import GateDecision as GateDecisionLine
 from maxd.diagnostics.lines import GateReason
 
 _MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
@@ -64,3 +69,51 @@ def hard_deny_text(tool: str, target: ToolTarget) -> str | None:
         # approve what the driver would refuse anyway (task 323 round 2).
         return refused_app_message(target.app_bundle_id)
     return None
+
+
+def write_gate_line(
+    run: RunContext, tool: str, target: ToolTarget, tainted: bool, outcome: GateOutcome
+) -> None:
+    """The sink's gate line, from what this check decided."""
+    allowed = outcome.decision.allowed
+    verdict = "asked" if outcome.asked else ("allowed" if allowed else "refused")
+    write_line(
+        GateDecisionLine(
+            run.run_id,
+            outcome.request_id,
+            tool,
+            verdict,
+            line_category(tool, target, tainted),
+            outcome.resolution,
+            outcome.reason,
+        )
+    )
+
+
+def unopened_card_outcome(
+    refusal: Literal["already_pending", "earlier_denied", "earlier_expired"], summary: str
+) -> GateOutcome:
+    """The refusal when no card opened because of another card of the run (task 424)."""
+    match refusal:
+        case "already_pending":
+            text = (
+                "Another approval card for this run is already waiting for "
+                "the owner, so this action was not shown to them and was "
+                f"not taken: {summary}. Do not retry it until that card "
+                "is decided."
+            )
+            return GateOutcome(GateDecision(False, text), reason="already_asking")
+        case "earlier_denied":
+            text = (
+                "The owner denied an earlier approval in this run, so no "
+                f"new card was shown for this action: {summary}. "
+                "Do not retry this or an equivalent action."
+            )
+            return GateOutcome(GateDecision(False, text), reason="owner")
+        case "earlier_expired":
+            text = (
+                "An earlier approval in this run expired unanswered, so "
+                f"no new card was shown for this action: {summary}. "
+                "Do not retry this or an equivalent action."
+            )
+            return GateOutcome(GateDecision(False, text), reason="expired")

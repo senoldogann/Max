@@ -161,6 +161,7 @@ final class DiagnosticsTests: XCTestCase {
             ("v1/pairing/pending/abc-123/decision", "v1/pairing/pending/{id}/decision"),
             ("v1/devices", "v1/devices"),
             ("v1/devices/abc-123", "v1/devices/{id}"),
+            ("v1/media/abc-123", "v1/media/{id}"),
         ]
         for (path, template) in cases {
             XCTAssertEqual(reportRouteTemplate(path: path), template, path)

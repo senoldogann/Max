@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 _RUN_FIELDS = (
     "id, conversation_id, status, created_at, finished_at, approval_mode, provider, "
-    "schedule_id, steered_into"
+    "schedule_id, steered_into, kind"
 )
 #: A queued run the chat queue owns: an owner message waiting its turn, or
 #: a resume run (task 333), which stores no owner message of its own.
@@ -112,8 +112,9 @@ def admit_chat_message(
             unclaimed_rows(db, conversation_id, attachment_ids)
         stamp = datetime.now(UTC).isoformat()
         inserted = db.execute(
-            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
-            " SELECT ?, id, 'queued', ?, approval_mode, ? FROM conversations WHERE id = ?",
+            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
+            " kind) SELECT ?, id, 'queued', ?, approval_mode, ?, 'chat'"
+            " FROM conversations WHERE id = ?",
             (run_id, stamp, provider, conversation_id),
         )
         if inserted.rowcount != 1:
@@ -154,8 +155,8 @@ def accept_new_chat(path: Path, title: str, text: str, provider: str) -> tuple[s
             (conversation_id, title, stamp, title_folded, title_turkish),
         )
         db.execute(
-            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
-            " VALUES (?, ?, 'queued', ?, 'ask_risky', ?)",
+            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
+            " kind) VALUES (?, ?, 'queued', ?, 'ask_risky', ?, 'chat')",
             (run_id, conversation_id, stamp, provider),
         )
         db.execute(
@@ -303,7 +304,10 @@ def finish_chat_message(
             ReplyItems(items_json, items_schema, tool_digest),
         )
         insert_terminal_event(db, run.id, data, now)
-        write_run_summary(db, run.id, reply, event.message if isinstance(event, Error) else None)
+        if run.conversation_id is not None:
+            write_run_summary(
+                db, run.id, reply, event.message if isinstance(event, Error) else None
+            )
     # The chat's own end: the one line this run gets, as on every other path,
     # and before the notify, as in try_end_run.
     write_run_end(run.id, event, run.created_at, now)
