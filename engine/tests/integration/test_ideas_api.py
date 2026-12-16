@@ -112,6 +112,11 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         assert activity["title"] == "Generate ideas"
         assert activity["title_kind"] == "prompt"  # Remains decodable by old apps.
         assert activity["engine_title_kind"] == "ideas"
+        # Task 684: the row's outcome line is the fixed reply, so it
+        # carries its copy hint and the apps localize it; the raw
+        # English stays for older clients.
+        assert activity["outcome"] == "Ideas are ready to review."
+        assert activity["outcome_kind"] == "ideas_ready"
         # The ideas conversation is an engine chat: out of the list
         # (task 565), opened by id from its Activity row.
         assert client.get("/v1/conversations").json() == []

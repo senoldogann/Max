@@ -397,3 +397,50 @@ def test_before_land_not_called_when_nothing_would_land(tmp_path: Path) -> None:
         before_land=lambda applied, ops: calls.append(1) or True,
     )
     assert calls == [] and [drop.reason for drop in outcome.applied.dropped] == ["unchanged"]
+
+
+def test_committed_write_callback_fires_for_chat_and_owner_memory_save(
+    tmp_path: Path,
+) -> None:
+    files, _, writer = _setup(tmp_path)
+    seen: list[bytes] = []
+    writer.on_committed_write(lambda snapshot: seen.append(snapshot.data))
+    outcome = writer.apply((_update(),), actor="chat", owner_messages=(), copy_keys=None)
+    assert outcome.applied.rows and seen == [outcome.snapshot.data]
+    base = files.snapshot("memory").sha256
+    saved = writer.owner_save("memory", MEMORY.replace("Helsinki", "Tampere"), base)
+    assert seen[-1] == saved.data and len(seen) == 2
+
+
+def test_committed_write_callback_skips_review_soul_and_no_rows(tmp_path: Path) -> None:
+    files, _, writer = _setup(tmp_path)
+    seen: list[bytes] = []
+    writer.on_committed_write(lambda snapshot: seen.append(snapshot.data))
+    # The review's own write must not re-trigger itself.
+    landed = writer.apply((_update(),), actor="review", owner_messages=(), copy_keys=None)
+    assert landed.applied.rows and seen == []
+    # A SOUL.md owner save is not a memory write.
+    writer.owner_save("soul", "new soul\n", files.snapshot("soul").sha256)
+    assert seen == []
+    # Nothing landed, nothing fires.
+    unchanged = Op(kind="update", key="home-city", text="Lives in Espoo.", source="said",
+                   bases=((("home-city"), line_hash("Lives in Espoo.")),))  # fmt: skip
+    outcome = writer.apply((unchanged,), actor="chat", owner_messages=(), copy_keys=None)
+    assert not outcome.applied.rows and seen == []
+
+
+def test_committed_write_callback_failure_never_fails_the_write(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from maxd.memory.files import MemorySnapshot
+
+    files, _, writer = _setup(tmp_path)
+
+    def boom(snapshot: MemorySnapshot) -> None:
+        raise RuntimeError("listener broke")
+
+    writer.on_committed_write(boom)
+    with caplog.at_level(logging.WARNING):
+        outcome = writer.apply((_update(),), actor="chat", owner_messages=(), copy_keys=None)
+    assert outcome.applied.rows and "Lives in Espoo." in files.read().memory
+    assert "memory_committed_write_callback_failed" in caplog.text

@@ -14,7 +14,9 @@ from maxd.notify.payloads import (
     MESSAGES_CODE_BODY_KEY,
     MESSAGES_READ_BODY_KEY,
     NO_PROGRESS_BODY_KEY,
+    BackgroundEvent,
     approval_payload,
+    background_payload,
     blocked_payload,
     chat_failed_payload,
     chat_finished_payload,
@@ -50,6 +52,9 @@ FINISHED_SUMMARY_LIMIT = 160
 PLAIN = PushOptions(None, None)
 #: How many recent (run, file) pairs remember their standing-file push.
 STANDING_RUNS_REMEMBERED = 64
+#: A wake-up that arrives later than this refreshes nothing the next
+#: open would not, so it expires instead of spending the silent budget.
+BACKGROUND_EXPIRY_SECONDS = 3600
 
 
 async def drain(tasks: set[asyncio.Task[None]]) -> None:
@@ -115,6 +120,13 @@ class PushNotifier:
             PushOptions(expires, approval.id),
             "approval",
         )
+        self._background(
+            "approval",
+            approval.conversation_id or approval.id,
+            conversation_id=approval.conversation_id,
+            approval_id=approval.id,
+            run_id=approval.run_id,
+        )
 
     async def secret_needed(self, request: SecretRequest) -> None:
         """Tell every device a secret card waits, until the card expires.
@@ -126,6 +138,12 @@ class PushNotifier:
         self._start(
             lambda: secret_payload(request.id, request.site, request.conversation_id),
             PushOptions(expires, request.id),
+        )
+        self._background(
+            "secret_request",
+            request.conversation_id or request.id,
+            conversation_id=request.conversation_id,
+            request_id=request.id,
         )
 
     async def help_needed(
@@ -154,6 +172,29 @@ class PushNotifier:
             )
 
     async def run_ended(
+        self,
+        record: Run,
+        event: Done | Error,
+        reply: str,
+        owner_visible: bool,
+        schedule_failures: int | None = None,
+    ) -> None:
+        """Alert per the rules below, and always wake the phone (task 407).
+
+        The wake-up is not gated on a device watching: the Mac watching
+        a run is exactly when a closed phone would otherwise open stale.
+        A chat reply names itself; every other ending is a run ending.
+        """
+        self._run_ended_alert(record, event, reply, owner_visible, schedule_failures)
+        conversation_id = record.conversation_id
+        if not owner_visible or conversation_id is None:
+            return  # A memory reflection run wakes no phone.
+        wake: BackgroundEvent = (
+            "reply" if isinstance(event, Done) and record.schedule_id is None else "run_ended"
+        )
+        self._background(wake, conversation_id, conversation_id=conversation_id, run_id=record.id)
+
+    def _run_ended_alert(
         self,
         record: Run,
         event: Done | Error,
@@ -306,6 +347,34 @@ class PushNotifier:
         schedule = self._schedules.get(record.schedule_id) if record.schedule_id else None
         prompt = prompt_excerpt(schedule.prompt) if schedule is not None else ""
         return prompt or None
+
+    def _background(
+        self,
+        event: BackgroundEvent,
+        collapse_id: str,
+        *,
+        conversation_id: str | None = None,
+        approval_id: str | None = None,
+        request_id: str | None = None,
+        run_id: str | None = None,
+    ) -> None:
+        """One silent wake-up beside the alert; ids only, short expiry.
+
+        The needs-you badge (task 334) is set by ``_deliver`` like on every
+        other push. No ``kind``: a wake-up is not an alert, so no switch
+        decides it.
+        """
+        expires = int(time.time() + BACKGROUND_EXPIRY_SECONDS)
+        self._start(
+            lambda: background_payload(
+                event,
+                conversation_id=conversation_id,
+                approval_id=approval_id,
+                request_id=request_id,
+                run_id=run_id,
+            ),
+            PushOptions(expires, collapse_id, push_type="background", priority=5),
+        )
 
     def _start(
         self,
