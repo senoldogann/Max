@@ -11,12 +11,12 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.full_text import supports_full_text
 from maxd.approvals.types import (
     ApprovalCategory,
+    ApprovalDecidedKind,
     ApprovalDetailKind,
     ApprovalIcon,
     ApprovalScope,
     ApprovalStatus,
     ApprovalTitleKey,
-    DecidedCredentialKind,
     ScopeNotOfferedError,
 )
 from maxd.diagnostics.current import request_id_of
@@ -80,7 +80,7 @@ class ApprovalOut(ResponseModel):
     #: How the decision was made (task 215): ``device_proof`` when the
     #: deciding device signed it, ``bearer`` when its token alone did.
     #: Null on rows decided before it was recorded.
-    decided_credential_kind: DecidedCredentialKind | None = None
+    decided_credential_kind: ApprovalDecidedKind | None = None
     #: The run's conversation and its display title, and the schedule when
     #: the run came from one, so the apps can say which chat or scheduled
     #: job an approval belongs to. Null on rows decided before the list

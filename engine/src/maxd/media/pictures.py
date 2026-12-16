@@ -1,8 +1,9 @@
-"""A card's picture: the model's address, or the page's own, fetched and stored.
+"""A card's picture: the model's address, the page's own, else the site's icon.
 
 The model may name ``image_url`` itself; the aria snapshots it reads carry no
 image addresses, so when it does not, the page behind the card is read for
-an Open Graph, Twitter or JSON-LD Product image (task 626). Every card
+an Open Graph, Twitter or JSON-LD Product image (task 626), else the site's
+icon (task 882). Every card
 resolves at the same time under one budget, and a failure leaves that card
 without a picture: a card never fails a reply, and no page text reaches the
 reply or the log.
@@ -21,6 +22,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
 from maxd.media.head import images_from_html
+from maxd.media.icons import default_touch_icon, icons_from_html
 from maxd.net.fetch import FetchAuthorizer, Fetched, FetchLimits, WebFetcher
 from maxd.rich_items import CardImage
 from maxd.settings import Settings
@@ -68,6 +70,16 @@ def _image_media_type(data: bytes) -> str | None:
     return None
 
 
+def _head_candidates(html: str, page_url: str) -> list[str]:
+    """The item's own pictures a page names, then the site's icons it names."""
+    return [*images_from_html(html, page_url), *icons_from_html(html, page_url)]
+
+
+def _unique(addresses: list[str]) -> list[str]:
+    """``addresses`` with repeats dropped, first place kept."""
+    return list(dict.fromkeys(addresses))
+
+
 class CardPictures:
     """Resolves a picture for each card, stores it and returns its id."""
 
@@ -112,13 +124,7 @@ class CardPictures:
         """One card's picture, or ``None`` on any failure or when the budget runs out."""
         try:
             async with asyncio.timeout(self._budget_seconds):
-                # The card's own link is fetched only to find its
-                # picture, and only when the model named none (task
-                # 626 review): with an ``image_url`` the page itself
-                # is never read, whatever the picture fetch answers.
-                if image_url:
-                    return await self._try_stored(image_url, authorize)
-                for address in await self._page_images(page_url, authorize):
+                for address in await self._candidates(page_url, image_url, authorize):
                     stored = await self._try_stored(address, authorize)
                     if stored is not None:
                         return stored
@@ -128,8 +134,29 @@ class CardPictures:
             # a full disk leaves the card as it was and never fails the reply.
             return None
 
-    async def _page_images(self, page_url: str, authorize: FetchAuthorizer) -> list[str]:
-        """The picture addresses the page names, best first.
+    async def _candidates(
+        self, page_url: str, image_url: str | None, authorize: FetchAuthorizer
+    ) -> list[str]:
+        """Every address worth trying for one card, best first (task 882).
+
+        The item's own picture, then the site's icons, then the root
+        touch icon, also tried when the page cannot be read. With an
+        ``image_url`` the page itself is never read (task 626 review).
+        """
+        root_icon = default_touch_icon(page_url)
+        fallback = [root_icon] if root_icon else []
+        if image_url:
+            return _unique([image_url, *fallback])
+        try:
+            found = await self._page_candidates(page_url, authorize)
+        except TimeoutError:
+            raise
+        except Exception:
+            found = []
+        return _unique([*found, *fallback])
+
+    async def _page_candidates(self, page_url: str, authorize: FetchAuthorizer) -> list[str]:
+        """The picture addresses the page names, then its icons, best first.
 
         A page over the byte cap still answers: the cap bounds the
         read, and the head the parser needs is at its start.
@@ -140,7 +167,7 @@ class CardPictures:
         if document_kind(fetched.media_type, fetched.body[:4096]) != "html":
             return []
         html = decode_body(fetched.body, fetched.charset)
-        return await asyncio.to_thread(images_from_html, html, fetched.url)
+        return await asyncio.to_thread(_head_candidates, html, fetched.url)
 
     async def _try_stored(self, address: str, authorize: FetchAuthorizer) -> CardImage | None:
         """One candidate's stored picture, or ``None`` when it cannot be had.

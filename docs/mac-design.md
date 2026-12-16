@@ -2,7 +2,8 @@
 
 This note is the redesign plan for the desktop app, screen by screen, against the owner's
 reference assistant app on the desktop, and it describes what `main` ships today. Steps 1–4
-(tokens and frame, chat dress, chat list panel, inspector) are built. Steps 5–10 (page frame,
+(tokens and frame, chat dress, inspector) are built; the chat list panel of step 3
+was removed again by task 856, its route and row actions moving to the command palette. Steps 5–10 (page frame,
 Feed/Ideas/Activity dress, settings card, search palette, onboarding/offline/menu bar dress,
 chat beside a page) are not built; where a section below describes one of them, it says so and
 gives the current state first.
@@ -18,13 +19,14 @@ Mac window does with it, and where the Mac needs tokens of its own.
 Today (`apps/mac/`) the window is the reference's frame: an 84 pt icon rail (avatar, Chat,
 Search, Feed, Ideas, Goals, Activity, Schedules, New chat, then Settings and a menu at the
 foot), no toolbar and no title text, the selected destination in a centered column beside the
-rail, floating Chats and status pills over the chat, the chat list as a popover panel, and a
+rail, the floating status pill over the chat, the chat list in the `⌘K` command palette
+(task 856; there is no Chats pill or panel), and a
 inspector (Activity, Approvals, Live view, Soul and Memory; 420 pt until its edge is dragged)
 that pushes the column on wide windows and overlays it below 934 pt. The chat column is at most 720 pt wide. The content
 pages carry their own `screenTitle` in the same readable column until the page frame (step 5)
 lands. Settings is still a separate `Settings` scene window with its own sidebar (below); the
-modal settings card (step 7), the command palette (step 8) and the onboarding card (step 9) do
-not exist yet, and Search opens the chat list panel on its search field. No screen gains or
+modal settings card (step 7) and the onboarding card (step 9) do
+not exist yet. No screen gains or
 loses features in this redesign; unbuilt parts stay hidden, as `docs/design.md` requires.
 
 ## Principles
@@ -61,8 +63,10 @@ bottom:
   superseding task 795). In chat the mascot is in the chat itself, so the rail
   keeps the avatar's empty space (the destinations do not move) and ⌘I; the chat column's toggle
   pill and the panel's close `x` are the visible way to the inspector. Where the avatar shows,
-  clicking it opens the avatar menu: Soul and Memory (the inspector on its Memory segment) and
-  the avatar background picker (task 854, the menu the inspector header's avatar carried before
+  clicking it opens the avatar menu: Approvals while any wait (the inspector on its
+  Approvals segment, matching the badge below), Soul and Memory (the inspector on its
+  Memory segment) and the avatar background picker (task 854, the menu the inspector
+  header's avatar carried before
   the mascot moved into the chat). The inspector itself toggles from the floating pill and ⌘I,
   which sits on a hidden button in the rail so it works from every destination. One place per thing (the
   owner's decision, task 262): on those pages, where the status pill is not visible (Feed,
@@ -80,7 +84,8 @@ bottom:
   (`⌘1`…`⌘6` for the pages in rail order, `⌘K` search, `⌘N` new chat).
 - **Badges.** Approvals waiting shows a count badge on the avatar
   on the same pages as the status dot, because approvals have no rail icon of their own; the
-  badge clears when the queue empties. In chat the status pill reads "Approval needed"
+  badge clears when the queue empties, and while it shows the avatar menu's Approvals item
+  is the way in (task 854). In chat the status pill reads "Approval needed"
   instead. No other badges.
 - **Bottom:** Settings (`settings`, opening the Settings window) and a menu (`menu`) holding
   the app version ("Max \<version\>") and Stop everything, disabled while maxd is unreachable.
@@ -165,20 +170,6 @@ The chat is the home screen and the one the reference leads with.
   replaces the mic. The transcript scrolls under it with
   the soft bottom edge effect. `Return` sends, `Shift-Return` breaks the line, as today.
 
-## Chat list panel
-
-Superseded by Search (task 856): there is no "Chats" pill; `⌘K` or the rail's search icon opens
-the command palette with recents and chat search. The panel below is being removed in slices.
-It was a floating panel (~340 pt wide, radius 24, `surface`, soft shadow)
-anchored under the pill, over the chat. It holds what the sidebar's Chats section holds today:
-a search field at the top (the same engine `query` filtering, 250 ms debounce), then the side
-chats newest first — title in `body`, one-line `textSecondary` preview, relative time on the
-right — and a New chat row pinned at the bottom. Right-click Rename opens an editor inside the
-panel (the same 1–120 character rule). `Esc` or a click outside closes the panel; opening a
-chat closes it and shows that chat. The
-caption "Chats you start show up here." stays for the empty state. The panel is a popover, not
-a column: the chat behind it does not resize.
-
 ## Inspector
 
 The inspector is a panel on the right, 420 pt until the owner drags its leading edge (a slim grip
@@ -196,7 +187,8 @@ closes it.
 Header: the name in bold with its rename pencil (opening the Memory segment), and a status line
 only when not connected, in its token color — never "Connected" (task 854). The mascot stays in
 the chat header at the chosen size; the rail avatar opens the avatar menu where it shows
-(Soul and Memory, background picker), and ⌘I toggles the panel everywhere. The header's close `x` is a plain icon, like the panel toggle. Under the header, a glass segmented control with icon
+(Approvals while any wait, Soul and Memory, background picker), and ⌘I toggles the panel
+everywhere. The header's close `x` is a plain icon, like the panel toggle. Under the header, a glass segmented control with icon
 tabs (the waiting count badged on Approvals), in this order:
 
 1. **Activity** (`list`): the schedules summary first — "N scheduled tasks", collapsible with a
@@ -282,14 +274,17 @@ macOS standard density, as a floor under today's taller rows.
 
 ## Search
 
-Today `⌘K` (or the rail's search icon) opens the command palette on its search field, which
-searches chats through the engine's `query` and lists recents before typing; it is the chat
-list's one route since task 856 removed the "Chats" pill. The target
-(step 8) is a floating command palette centered over the window: a search field, then
-"Recents" rows (icon, title, gray snippet, time), searching chats through the same `query` and
-matching goals, schedules, settings sections and destinations locally. `↑`/`↓` move, `Return`
-opens, `Esc` closes. Until the local matches exist, the palette searches chats only and says so
-in its footer; it does not show dead rows.
+`⌘K` (or the rail's search icon) opens the command palette: a floating card centered over
+the window with a search field, then "Recents" rows (icon, title, gray snippet, time)
+before typing, or the chats the engine's `query` matched, ranked title first. It is the
+chat list's one route since task 856 removed the "Chats" pill and panel. Recents cap at
+eight and results at twelve; while the cap hides chats, a "Show all chats" row under the
+list lifts it in place, reachable with the arrows and `Return` like any row. A row's
+context menu and VoiceOver actions rename (the panel's inline editor, 1–120 characters),
+pin and delete (the shared confirmation naming the chat) — the panel's row actions, moved.
+`↑`/`↓` move, `Return` opens, `Esc` or a click on the scrim closes. The target (step 8)
+also matches goals, schedules, settings sections and destinations locally; until those
+exist, the palette searches chats only and says so in its footer, with no dead rows.
 
 ## Quick Ask and the live viewer
 
@@ -406,10 +401,9 @@ Dark mode follows the appearance setting with the existing dark pairs. The Mac t
 | `Spacing.composerHeight` | 64 | composer pill |
 | `Spacing.macRowMinHeight` | 28 | Mac content-page list rows, minimum height |
 | `Radius.bubbleMac` | 18 | Mac owner bubble (iOS keeps 22) |
-| `Radius.panel` | 24 | chat list panel, grouped cards (existing `card`) |
+| `Radius.panel` | 24 | command palette, grouped cards (existing `card`) |
 | `Radius.modal` | 28 | settings and onboarding cards |
 | `Spacing.macStatusPillMaxWidth` | 320 | status pill cap, middle-truncated (iPhone 240) |
-| `Spacing.chatListPanelMin/MaxHeight` | 200 / 440 | chat list panel fits its rows |
 | `Spacing.railAvatarMinSize` | 44 | rail avatar floor under the 56 cap |
 | `Spacing.macTranscriptTopInset` | 60 | first transcript row clears the floating pills |
 | `Radius.composerMax` | 24 | composer corners cap as the draft grows |
@@ -434,9 +428,8 @@ use until steps 5 and 7 land; the scrim token is in use behind the overlay inspe
 Components: `AvatarView`, `Composer` (the 64 pt pill height and shadow on the Mac),
 `MessageBubble` (radius and text style as parameters), the MaxKit screens and sessions, and
 `AppearanceSettings` tokens. The Mac components, each in its own file under the 400-line rule:
-`MacRail`, `MacFloatingPill` (Chats and status), and `MacInspector` with
-its segment views. `MacPageFrame` (title, column, ellipsis), `MacSettingsCard` and
-`MacCommandPalette` do not exist yet (steps 5, 7 and 8). `MacRootView` is the frame that
+`MacRail`, `MacFloatingPill` (status), `MacCommandPalette`, `MacPageFrame` (title, column,
+ellipsis), `MacSettingsCard`, and `MacInspector` with its segment views. `MacRootView` is the frame that
 composes rail, column and inspector; `Destination` and `InspectorPanel` carry their cases,
 including `InspectorPanel.activity`.
 
@@ -450,7 +443,7 @@ check t3 runs). A task is not done on a green build alone; the screenshot is the
 The screenshot evidence is the screen tour (`apps/uitests/mac/MaxMacTourUITests.swift`, run by
 `apps/scripts/mac-screen-tour.sh`): one PNG per stop, light and dark, English and Turkish,
 uploaded by CI as the `mac-screen-tour` artifact. Its stops are onboarding, chat with history,
-the Chats panel, a pending approval card, the four inspector segments, Activity, Feed, Ideas,
+the command palette, a pending approval card, the four inspector segments, Activity, Feed, Ideas,
 Goals, Schedules, Settings (Devices, Permissions, Appearance) and the menu bar panel. There is
 no offline or not-running stop yet, so step 9's offline state has no tour evidence. In CI the
 tour runs with `continue-on-error`: it walks the app and saves the evidence, and the findings
@@ -463,8 +456,8 @@ pass/fail checks in `apps.yml`.
    screenshot: chat in the new frame, light and dark.
 2. **Chat dress — built.** Bubble radius and text style, composer pill, hover actions, date separators
    in the column. UI test: send and hover-copy; screenshot: long transcript with cards.
-3. **Chat list panel — built.** The Chats pill, panel, search, rename. UI test: open, search, rename,
-   open a chat; screenshot: panel over chat.
+3. **Chat list panel — built, then removed (task 856).** The Chats pill and panel are gone;
+   the command palette (step 8) is the chat list's one route, row actions included.
 4. **Inspector — built.** Header, segments (activity with schedules summary, approvals, live, soul and
    memory), push/overlay widths, badges. UI test: segment switching, approval decision,
    notification open; screenshot: each segment.
@@ -474,7 +467,8 @@ pass/fail checks in `apps.yml`.
    generate, activity row opens its chat; screenshot: all three.
 7. **Settings card — not built.** Modal, section list, grouped cards, Appearance dress. UI test: `⌘,`
    opens, mode and theme change recolor the window, `Esc` closes; screenshot: each section.
-8. **Search palette — not built.** `⌘K`, recents, chat search. UI test: keyboard open, filter, return
+8. **Search palette — built for chats.** `⌘K`, recents, chat search, row rename/pin/delete,
+   "Show all chats" past the cap; local matches not built. UI test: keyboard open, filter, return
    opens the chat; screenshot: palette with results.
 9. **Onboarding, offline, menu bar dress — not built.** Cards and panel restyle, states unchanged. UI
    test: onboarding step states, offline retry, menu bar stop flow; screenshot: each state.
@@ -487,7 +481,7 @@ Decided: the lead took all eight on the recommended option, under owner delegati
 (2026-12-14). The recommended option is first in each.
 
 1. **Rail replaces the sidebar** (recommended) vs. a collapsible sidebar beside the rail. The
-   reference has no sidebar; the chat list panel covers what the sidebar did.
+   reference has no sidebar; the command palette covers what the sidebar did (task 856).
 2. **Settings as a modal card** (recommended) vs. keeping the separate Settings window. The
    card matches the reference and keeps `⌘,` in the window the owner is looking at.
 3. **Inspector pushes on wide windows, overlays when narrow** (recommended) vs. always overlay.

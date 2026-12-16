@@ -139,7 +139,8 @@ class Policy:
     #: read from a gate snapshot row, which checks rules separately.
     site_rules: tuple[SiteRule, ...] = ()
     #: Never ask mode (task 830): stored on the policy row and read in
-    #: the same snapshot as the choices. The gate does not read it yet.
+    #: the same snapshot as the choices, so no decision mixes a stale
+    #: mode with fresh categories.
     never_ask: bool = False
 
     def choice_for(self, category: CategoryId) -> StoredChoice:
@@ -166,17 +167,36 @@ def effective_result(
 
 
 def gate_result(
-    category: CategoryId, choice: StoredChoice, mode: ApprovalMode, tainted: bool
+    category: CategoryId,
+    choice: StoredChoice,
+    mode: ApprovalMode,
+    tainted: bool,
+    never_ask: bool = False,
 ) -> EffectiveResult:
     """What the gate does for one category in a run: the policy's effect,
     raised from Allow to Ask where a tainted conversation must ask.
 
-    Taint never weakens a result: Block and Ask stay as they are.
+    Taint never weakens a result. Never ask (task 830) turns Ask
+    into Allow; Block/corrupt still block. ``effective_result``
+    never sees the mode.
     """
     result = effective_result(category, choice, mode)
+    if result == "block":
+        return result
+    if never_ask:
+        return "allow"
     if tainted and result == "allow" and category in _TAINT_ASKS:
         return "ask"
     return result
+
+
+def policy_never_ask(connection: sqlite3.Connection) -> bool:
+    """Whether Never ask is on, in the caller's transaction (task
+    830); an unreadable policy never reads as on."""
+    try:
+        return _read(connection).never_ask
+    except PolicyCorruptError:
+        return False
 
 
 def policy_blocks(connection: sqlite3.Connection, categories: Iterable[CategoryId]) -> bool:

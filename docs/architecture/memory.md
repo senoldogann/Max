@@ -87,7 +87,7 @@
   end in one atomic replace under one lock, after the checks; backups keep the ten latest copies
   per file plus the newest copy of each of the last seven local days, taken under the write lock before a
   review, a tidy, an owner save or an op that normalizes a line. An `IDENTITY.md` or `SOUL.md` write asks in every
-  mode, Full Auto included (owner's decision), and is refused before approval when its diff does not fit the
+  mode, Full Auto included (owner's decision), except while Never ask is on ([never-ask.md](../never-ask.md)), and is refused before approval when its diff does not fit the
   card in full; an approved write also sends an `identity_changed` or `soul_changed` push with a fixed title
   and none of the file's text. A lesson goes to `MEMORY.md`, never `IDENTITY.md` or `SOUL.md`.
 - **Budget and recall.** The prompt copy of `MEMORY.md` is capped at 16 KiB: over it, the first 75% and last

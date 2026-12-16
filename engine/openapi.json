@@ -2852,7 +2852,7 @@
     "/v1/policy/never-ask": {
       "patch": {
         "summary": "Patch Never Ask",
-        "description": "Move the Never ask switch (task 830). On needs the device\nproof a loosening takes; off is tightening and instant. The\ngate does not read the mode yet, so this changes no decision.",
+        "description": "Move the Never ask switch (task 830). On needs the device\nproof a loosening takes and resolves every pending card as\nallowed; off is tightening and instant.",
         "operationId": "patch_never_ask_v1_policy_never_ask_patch",
         "requestBody": {
           "content": {
@@ -4727,6 +4727,14 @@
           "run_commands"
         ]
       },
+      "ApprovalDecidedKind": {
+        "type": "string",
+        "enum": [
+          "bearer",
+          "device_proof",
+          "never_ask"
+        ]
+      },
       "ApprovalDetailEvent": {
         "properties": {
           "label": {
@@ -4899,7 +4907,7 @@
           "decided_credential_kind": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/DecidedCredentialKind"
+                "$ref": "#/components/schemas/ApprovalDecidedKind"
               },
               {
                 "type": "null"
@@ -7682,10 +7690,13 @@
             "default": ""
           },
           "to": {
-            "type": "string",
-            "maxLength": 240,
-            "title": "To",
-            "default": ""
+            "items": {
+              "type": "string",
+              "maxLength": 240
+            },
+            "type": "array",
+            "maxItems": 1,
+            "title": "To"
           },
           "preview": {
             "type": "string",
@@ -7704,7 +7715,7 @@
           "preview"
         ],
         "title": "MessageDraftItem",
-        "description": "One entry of the stored array: an iMessage draft Max saved (task 866).\n\nThe card shows the recipient and the start of Max's own text; Send\nsends through the gated ``messages_send`` path, Edit changes the\ntext, and Discard closes the draft without sending."
+        "description": "One entry of the stored array: an iMessage draft Max saved (task 866).\n\nThe card shows the recipient and the start of Max's own text. ``to``\nis a list holding the one recipient: every shipped app decodes the\n``to`` key of any item as a list of strings, as ``mail_draft`` sends\nit, so a string there failed the whole history (task 883)."
       },
       "MessageFailureOut": {
         "properties": {

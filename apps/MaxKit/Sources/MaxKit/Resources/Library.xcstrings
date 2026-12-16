@@ -11,12 +11,32 @@
         }
       }
     },
+    "Files" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosyalar"
+          }
+        }
+      }
+    },
     "Files and photos from your chats show up here." : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbetlerindeki dosya ve fotoğraflar burada görünür."
+          }
+        }
+      }
+    },
+    "Go to chat" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbete git"
           }
         }
       }
@@ -37,6 +57,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max yaptı"
+          }
+        }
+      }
+    },
+    "Media" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medya"
+          }
+        }
+      }
+    },
+    "No files yet" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz dosya yok"
+          }
+        }
+      }
+    },
+    "No media yet" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz medya yok"
           }
         }
       }

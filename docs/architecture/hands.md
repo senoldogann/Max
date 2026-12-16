@@ -5,6 +5,10 @@ engine-side), the file tools (task 322), conversation taint for its current sour
 the `run_commands` category (task 320), `apple_script` (task 324) and a tainted `web_fetch` asking as a send (task
 358), which have landed. The shell uses the shared conversation taint and Run commands policy (task 687).
 
+Every "asks in every mode", "always asks" or "even in full_auto" on this page has one exception: while
+[Never ask](../never-ask.md) is on (task 830, the owner's decision), the ask runs as Allow with no card; a
+Block still refuses and an earlier owner Deny in the run still sticks.
+
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
 tools. Each is a thin adapter over pure policy, and each goes through Max's own approval gate.

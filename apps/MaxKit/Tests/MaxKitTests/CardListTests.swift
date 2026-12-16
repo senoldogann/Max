@@ -107,6 +107,7 @@ final class CardListTests: XCTestCase {
             price: "",
             url: URL(string: "https://shop.example/3")!
         )
-        XCTAssertEqual(card.initial, "N")
+        // Task 882: no letter; a card with no price draws the link icon.
+        XCTAssertEqual(card.kind, .link)
     }
 }

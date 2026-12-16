@@ -504,7 +504,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
         ),
     ),
     _slot("approvals", "[].title_key", _TITLE_KEYS),
-    _slot("approvals", "[].decided_credential_kind", ("bearer", "device_proof")),
+    _slot("approvals", "[].decided_credential_kind", ("bearer", "device_proof", "never_ask")),
     _slot("conversations", "[].origin", ("chat", "scheduled")),
     _slot("conversations", "[].title_kind", ("literal", "ideas", "memory_tidy")),
     _slot("conversations", "[].preview_kind", _TEXT_KINDS),
