@@ -321,7 +321,8 @@ Permissions rows keep their honesty: Max reads macOS grants without changing the
 rows show the status and an "Open System Settings" action rather than a fake dropdown.
 Appearance keeps its live chat preview beside the form, moving into the form when the window is
 narrow; the choices are the per-device `AppearanceSettings`, and the whole window, rail and
-inspector recolor together. Devices lists paired devices as grouped rows with proof state and
+inspector recolor together. Message bubbles (Mine only, All, None; task 805) is a row of that form
+with its segmented control in the trailing slot, and changing it restyles the open chat at once. Devices lists paired devices as grouped rows with proof state and
 their actions in a trailing `ellipsis` menu; pairing keeps its current flow. Dictation is the
 language choice; Setup is the onboarding checklist as a pane.
 

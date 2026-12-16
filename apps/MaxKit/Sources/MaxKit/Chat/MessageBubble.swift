@@ -16,26 +16,26 @@ import SwiftUI
 /// part at once.
 public struct MessageBubble: View {
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @State private var popped = false
     /// How many parts a live arrival has shown so far.
     @State private var visibleParts = 1
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
-    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+    @Environment(AppearanceSettingsStore.self) var appearance: AppearanceSettingsStore?
     /// The pointer is over the bubble, or over its hover actions: either
     /// keeps the actions shown, so crossing the gap to a button never
     /// hides it under the pointer.
-    @State private var bubbleHovered = false
-    @State private var actionsHovered = false
+    @State var bubbleHovered = false
+    @State var actionsHovered = false
     /// The iPhone reveal: a tap on a reply shows its action row
     /// (the long-press menu stays as it was); a second tap hides it.
-    @State private var actionsRevealed = false
+    @State var actionsRevealed = false
     /// Identifiers of action buttons holding keyboard focus, so tabbing
     /// to one reveals the row instead of focusing an invisible button.
-    @State private var focusedActions: Set<String> = []
+    @State var focusedActions: Set<String> = []
 
-    private let message: ChatMessage
+    let message: ChatMessage
     /// Where card pictures load from, or nil in previews.
     private let cardImages: CardImageLoader?
     /// Where attachment pictures and files load from, or nil in
@@ -59,7 +59,7 @@ public struct MessageBubble: View {
     private let onPartRevealed: (Int) -> Void
     /// The message actions: the row under a reply's text, or beside
     /// the owner's bubble on the Mac; nil for a message with none.
-    private let hoverActions: MessageHoverActions?
+    let hoverActions: MessageHoverActions?
     /// Which hover buttons show, kept as plain values for `==`: the
     /// closures in `hoverActions` are not Sendable, so the nonisolated
     /// equality may not read them.
@@ -122,13 +122,13 @@ public struct MessageBubble: View {
     }
 
     /// The reply's display parts; the owner's messages never split.
-    private var parts: [String] {
+    var parts: [String] {
         message.role.isOwner ? [message.text] : ReplyBubbleSplitter.split(message.text, budget: partBudget)
     }
 
     /// Parts on screen now: all of them, except during a live arrival,
     /// where each further part waits for its typing dots.
-    private var shownParts: Int {
+    var shownParts: Int {
         popsIn && !reduceMotion ? min(visibleParts, parts.count) : parts.count
     }
 
@@ -352,136 +352,6 @@ public struct MessageBubble: View {
         #else
             .body
         #endif
-    }
-
-    /// The plain icon actions (task 796): reply, copy, and the
-    /// `ellipsis` menu, no background plate, in the row under a reply
-    /// or beside the owner's bubble. On the Mac they show while the
-    /// pointer is over the message or the row, or while one holds
-    /// keyboard focus; on the iPhone a tap on the reply reveals them.
-    /// They stay in the accessibility tree while faded out, so
-    /// VoiceOver reaches the same actions the menu holds.
-    @ViewBuilder
-    private var messageActionsView: some View {
-        if let hoverActions {
-            let shown = shownParts == parts.count
-                && (bubbleHovered || actionsHovered || actionsRevealed
-                    || !focusedActions.isEmpty)
-            HStack(spacing: 4) {
-                if let reply = hoverActions.reply {
-                    MessageHoverButton(
-                        icon: .reply, label: localized("Reply", table: "Push"),
-                        identifier: "chat-message-hover-reply", action: reply,
-                        onFocusChange: { focusChanged("chat-message-hover-reply", $0) }
-                    )
-                }
-                if let copy = hoverActions.copy {
-                    MessageHoverButton(
-                        icon: .copy, label: localized("Copy text", table: "Chat"),
-                        identifier: "chat-message-hover-copy", action: copy,
-                        onFocusChange: { focusChanged("chat-message-hover-copy", $0) }
-                    )
-                }
-                if let menu = hoverActions.menu {
-                    Menu {
-                        menu()
-                    } label: {
-                        MessageHoverButtonLabel(icon: .more) {
-                            focusChanged("chat-message-hover-menu", $0)
-                        }
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(MaxIconButtonStyle.quiet)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .accessibilityLabel(Text(localized("Message actions", table: "Chat")))
-                    .accessibilityIdentifier("chat-message-hover-menu")
-                }
-            }
-            .opacity(shown ? 1 : 0)
-            .allowsHitTesting(shown)
-            .animation(
-                reduceMotion ? nil : .easeOut(duration: 0.15), value: shown
-            )
-            .onHover { actionsHovered = $0 }
-        }
-    }
-
-    /// The owner's actions beside the bubble, as before task 796: the
-    /// same row, overlaid on the column's empty side instead of
-    /// reserving a row under the bubble. The padding on the bubble's
-    /// side bridges the gap, so the pointer stays inside this frame
-    /// on its way to a button.
-    @ViewBuilder
-    private var ownerActionsView: some View {
-        if message.role.isOwner, let hoverActions {
-            messageActionsView
-                .padding(.trailing, 4)
-                .offset(x: -ownerActionsWidth(hoverActions))
-        }
-    }
-
-    /// How far the owner's actions sit from the bubble's edge: their
-    /// own width (one target per button, 4 pt apart, 4 pt of bridging
-    /// padding), outward from the bubble.
-    private func ownerActionsWidth(_ actions: MessageHoverActions) -> CGFloat {
-        let buttons = (actions.reply == nil ? 0 : 1) + (actions.copy == nil ? 0 : 1)
-            + (actions.menu == nil ? 0 : 1)
-        #if os(iOS)
-            let target = MaxTheme.Spacing.minTouchTarget
-        #else
-            let target: CGFloat = 28
-        #endif
-        return CGFloat(buttons) * target + CGFloat(max(buttons - 1, 0)) * 4 + 4
-    }
-
-    private func focusChanged(_ identifier: String, _ focused: Bool) {
-        if focused {
-            focusedActions.insert(identifier)
-        } else {
-            focusedActions.remove(identifier)
-        }
-    }
-
-    /// The owner's bubble color; the assistant has no bubble.
-    private var backgroundColor: Color {
-        Color(pair: appearance.tokens.userBubble)
-    }
-
-    private var foregroundColor: Color {
-        message.role.isOwner
-            ? Color(pair: appearance.tokens.onUserBubble)
-            : MaxTheme.TextStyle.body.colorToken.color
-    }
-
-    /// Links take the chat theme's accent, except on the owner's bubble,
-    /// where the bubble's own text color is the readable one.
-    private var linkColor: Color {
-        message.role.isOwner
-            ? Color(pair: appearance.tokens.onUserBubble)
-            : Color(pair: appearance.tokens.accent)
-    }
-
-    /// VoiceOver says who spoke before it reads the text. A reply is read
-    /// without its Markdown marks, and a table row by row with each cell's
-    /// column, from the same cache as the rendering.
-    private var spokenText: String {
-        if message.text.isEmpty {
-            return ""
-        }
-        let spoken: String
-        if message.role.isOwner, let quote = message.replyQuote {
-            spoken = String(
-                localized: "You, replying to \(replyQuoteSpokenTitle(quote)): \(message.text)", table: "Chat", bundle: .module
-            )
-        } else {
-            spoken = message.role.isOwner
-                ? String(localized: "You: \(message.text)", table: "Chat", bundle: .module)
-                : MarkdownRenderCache.spokenText(for: message.text)
-        }
-        guard let location = message.location else { return spoken }
-        let chip = String(localized: "Approximate location", bundle: .module)
-        return "\(spoken). \(chip): \(location.chipText)"
     }
 
 }

@@ -2,9 +2,10 @@ import SwiftUI
 
 /// Settings: Appearance, the same screen on iOS and the Mac.
 ///
-/// A live preview of the chat, then the chat theme swatches, the avatar's
-/// size and background, and the mode. Every control writes the one
-/// `AppearanceSettingsStore`, so the preview, the chat behind the sheet
+/// A live preview of the chat, then the chat theme swatches, the message
+/// bubble style, the avatar's size and background, and the mode. Every
+/// control writes the one `AppearanceSettingsStore`, so the preview, the
+/// chat behind the sheet
 /// and the Mac window recolor as the owner picks; nothing here keeps a
 /// local copy of a choice.
 ///
@@ -37,6 +38,50 @@ public struct AppearanceSettingsScreen: View {
         ) { swatch in
             store.settings.chatTheme = swatch
         }
+    }
+
+    /// The message bubble styles as a segmented control (task 805): the
+    /// phone stretches it the card's full width under its label, the Mac
+    /// keeps it in a form row's trailing slot at a fixed width, its
+    /// segments evenly divided with their labels centered. Each
+    /// segment keeps an `appearance-message-bubbles-<raw>` identifier,
+    /// so tests pick a style without reading its words.
+    func messageBubblesSegmented(expands: Bool) -> some View {
+        HStack(spacing: 2) {
+            ForEach(MessageBubbleStyle.allCases, id: \.self) { style in
+                Button {
+                    store.settings.messageBubbles = style
+                } label: {
+                    MaxTheme.verbatim(style.title, style: .body)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 6)
+                        .background {
+                            if store.settings.messageBubbles == style {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(MaxTheme.ColorToken.surface.color)
+                                    .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+                            }
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(style.title)
+                .accessibilityAddTraits(
+                    store.settings.messageBubbles == style ? .isSelected : []
+                )
+                .accessibilityIdentifier("appearance-message-bubbles-\(style.rawValue)")
+            }
+        }
+        .padding(2)
+        .frame(width: expands ? nil : 252)
+        .background(
+            MaxTheme.ColorToken.surfaceMuted.color,
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("appearance-message-bubbles")
     }
 
     /// The avatar background swatches: System, or a disc in one swatch.
