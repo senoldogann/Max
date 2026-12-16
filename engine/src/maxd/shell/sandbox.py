@@ -42,6 +42,8 @@ cannot be denied by a profile (measured in Dot on macOS 26); the gate's
 from collections.abc import Sequence
 from pathlib import Path
 
+from maxd.files.refused import SEALED_HOME, SEALED_LIBRARY
+
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 
 #: Files in ~/.ssh that are not private keys.
@@ -109,68 +111,9 @@ _DENIED_MACH: tuple[str, ...] = (
     "com.apple.pasteboard.1",
 )
 
-#: Stores under ``~/Library`` no shell command has any use for: browser
-#: profiles (cookies and sign-ins) and the Mail and Messages stores.
-_SEALED_LIBRARY: tuple[str, ...] = (
-    "Application Support/Google/Chrome",
-    "Application Support/Chromium",
-    "Application Support/BraveSoftware",
-    "Application Support/Microsoft Edge",
-    "Application Support/Arc",
-    "Application Support/Vivaldi",
-    "Application Support/Opera",
-    "Application Support/Firefox",
-    "Safari",
-    "Containers/com.apple.Safari",
-    "Mail",
-    "Containers/com.apple.mail",
-    "Group Containers/group.com.apple.mail",
-    "Messages",
-    "Containers/com.apple.MobileSMS",
-    "Group Containers/group.com.apple.messages",
-)
-
-
-#: Credential stores under home no shell command has any use for
-#: (review-424): cloud, netrc, npm, GitHub CLI and GnuPG credentials,
-#: sealed like the keychains directory; then Docker and Kubernetes
-#: configs, git's plain-text credential store, the 1Password CLI,
-#: gcloud, PyPI and Cargo registry tokens (task 589); then OpenAI Codex,
-#: GitHub Copilot, Terraform, Azure, Vault, Postgres, RubyGems, Hub,
-#: Yarn and Maven credentials (review-531-r1); then OpenCode, configstore
-#: (npm tools), Cloudflare Wrangler, rclone and s3cmd (review-531-r2). Best-effort: shell
-#: histories and per-project ``.env`` files cannot be sealed outright.
-_SEALED_HOME: tuple[str, ...] = (
-    ".aws",
-    ".netrc",
-    ".npmrc",
-    ".config/gh",
-    ".gnupg",
-    ".docker",
-    ".kube",
-    ".git-credentials",
-    ".config/op",
-    ".config/gcloud",
-    ".pypirc",
-    ".cargo/credentials.toml",
-    ".cargo/credentials",
-    ".codex/auth.json",
-    ".vault-token",
-    ".pgpass",
-    ".config/github-copilot",
-    ".terraform.d/credentials.tfrc.json",
-    ".azure",
-    ".gem/credentials",
-    ".config/hub",
-    ".yarnrc.yml",
-    ".m2/settings.xml",
-    ".local/share/opencode/auth.json",
-    ".config/configstore",
-    ".wrangler",
-    ".config/.wrangler",
-    ".config/rclone",
-    ".s3cfg",
-)
+# The sealed stores are the shared lists in ``maxd.files.refused``
+# (SEALED_HOME, SEALED_LIBRARY), so the file tools refuse every place
+# this profile seals (task 322 security review).
 
 
 def sealed_paths(home: Path, data_dir: Path) -> tuple[Path, ...]:
@@ -189,8 +132,8 @@ def sealed_paths(home: Path, data_dir: Path) -> tuple[Path, ...]:
         Path("/Applications/Max.app"),
         library / "LaunchAgents",
         library / "Keychains",
-        *(home / store for store in _SEALED_HOME),
-        *(library / store for store in _SEALED_LIBRARY),
+        *(home / store for store in SEALED_HOME),
+        *(library / store for store in SEALED_LIBRARY),
     )
     sealed: list[Path] = []
     for path in named:

@@ -51,6 +51,10 @@ class ApprovalRequestedEvent(ResponseModel):
     title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()
     icon: ApprovalIcon = "generic"
     details: list[ApprovalDetailEvent] = []  # noqa: RUF012 - pydantic copies the default
+    #: The "Always allow this site" offer, as on ApprovalOut.
+    always_allow_site: str | None = None
+    #: "Allow for this run" offered (task 392); apps send scope only then.
+    scope_offered: bool = False
 
 
 class ApprovalResolvedEvent(BaseModel):

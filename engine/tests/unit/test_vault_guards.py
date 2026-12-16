@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.vault.debug_guard import debug_enables_password_logging
 
 
@@ -131,7 +131,7 @@ def test_repr_of_a_run_never_shows_a_filled_secret() -> None:
     # Printing a RunContext or its activity — a pytest assertion, a
     # %r log line, a traceback with locals — must not show a filled
     # password (third review, item 2).
-    run = RunContext("run-1", "full_auto", None, "fixture-chat")
+    run = RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
     run.activity.add_secret("canary-password-310")
     assert "canary-password-310" not in repr(run)
     assert "canary-password-310" not in repr(run.activity)

@@ -98,7 +98,7 @@ final class CarriedChatTests: DeletedChatTestCase {
         XCTAssertFalse(left, "the chat left on an answer that never came")
         XCTAssertEqual(session.openConversationID, "A")
         await loseConnection(session)
-        try await reconnectFindingAGone(session)
+        try await reconnectFindingAGoneListingNoChat(session)
 
         XCTAssertNil(session.notice)
         XCTAssertEqual(session.draft, "")
@@ -116,7 +116,7 @@ final class CarriedChatTests: DeletedChatTestCase {
 
         XCTAssertFalse(left)
         await loseConnection(session)
-        try await reconnectFindingAGone(session)
+        try await reconnectFindingAGoneListingNoChat(session)
 
         XCTAssertEqual(session.notice, .chatDeletedElsewhere)
     }

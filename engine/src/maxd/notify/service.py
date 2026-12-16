@@ -5,6 +5,7 @@ import logging
 import time
 
 from maxd.approvals.broker import ApprovalBroker
+from maxd.live.help import HelpBroker
 from maxd.notify.live_activity_delivery import LiveActivityDelivery
 from maxd.notify.live_activity_wiring import LiveActivityWiring
 from maxd.notify.notifier import PushNotifier
@@ -24,6 +25,7 @@ from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.live_activity_tokens import LiveActivityTokenStore
+from maxd.store.push_preferences import PushPreferenceStore
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +42,7 @@ async def build_notifier(
     broker: ApprovalBroker,
     watchers: RunWatchers,
     secret_broker: SecretBroker | None = None,
+    help_broker: HelpBroker | None = None,
 ) -> PushNotifier | None:
     """Attach pushes to the broker, or return None and say why.
 
@@ -93,6 +96,8 @@ async def build_notifier(
         schedules,
         broker.timeout_seconds,
         watchers,
+        # The owner's switches (task 334): a push whose switch is off stays off.
+        PushPreferenceStore(settings.database_path),
         live_activity=wiring,
     )
     broker.notify = notifier
@@ -100,5 +105,7 @@ async def build_notifier(
         secret_broker.notify = notifier
     # Background, never awaited: a dead APNs must not delay serving.
     notifier.start_live_activity_sweep()
+    if help_broker is not None:
+        help_broker.notify = notifier
     logger.info("push_enabled")
     return notifier

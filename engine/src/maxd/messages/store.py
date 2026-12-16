@@ -129,6 +129,10 @@ class ChatDatabase:
             try:
                 connection = sqlite3.connect(base + flags, uri=True, timeout=_BUSY_SECONDS)
                 connection.execute("PRAGMA query_only = ON")
+                # Every connection Max opens sets secure_delete (task 637),
+                # this read-only one included, so no open site relies on
+                # the SQLite build's default.
+                connection.execute("PRAGMA secure_delete = ON")
                 connection.execute("SELECT 1 FROM message LIMIT 1").fetchall()
             except sqlite3.Error as error:
                 last = error

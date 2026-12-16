@@ -103,7 +103,8 @@ extension PushRegistrar {
                 do {
                     try await client.registerLiveActivityStartToken(
                         hexToken: hex,
-                        environment: pushEnvironment(isDebugBuild: isDebugBuild),
+                        environment: pushEnvironment(
+                            provisioningProfile: provisioningProfileData()),
                         engine: engine)
                     uploaded = hex
                 } catch {
@@ -146,7 +147,8 @@ extension PushRegistrar {
                 do {
                     try await client.registerLiveActivityToken(
                         runID: runID, hexToken: hex,
-                        environment: pushEnvironment(isDebugBuild: isDebugBuild),
+                        environment: pushEnvironment(
+                            provisioningProfile: provisioningProfileData()),
                         engine: engine)
                     uploaded = hex
                 } catch {

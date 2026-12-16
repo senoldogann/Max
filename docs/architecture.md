@@ -11,11 +11,17 @@ The contract is the set of these files; this index only links them:
   operations, repository layout, porting from Dot, engineering rules and build order.
 - [Guarded routes](architecture/guarded-routes.md): how a new route merges at the same API version.
 - [Browser](architecture/browser.md)
+- [Chrome history import](architecture/chrome-history.md): the separate, non-secret history
+  design beside the vault (planned).
 - [Desktop](architecture/desktop.md)
 - [Live view](architecture/live.md)
 - [Agent and approvals](architecture/agent.md): runs and the loop, the approval gate, notifications.
 - [Providers](architecture/providers.md)
 - [Schedules and ideas](architecture/schedules.md): goals and schedules, Feed and ideas.
+- [Travel](architecture/travel.md): flight search quotes from Kiwi.com, shown as cards.
 - [Memory](architecture/memory.md)
 - [Hands](architecture/hands.md): shell, files and app launch behind the gate (planned).
+- [Skills and MCP servers](architecture/skills.md): installing and running skills and MCP servers behind the gate (planned).
 - [Apps](architecture/apps.md): Mac packaging and permissions, the iOS and Mac apps.
+- [Voice](architecture/voice.md): a spoken call on the iPhone and the Mac, live and on-device lanes (planned).
+- [Device connectors](architecture/device-connectors.md): Calendar, Contacts, Reminders, Health, Home, Bluetooth and Apple Music on the owner's devices (planned).

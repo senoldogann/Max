@@ -28,8 +28,19 @@ from support.browser_upload import (
     notes_file,
     on_fill,
 )
-from support.browser_verify import make_service, ref, serve_pair, wait_attachment
+from support.browser_verify import (
+    make_service,
+    make_service_with_action_timeout,
+    ref,
+    serve_pair,
+    wait_attachment,
+)
 from support.policy_fixture import PolicyFixture
+
+#: The three timeout tests run Chromium with a short action timeout and a page
+#: that spins strictly longer than it, so the real timeout path still fires.
+ACTION_TIMEOUT_MS = 500
+SPIN_SECONDS = 1.5
 
 
 def test_a_takeover_during_a_busy_fill_gets_no_file(
@@ -46,7 +57,7 @@ def test_a_takeover_during_a_busy_fill_gets_no_file(
     async def run() -> None:
         inner_server, outer_server, outer_url = serve_pair()
         fixture = PolicyFixture(tmp_path, 5)
-        service = make_service(tmp_path)
+        service = make_service_with_action_timeout(tmp_path, ACTION_TIMEOUT_MS)
         desktop = DesktopService(NoDesktop(), monotonic)
         tools = controlled_tools(
             service, desktop, fixture.gate, home=tmp_path, data_dir=tmp_path / "data"
@@ -56,11 +67,11 @@ def test_a_takeover_during_a_busy_fill_gets_no_file(
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             view = await wait_attachment(service, ask_risky)
             page = (await service.session()).page_of(ask_risky.run_id)
             assert page is not None
-            on_fill(monkeypatch, busy_inner(7, filling), page)
+            on_fill(monkeypatch, busy_inner(SPIN_SECONDS, filling), page)
             asking = await approved_upload(
                 fixture,
                 tools.call(
@@ -98,17 +109,17 @@ def test_a_blocking_change_listener_says_the_page_may_have_the_files(
     async def run() -> None:
         inner_server, outer_server, outer_url = serve_pair()
         fixture = PolicyFixture(tmp_path, 5)
-        service = make_service(tmp_path)
+        service = make_service_with_action_timeout(tmp_path, ACTION_TIMEOUT_MS)
         files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
         notes = notes_file(tmp_path)
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             view = await wait_attachment(service, ask_risky)
             page = (await service.session()).page_of(ask_risky.run_id)
             assert page is not None
-            on_fill(monkeypatch, blocking_change(7), page)
+            on_fill(monkeypatch, blocking_change(SPIN_SECONDS), page)
             asking = await approved_upload(
                 fixture,
                 files.upload(
@@ -146,7 +157,7 @@ def test_a_blocking_change_on_the_chooser_says_the_page_may_have_the_files(
         refusal: UploadRefusal,
         detached: bool = False,
     ) -> None:
-        await blocking_change(7)(page)
+        await blocking_change(SPIN_SECONDS)(page)
         await original_answer(self, run_id, chooser, files, page, refusal, detached)
 
     monkeypatch.setattr(RunFiles, "answer", blocking_answer)
@@ -154,20 +165,20 @@ def test_a_blocking_change_on_the_chooser_says_the_page_may_have_the_files(
     async def run() -> None:
         inner_server, outer_server, outer_url = serve_pair()
         fixture = PolicyFixture(tmp_path, 5)
-        service = make_service(tmp_path)
+        service = make_service_with_action_timeout(tmp_path, ACTION_TIMEOUT_MS)
         files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
         notes = notes_file(tmp_path)
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             await wait_attachment(service, ask_risky)
             page = (await service.session()).page_of(ask_risky.run_id)
             assert page is not None
             inner = await inner_frame(page)
             await inner.evaluate("document.querySelector('input[type=file]').click()")
             async with asyncio.timeout(10):
-                while service.view(ask_risky.run_id).chooser() is None:
+                while service.view(ask_risky.run_id, str).chooser() is None:
                     await asyncio.sleep(0.05)
             asking = await approved_upload(
                 fixture, files.upload(ask_risky, {"files": [str(notes)]})
@@ -222,7 +233,7 @@ async def _takeover_during_the_first_step(
     try:
         ask_risky = fixture.run("ask_risky")
         await service.session()
-        await service.view(ask_risky.run_id).navigate(outer_url + "/")
+        await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
         view = await wait_attachment(service, ask_risky)
         page = (await service.session()).page_of(ask_risky.run_id)
         assert page is not None
@@ -231,7 +242,7 @@ async def _takeover_during_the_first_step(
             inner = await inner_frame(page)
             await inner.evaluate("document.querySelector('input[type=file]').click()")
             async with asyncio.timeout(10):
-                while service.view(ask_risky.run_id).chooser() is None:
+                while service.view(ask_risky.run_id, str).chooser() is None:
                     await asyncio.sleep(0.05)
             arguments: JsonObject = {"files": [str(notes)]}
         else:
@@ -304,7 +315,7 @@ def test_an_input_replaced_during_the_fill_is_not_a_success(
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             view = await wait_attachment(service, ask_risky)
             page = (await service.session()).page_of(ask_risky.run_id)
             assert page is not None

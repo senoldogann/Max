@@ -26,3 +26,12 @@ the API version bumped past the baseline's, and an unclassified
 difference fails until the classifier learns it, with a rule and a
 test. Only tagged builds are a supported pair. What the gate cannot
 see is listed in the docstring of `tests/support/api_compat.py`.
+
+One narrow exception (task 561): `accepted-contract-exceptions.json`
+lists breaking differences the lead accepted against one named tag,
+because that tag's own build already decodes the new value without
+failing the row. Each entry names one difference exactly (tag, pair,
+the gate's detail line) with a reason naming the task and the tag-side
+proof (file:line). It never excuses an unclassified difference or one
+against another tag, and an entry the gate no longer reports fails
+until it is dropped (`tests/support/api_compat_exceptions.py`).
