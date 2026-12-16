@@ -1,9 +1,9 @@
 # Hands: shell, files and apps (planned)
 
 Everything on this page is **planned** (tasks 316 and 322), except app opening (task 323), the shell tools (task
-321, engine-side), conversation taint for its current sources and memory writes (task 319) and the `run_commands`
-category (task 320), which have landed. The shell uses the shared conversation taint and Run commands
-policy (task 687).
+321, engine-side), conversation taint for its current sources and memory writes (task 319), the `run_commands`
+category (task 320) and `apple_script` (task 324), which have landed. The shell uses the shared conversation taint
+and Run commands policy (task 687).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -379,15 +379,21 @@ blocks the whole shell.
 
 The engine has a dormant PTY transport, with non-inheritable descriptors, nonblocking master I/O and a
 16 KiB limit per operation. It retains no buffer, starts no child, and has no API or agent tool. A private
-session binds it to one live run and closes its descriptors before one shared stop callback; a caller
-cancelling its wait does not cancel cleanup. The callback still needs a bounded native stop and reap.
+session binds it to one live run and stops new I/O before one shared cleanup task; a caller cancelling
+its wait does not cancel cleanup. The transport closes after stop so a hangup cannot preempt the
+helper's wait for its child.
 
 The bundled MaxShellHelper has an opt-in controlling-terminal mode for a new session with terminal stdio;
 it refuses to run without the fixed sandbox executable and keeps the existing responsibility-disclaimed
-spawn path. The engine does not call this mode yet. A later slice must keep the existing sandbox,
-Run commands gate and persisted conversation taint. Before the agent can use it, verify device-side
-isolation, output masking, own-run access and process cleanup on a supported Mac. There is no network
-or new permission in these slices.
+spawn path. An unregistered fixture exercises the gate and this host path with only the fixed local
+echo program. It persists taint before requesting Run commands approval, rechecks approval at launch
+and uses the no-network sandbox. After a controlled stop the helper must reap its child; escalation to
+killing the helper alone reports unverified child cleanup. General command launch and model-facing I/O
+remain out of scope until device-side isolation, output masking, and whole-session cleanup are proven.
+
+A separate unregistered output adapter converts terminal bytes to inert text. It drops terminal control
+sequences across reads, masks supplied known secrets before clipping the head/tail window, then uses the
+existing untrusted-output fence. It does not expose a live terminal or identify unknown secrets.
 
 ## File tools (task 322)
 
@@ -455,9 +461,28 @@ tries on macOS 26 (task 314).
 
 ## `apple_script` (task 324, landed)
 
+One tool runs AppleScript or JavaScript for Automation through `/usr/bin/osascript`, ported from Dot
+(github.com/senoldogann/Dot at f220a1e, `src/dotagent/tools/apple.py` and `src/dotagent/desktop/script.py`) and
+adapted to Max's gate. The prompt prefers it for Notes, Reminders, Mail, Music, Finder and System Events;
+Calendar stays on EventKit (`calendar_events`), which reads without driving the app.
+
+- **Gate.** A script is arbitrary code that can also send and delete, so the call falls under `run_commands`
+  (primary), `send` and `delete` together: a Block on any of them refuses it with no card, an explicit Ask
+  on any asks, it asks in Ask Risky, and while the conversation is tainted it asks in every mode, Full Auto
+  and an explicit Allow on `run_commands` included (`gate_result`, task 320). A clean Full Auto chat runs
+  it without a card; there is no always-ask. The approval card shows the language and the whole script,
+  visibly exact and chunked like a shell command, names Send and Delete as also governing it, and the audit
+  row stores it whole; the script is capped at 4,000 characters so the card always fits it. Sending mail
+  through a script is governed by the Send category and that card; `mail_draft` stays draft-only.
+- **Taint.** The result is another app's text, so it taints the conversation. The tool is `conditional` in
+  `TOOL_TRUST` and marks after the gate allows and before osascript starts, so the gate reads the taint the
+  conversation already had rather than this call's own mark, and no result enters unmarked; if the mark
+  cannot be stored the script does not run.
 - **Run.** osascript is exec'd directly, never through a shell, the script as one `-e` argument, in its own
-  session so a timeout (30 s, synchronous, covering the output drain and the process wait together) or a
-  stopped run kills the whole group. It is not sandboxed and not disclaimed like the shell: driving other
+  session, and every exit — clean, timeout (30 s, synchronous, covering the output drain and the process
+  wait together) or a stopped run — promptly SIGKILLs the whole group (pgid = the session leader's pid):
+  a backgrounded `do shell script` grandchild is not the owner's to keep, since the call is synchronous
+  and nothing tracks it. It is not sandboxed and not disclaimed like the shell: driving other
   apps is the point, so it holds MaxAgent's grants. Its environment is the shell tools' filtered one
   (`MAX_*` and secret-looking variables dropped), but that is hygiene, not a boundary: an unsandboxed
   script runs as the owner and can read the disk or other processes' arguments, so the escape is plain —
