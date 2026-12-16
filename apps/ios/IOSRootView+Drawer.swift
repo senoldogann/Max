@@ -21,6 +21,7 @@ extension IOSRootView {
             sideChats: connection.isConnected ? sideChatList?.rows ?? [] : [],
             sideChatsFailure: sideChatList?.failure,
             chatsAvailability: connection.isConnected ? .available : .unreachable,
+            needsYouCount: needsYou?.count ?? 0,
             searchText: $drawerSearchText,
             onSelect: select,
             onSearch: { text in sideChatList?.setQuery(text) },
@@ -29,7 +30,8 @@ extension IOSRootView {
             onPinSideChat: pinSideChatAction,
             onDeleteSideChat: deleteSideChat,
             onSettings: { openSettingsFromDrawer() },
-            onNewChat: { openNewChatFromDrawer() }
+            onNewChat: { openNewChatFromDrawer() },
+            onNeedsYou: openNeedsYou
         )
         .frame(width: width, alignment: .leading)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -111,7 +113,10 @@ extension IOSRootView {
         // here, before the drawer covers it (task 301).
         KeyboardDismissal.resignFirstResponder()
         isDrawerPresented = true
-        Task { await loadDrawerChats() }
+        Task {
+            await loadDrawerChats()
+            if let client = connection.client { await refreshNeedsYou(client: client) }
+        }
     }
 
     /// Loads the side chats into the list the app holds now. One load path for

@@ -29,6 +29,8 @@ struct DrawerView: View {
     /// Why the side chat list could not load or a rename failed.
     let sideChatsFailure: String?
     let chatsAvailability: DrawerChatsAvailability
+    /// How many things wait on the owner: the Needs you row's badge, absent at zero.
+    let needsYouCount: Int
     @Binding var searchText: String
     let onSelect: (String) -> Void
     let onSearch: (String) -> Void
@@ -38,6 +40,8 @@ struct DrawerView: View {
     let onDeleteSideChat: (String) -> Void
     let onSettings: () -> Void
     let onNewChat: () -> Void
+    /// Opens the Needs you list sheet.
+    let onNeedsYou: () -> Void
 
     /// The chat being renamed, and the title the alert's field holds.
     @State private var renamingID: String?
@@ -55,6 +59,7 @@ struct DrawerView: View {
         sideChats: [DrawerSideChat],
         sideChatsFailure: String?,
         chatsAvailability: DrawerChatsAvailability,
+        needsYouCount: Int,
         searchText: Binding<String>,
         onSelect: @escaping (String) -> Void,
         onSearch: @escaping (String) -> Void,
@@ -63,13 +68,15 @@ struct DrawerView: View {
         onPinSideChat: ((DrawerSideChat) -> Void)?,
         onDeleteSideChat: @escaping (String) -> Void,
         onSettings: @escaping () -> Void,
-        onNewChat: @escaping () -> Void
+        onNewChat: @escaping () -> Void,
+        onNeedsYou: @escaping () -> Void
     ) {
         self.tabs = tabs
         self.selectedID = selectedID
         self.sideChats = sideChats
         self.sideChatsFailure = sideChatsFailure
         self.chatsAvailability = chatsAvailability
+        self.needsYouCount = needsYouCount
         _searchText = searchText
         self.onSelect = onSelect
         self.onSearch = onSearch
@@ -79,6 +86,7 @@ struct DrawerView: View {
         self.onDeleteSideChat = onDeleteSideChat
         self.onSettings = onSettings
         self.onNewChat = onNewChat
+        self.onNeedsYou = onNeedsYou
     }
 
     private static let sideChatsAnchor = "side-chats"
@@ -94,6 +102,7 @@ struct DrawerView: View {
                         MaxTheme.text("Max", style: .profileName)
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityFocused($titleFocused)
+                        needsYouSection
                         tabsSection
                         sideChatsSection.id(Self.sideChatsAnchor)
                     }
@@ -136,6 +145,33 @@ struct DrawerView: View {
             MaxTheme.text("Use 1 to 120 characters.", style: .caption)
         }
         .deleteChatConfirmation(chat: $deletingChat, onDelete: onDeleteSideChat)
+    }
+
+    // MARK: - Needs you
+
+    /// The first row above the destinations: everything that waits on the
+    /// owner, with its count when there is any. Tapping opens the list sheet.
+    private var needsYouSection: some View {
+        Button(action: onNeedsYou) {
+            HStack(spacing: MaxTheme.Spacing.drawerRowSpacing) {
+                rowIcon(.bell, size: MaxTheme.Spacing.rowIconSize, color: .textPrimary)
+                MaxTheme.verbatim(NeedsYouCopy.title, style: .body)
+                Spacer(minLength: 0)
+                if needsYouCount > 0 {
+                    MaxTheme.verbatim("\(needsYouCount)", style: .caption, color: .onBadge)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 22, minHeight: 22)
+                        .background(MaxTheme.ColorToken.badgeYellow.color, in: Capsule())
+                        .accessibilityIdentifier("needs-you-count")
+                }
+            }
+            .frame(minHeight: MaxTheme.Spacing.drawerRowHeight)
+            .frame(minHeight: DrawerMetrics.rowTouchHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel([NeedsYouCopy.title, needsYouCount > 0 ? "\(needsYouCount)" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("needs-you-row")
     }
 
     // MARK: - Tabs

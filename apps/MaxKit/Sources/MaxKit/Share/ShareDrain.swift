@@ -131,8 +131,26 @@ public actor ShareDrain {
             return .blocked
         }
         for (file, id) in zip(payload.files, state.attachmentIDs) {
-            guard let data = try? inbox.data(for: file, in: payload)
+            guard let kept = try? inbox.data(for: file, in: payload)
             else { return .blocked }
+            // The sheet converts images before keeping them; this is
+            // the guard for a share kept before that landed, so a
+            // HEIC in the inbox still sends as JPEG. A picture that
+            // cannot convert is refused, never retried forever.
+            var file = file
+            var data = kept
+            if ShareFileKind.of(name: file.name, contentType: file.contentType) == .image {
+                guard let image = try? normalizedShareImage(kept)
+                else {
+                    return record(
+                        ShareRefusal(code: .unsupportedType, retryable: false),
+                        state: state, payload: payload
+                    )
+                }
+                file.name = shareImageName(file.name, isJPEG: image.isJPEG)
+                file.contentType = image.contentType
+                data = image.data
+            }
             do {
                 try await calls.upload(id, state.conversationID, file, data)
             } catch {
@@ -173,6 +191,13 @@ public actor ShareDrain {
         default:
             return .deferred
         }
+        return record(refusal, state: state, payload: payload)
+    }
+
+    /// Keeps a refusal with the payload and skips the share.
+    private func record(
+        _ refusal: ShareRefusal, state: ShareDrainState, payload: SharePayload
+    ) -> Outcome {
         var refused = state
         refused.refusal = refusal
         // A failed write just refuses again next drain.

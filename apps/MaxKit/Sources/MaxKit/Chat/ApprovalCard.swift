@@ -22,13 +22,15 @@ import SwiftUI
 /// it never offers to allow it.
 public struct ApprovalCard: View {
     private let approval: ChatApproval
-    private let onDecide: (Bool) -> Void
+    private let onDecide: (Bool, ApprovalScope?) -> Void
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
 
-    public init(approval: ChatApproval, onDecide: @escaping (Bool) -> Void) {
+    public init(
+        approval: ChatApproval, onDecide: @escaping (Bool, ApprovalScope?) -> Void
+    ) {
         self.approval = approval
         self.onDecide = onDecide
     }
@@ -173,22 +175,38 @@ public struct ApprovalCard: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: 8) {
-            Button {
-                onDecide(false)
-            } label: {
-                MaxTheme.text(localized("Deny", table: "Chat"), style: .body, color: .textPrimary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    onDecide(false, nil)
+                } label: {
+                    MaxTheme.text(localized("Deny", table: "Chat"), style: .body, color: .textPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(approval.isDeciding)
+                .accessibilityIdentifier("approval-card-deny")
+                ChatCardButton(title: localized("Allow", table: "Shared"), fill: .link, ink: nil) {
+                    onDecide(true, approval.scopeOffered ? .once : nil)
+                }
+                .disabled(approval.isDeciding || !offersAllow)
+                .accessibilityIdentifier("approval-card-allow")
             }
-            .buttonStyle(.plain)
-            .disabled(approval.isDeciding)
-            .accessibilityIdentifier("approval-card-deny")
-            ChatCardButton(title: localized("Allow", table: "Shared"), fill: .link, ink: nil) {
-                onDecide(true)
+            // The run grant (task 392): only where the engine offered it,
+            // quieter than Allow, never the accent.
+            if approval.scopeOffered {
+                ChatCardButton(
+                    title: localized("Allow for this run", table: "Chat"),
+                    fill: .surfaceMuted, ink: .textPrimary
+                ) { onDecide(true, .run) }
+                .disabled(approval.isDeciding || !offersAllow)
+                .accessibilityIdentifier("approval-card-allow-run")
+                MaxTheme.text(
+                    localized("Mac control only, until this run ends. Sending, deleting and payments still ask.", table: "Chat"),
+                    style: .caption, color: .textSecondary
+                )
             }
-            .disabled(approval.isDeciding || !offersAllow)
-            .accessibilityIdentifier("approval-card-allow")
         }
     }
 }

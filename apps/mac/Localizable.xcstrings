@@ -89,6 +89,16 @@
         }
       }
     },
+    "A stop is already running." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir durdurma zaten çalışıyor."
+          }
+        }
+      }
+    },
     "A task is running" : {
       "localizations" : {
         "en" : {
@@ -643,6 +653,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chrome profilindeki yalnızca çerezleri Max’inkine kopyalar; böylece Max’in tarayıcısı bu sitelerde senin adınla oturum açmış olur. Önce Chrome’u kapat. macOS Chrome Safe Storage anahtarını sorarsa İzin Ver’i (Allow) tıkla, asla Her Zaman İzin Ver’i (Always Allow) değil."
+          }
+        }
+      }
+    },
+    "Could not confirm everything stopped. %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durdurma doğrulanamadı. %@"
           }
         }
       }
@@ -1643,6 +1663,16 @@
         }
       }
     },
+    "Max could not reach the engine, so the stop is unconfirmed." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max motora ulaşamadı, bu yüzden durdurma doğrulanamadı."
+          }
+        }
+      }
+    },
     "Max could not read its database, so it kept the engine that was running. Open the logs before trying again." : {
       "localizations" : {
         "en" : {
@@ -2329,6 +2359,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Henüz biten iş yok"
+          }
+        }
+      }
+    },
+    "Nothing waits on you." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seni bekleyen bir şey yok."
           }
         }
       }
@@ -3835,6 +3875,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hedeflerine göre Max’in senin için yapabilecekleri."
+          }
+        }
+      }
+    },
+    "This Mac's Max is older than the Needs you list. Update Max on the Mac." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’teki Max, seni bekleyenler listesinden eski. Max’i Mac’te güncelle."
           }
         }
       }

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.memory_card import full_text_refusal
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.memory.consolidation import MemoryConsolidation
 from maxd.memory.diff import line_change
@@ -53,6 +54,8 @@ def consolidation_registry(consolidation: MemoryConsolidation, gate: Gate) -> To
             if snapshot is not None
             else None
         )
+        if change is not None and (refusal := full_text_refusal(change)) is not None:
+            return ToolResult(refusal, True)
         target = ToolTarget("", "memory_write", name="memory", text=request.content, change=change)
         decision = await gate.check(run, "memory_write", target)
         if denied := decision.refused_result("Max did not allow this action."):
