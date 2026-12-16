@@ -35,6 +35,8 @@ from maxd.providers.base import ChatMessage, Done, Provider, StreamEvent, TextDe
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from maxd.store.policy import PolicyStore
+from maxd.store.start_policy import StartPolicy
 from support.gates import FullAutoGate
 from support.mcp_client import mcp_http_client
 from support.turns import owner_text
@@ -303,6 +305,7 @@ async def _assert_terminal_revocation(
     provider: _McpProvider,
     runs: dict[str, tuple[str, str]],
     mcp: LocalMcp,
+    expected_policy: StartPolicy,
 ) -> None:
     credentials: list[McpConnection] = []
     for _ in runs:
@@ -310,7 +313,12 @@ async def _assert_terminal_revocation(
         run_id, conversation_id = runs[prompt]
         assert json.loads(observed) == [run_id, "full_auto", None]
         assert mcp.tokens.resolve(credential.token) == RunContext(
-            run_id, "full_auto", None, conversation_id, ConversationTaint(False)
+            run_id,
+            "full_auto",
+            None,
+            conversation_id,
+            ConversationTaint(False),
+            start_policy=expected_policy,
         )
         credentials.append(credential)
     assert len({credential.token for credential in credentials}) == 2
@@ -356,6 +364,12 @@ async def _concurrent_runs(tmp_path: Path) -> None:
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         app = _app(settings, mcp, provider)
         token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+        expected_policy = StartPolicy(
+            mode="full_auto",
+            conversation_mode="full_auto",
+            schedule_mode=None,
+            policy=PolicyStore(settings.database_path).read(),
+        )
         async with (
             _serve(listener, app),
             asyncio.timeout(HANG_GUARD_SECONDS),
@@ -369,11 +383,12 @@ async def _concurrent_runs(tmp_path: Path) -> None:
             prompts = ("first", "second")
             ids = await asyncio.gather(*(_start_chat(client, prompt) for prompt in prompts))
             await _assert_terminal_revocation(
-                client, provider, dict(zip(prompts, ids, strict=True)), mcp
+                client, provider, dict(zip(prompts, ids, strict=True)), mcp, expected_policy
             )
 
 
 def test_two_live_http_runs_keep_separate_context_and_revoke_at_completion(tmp_path: Path) -> None:
+    """Task 386: each temporary HTTP lease also carries its admission policy."""
     asyncio.run(_concurrent_runs(tmp_path))
 
 
