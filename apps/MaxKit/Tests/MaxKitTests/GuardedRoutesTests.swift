@@ -113,6 +113,26 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.library(limit: 1, engine: engine)
             }
+        case "GET /v1/turn-location":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.turnLocationSetting(engine: engine)
+            }
+        case "PUT /v1/turn-location":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.setTurnLocation(enabled: true, engine: engine)
+            }
+        case "PUT /v1/conversations/{conversation_id}/located-messages/{message_id}":
+            return GuardedCall(
+                request: "PUT /v1/conversations/chat-old/located-messages/"
+                    + "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"
+            ) { client, engine in
+                _ = try await client.sendLocatedMessage(
+                    conversationID: "chat-old", text: "Hi",
+                    messageID: UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")!,
+                    location: TurnLocation(latitude: 65.01, longitude: 25.47),
+                    replyTo: nil, engine: engine
+                )
+            }
         case "GET /v1/needs-you":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.needsYou(engine: engine)
