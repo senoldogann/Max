@@ -141,16 +141,6 @@
         }
       }
     },
-    "Show in Finder" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finder’da göster"
-          }
-        }
-      }
-    },
     "The library isn’t available yet" : {
       "localizations" : {
         "tr" : {

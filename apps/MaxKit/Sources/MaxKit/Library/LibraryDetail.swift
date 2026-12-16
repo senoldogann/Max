@@ -234,7 +234,7 @@ struct LibraryDetail: View {
             Button {
                 Task { await showInFinder() }
             } label: {
-                actionLabel(icon: .externalLink, title: localized("Show in Finder", table: "Library"))
+                actionLabel(icon: .externalLink, title: localized("Show in Finder", table: "Shared"))
             }
             .buttonStyle(MaxSecondaryCapsuleStyle())
             .disabled(isPreparing)
