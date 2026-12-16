@@ -35,6 +35,7 @@ class ReplyItemOut(BaseModel):
     subtitle: str | None = Field(default=None, exclude_if=_absent)
     price: str | None = Field(default=None, exclude_if=_absent)
     original_price: str | None = Field(default=None, exclude_if=_absent)
+    url: str | None = Field(default=None, exclude_if=_absent)
     image: CardImage | None = Field(default=None, exclude_if=_absent)
     question: str | None = Field(default=None, exclude_if=_absent)
     option: ReplyOptionOut | None = Field(default=None, exclude_if=_absent)
@@ -58,6 +59,7 @@ def _item_out(item: QuotedItem) -> ReplyItemOut:
         subtitle=item.subtitle,
         price=item.price,
         original_price=item.original_price,
+        url=item.url,
         image=item.image,
         question=item.question,
         option=ReplyOptionOut(id=item.option.id, label=item.option.label) if item.option else None,
