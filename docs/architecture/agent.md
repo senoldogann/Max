@@ -17,6 +17,7 @@ One file per area; a feature changes only its own file.
 - [`generate_image`](agent/generate-image.md): drawn pictures.
 - [History across turns](agent/history.md): tool results across turns.
 - [Approval gate](agent/approval-gate.md): modes, categories and the gate.
+- [Never ask](../never-ask.md): the owner's switch that turns every ask into Allow (task 830).
 - [Progress watchdog](agent/watchdog.md): loops, cycles and silent runs.
 - [Vault](agent/vault.md): the signed Keychain helper.
 - [Notifications](agent/notifications.md): APNs pushes.

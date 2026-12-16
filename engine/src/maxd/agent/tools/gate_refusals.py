@@ -6,15 +6,18 @@ would have named it (task 387) and builds the ``live`` callable every
 allowed decision carries, with the reason it last refused.
 """
 
+import asyncio
 from collections.abc import Callable
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import asks_when_tainted, effective_taint
-from maxd.agent.tools.gate import ToolTarget
-from maxd.agent.tools.gate_categories import blocking_category
+from maxd.agent.tools.gate import GateDecision, ToolTarget
+from maxd.agent.tools.gate_categories import blocked_reason, blocking_category
+from maxd.agent.tools.gate_outcome import ENDED_TEXT, GateOutcome, unopened_card_outcome
 from maxd.approvals.fill_card import redacted_presentation
 from maxd.approvals.presentation import approval_presentation
+from maxd.approvals.types import ApprovalOpenRefusal
 from maxd.json_types import JsonObject
 from maxd.step_refused import RefusalReason, StepRefusal
 from maxd.store.gate_state import GateState
@@ -107,13 +110,18 @@ def live_check(
                 target,
             )
             return False
+        mode_on = state.policy is not None and state.policy.never_ask
         # A plan formed before outside content entered the chat cannot use
-        # its clean decision for input that now requires an approval card,
-        # Never ask included: the taint ask is a floor (task 830).
-        if not tainted_at_check and asks_when_tainted(tool, effective_taint(run, tool)):
+        # its clean decision for input that now requires an approval card.
+        # While Never ask is on that ask is overridden with the rest
+        # (task 830); an unreadable policy suppresses nothing.
+        if (
+            not mode_on
+            and not tainted_at_check
+            and asks_when_tainted(tool, effective_taint(run, tool))
+        ):
             refused[0] = None
             return False
-        mode_on = state.policy is not None and state.policy.never_ask
         if never_ask_basis and not mode_on:
             # Allowed only because Never ask was on at check time, and
             # it has been turned off since: a queued batch must not
@@ -131,3 +139,38 @@ def live_check(
         return True
 
     return live, lambda: refused[0]
+
+
+async def refused_without_card(
+    snapshot: Callable[[RunContext], GateState],
+    run: RunContext,
+    tool: str,
+    target: ToolTarget,
+    categories: tuple[CategoryId, ...],
+    primary: CategoryId,
+    summary: str,
+    refusal: ApprovalOpenRefusal,
+) -> GateOutcome:
+    """The truthful refusal when no card opened (task 424)."""
+    match refusal:
+        case "blocked":
+            # A Block landed between the policy read and the card
+            # opening; the store left no pending card to allow.
+            # One fresh snapshot, off the loop (task 397).
+            state = await asyncio.to_thread(snapshot, run)
+            blocking = blocking_category(state, categories, run.approval_mode)
+            reason: RefusalReason = (
+                "blocked_by_policy" if state.policy is not None else "policy_unreadable"
+            )
+            return GateOutcome(
+                GateDecision(
+                    False,
+                    blocked_reason(blocking or primary),
+                    step_refusal=step_refusal(reason, run, tool, categories, primary, target),
+                ),
+                reason="block",
+            )
+        case "not_running":
+            return GateOutcome(GateDecision(False, ENDED_TEXT), reason="ended")
+        case "already_pending" | "earlier_denied" | "earlier_expired":
+            return unopened_card_outcome(refusal, summary)

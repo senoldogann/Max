@@ -50,7 +50,7 @@ and docs/permissions.md):
 - The effects follow the existing rules without a special case: Inherit asks under Ask Risky and
   allows under Full Auto, an explicit Ask asks in every mode, a Block refuses without a card, and
   an unreadable policy fails closed.
-- After a chat has read untrusted text (tainted), a write asks in every mode, Full Auto included,
+- After a chat has read untrusted text (tainted), a write asks in every mode, Full Auto included (except while Never ask is on ([never-ask.md](../never-ask.md))),
   and a Block still refuses it (lead decision on review-429): the words asking for the event may be
   someone else's. The conversation's taint latch decides, as for the shell: a chat that has read
   nothing outside, or only the owner's own words, writes under the owner's mode as usual.

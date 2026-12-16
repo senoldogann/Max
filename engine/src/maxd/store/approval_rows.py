@@ -78,17 +78,6 @@ def stored_scope_offered(target_json: str) -> bool:
     return isinstance(target, dict) and cast(JsonObject, target).get("scope_offered") is True
 
 
-def stored_forced(target_json: str) -> bool:
-    """Whether the card asks in every mode, Never ask included (task 830).
-
-    An unreadable target fails closed: it counts as forced."""
-    try:
-        target: object = json.loads(target_json)
-    except ValueError:
-        return True
-    return not isinstance(target, dict) or cast(JsonObject, target).get("forced") is True
-
-
 def stored_categories(
     category: ApprovalCategory, categories_json: str
 ) -> tuple[ApprovalCategory, ...]:

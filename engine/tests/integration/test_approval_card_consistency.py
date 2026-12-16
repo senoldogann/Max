@@ -12,9 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.tools import approval_gate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.types import Approval, ApprovalOpenRefusal, ApprovalRequest
+from maxd.store import gate_state
 from maxd.store.approvals import ApprovalStore
 from maxd.store.gate_state import GateState
 from maxd.store.site_rules import SiteRule
@@ -42,7 +42,7 @@ def test_block_between_policy_read_and_card_opening_leaves_no_card(
         fixture = PolicyFixture(tmp_path, 30)
         fixture.set_policy("send", "ask")
         run = fixture.run("full_auto")
-        read = approval_gate.read_gate_state
+        read = gate_state.read_gate_state
         flipped = False
 
         def read_then_block(
@@ -51,7 +51,7 @@ def test_block_between_policy_read_and_card_opening_leaves_no_card(
             # The gate's snapshot still says Ask; the owner's Block and the
             # card expiry that follows it land before the card is opened,
             # exactly as the policy route applies them. The gate reads
-            # that snapshot through ``read_gate_state`` in a thread
+            # that snapshot through ``gate_state.read_gate_state`` in a thread
             # (task 397), so the flip hangs off that read, not
             # ``PolicyStore.read``, which the gate no longer calls.
             nonlocal flipped
@@ -62,7 +62,7 @@ def test_block_between_policy_read_and_card_opening_leaves_no_card(
                 fixture.broker.expire_category("send")
             return state
 
-        monkeypatch.setattr(approval_gate, "read_gate_state", read_then_block)
+        monkeypatch.setattr(gate_state, "read_gate_state", read_then_block)
         task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
         try:
             # Wait until the check either finishes or leaves a card behind.

@@ -40,14 +40,8 @@ def build_card(
     rule: SiteRule | None = None,
     scope_offered: bool = False,
     revision: int = 0,
-    *,
-    forced: bool,
 ) -> ApprovalCard:
-    """The redacted card for one gated step.
-
-    ``forced`` marks a card that asks in every mode, Never ask included
-    (task 830): the store never resolves it as the mode's allow.
-    """
+    """The redacted card for one gated step."""
     details = redacted_details(run, target_details(target))
     # Kept on every card so decide-time revalidation cannot drop the
     # served-locally fact a forged or stale offer would hide (task 246).
@@ -72,6 +66,5 @@ def build_card(
         details=presentation.details,
         full_text=presentation.full_text,
         scope_offered=scope_offered,
-        forced=forced,
     )
     return ApprovalCard(request, summary, presentation, revision)

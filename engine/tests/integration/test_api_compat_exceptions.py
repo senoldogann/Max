@@ -30,11 +30,10 @@ def _obj(value: JsonValue) -> JsonObject:
     return value
 
 
-def test_the_committed_list_parses_and_every_reason_names_its_task() -> None:
+def test_the_committed_list_parses_and_every_reason_names_task_561() -> None:
     entries = _x.load(_b.REPO)
     assert entries
-    # Task 561's entries, plus task 830's decided-kind widening.
-    assert all("task 561" in entry.reason or "task 830" in entry.reason for entry in entries)
+    assert all("task 561" in entry.reason for entry in entries)
     assert len({(e.tag, e.pair, e.detail) for e in entries}) == len(entries)
 
 

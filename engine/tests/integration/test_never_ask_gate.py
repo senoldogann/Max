@@ -4,6 +4,7 @@ import asyncio
 import sqlite3
 from pathlib import Path
 
+from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.types import ApprovalRequest
 from maxd.store.policy import gate_result
@@ -36,7 +37,8 @@ def test_mode_allows_ask_forced_and_refuses_instead_but_block_refuses(tmp_path: 
         _set_mode(fixture, True)
         run = fixture.run("ask_risky")
         assert (await fixture.gate.check(run, "desktop_act", _SEND)).allowed
-        # A refuses-instead-of-asking tool runs cardless; forced asks do not.
+        # Forced ask and refuses-instead-of-asking both run, cardless.
+        assert (await fixture.gate.check(run, "schedule_create", ToolTarget("", "create"))).allowed
         assert (await fixture.gate.check(run, "present_items", _SEND)).allowed
         assert fixture.store.list(["pending"], 10) == []
         assert not fixture.gate.asks_for_risk(run, "desktop_act", _SEND)
@@ -103,7 +105,7 @@ def test_try_open_recheck_resolves_allowed_under_the_mode(tmp_path: Path) -> Non
     assert fixture.store.list(["pending"], 10) == []
 
 
-_FLOOR_CASES: tuple[tuple[str, str, ToolTarget], ...] = (
+_FORCED_CASES: tuple[tuple[str, str, ToolTarget], ...] = (
     (
         "card_fill",
         "fill_secret",
@@ -127,60 +129,67 @@ _FLOOR_CASES: tuple[tuple[str, str, ToolTarget], ...] = (
 )
 
 
-def test_never_ask_keeps_the_floor_for_every_forced_ask(tmp_path: Path) -> None:
-    """Review of #1020: card fills, login creation, clipboard reads,
-    IDENTITY/SOUL writes, uploads, extensions, schedules and Mail kept
-    their card under Never ask; none ran without the owner's tap."""
+async def _opens_a_card(
+    fixture: PolicyFixture, run: RunContext, tool: str, target: ToolTarget
+) -> bool:
+    """Whether ``check`` waits on a pending card; cancels the wait."""
+    checking = asyncio.ensure_future(fixture.gate.check(run, tool, target))
+    try:
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            while not fixture.store.list(["pending"], 10) and not checking.done():
+                await asyncio.sleep(0.01)
+        return not checking.done()
+    finally:
+        checking.cancel()
+        await asyncio.gather(checking, return_exceptions=True)
+
+
+def test_every_forced_ask_runs_cardless_under_the_mode_and_asks_without_it(
+    tmp_path: Path,
+) -> None:
+    """Review of #1020 (finding 1): the owner decided (docs/never-ask.md)
+    that card fills, login creation, clipboard reads, IDENTITY/SOUL
+    writes, uploads, extensions, schedules and Mail run without a card
+    while Never ask is on. Each still asks with the mode off."""
 
     async def scenario() -> None:
-        for index, (label, tool, target) in enumerate(_FLOOR_CASES):
-            fixture = PolicyFixture(tmp_path / label, 30)
-            _set_mode(fixture, True)
-            run = fixture.run("full_auto")
-            checking = asyncio.ensure_future(fixture.gate.check(run, tool, target))
-            try:
-                async with asyncio.timeout(HANG_GUARD_SECONDS):
-                    while not fixture.store.list(["pending"], 10) and not checking.done():
-                        await asyncio.sleep(0.01)
-                assert not checking.done(), f"{label} ran without a card ({index})"
-                assert len(fixture.store.list(["pending"], 10)) == 1, label
-                assert fixture.store.list(["allowed"], 10) == [], label
-            finally:
-                checking.cancel()
-                await asyncio.gather(checking, return_exceptions=True)
+        for label, tool, target in _FORCED_CASES:
+            off = PolicyFixture(tmp_path / f"{label}-off", 30)
+            assert await _opens_a_card(off, off.run("full_auto"), tool, target), label
+            on = PolicyFixture(tmp_path / f"{label}-on", 30)
+            _set_mode(on, True)
+            decision = await on.gate.check(on.run("full_auto"), tool, target)
+            assert decision.allowed, label
+            assert on.store.list(["pending", "allowed", "denied", "expired"], 10) == [], label
 
     asyncio.run(scenario())
 
 
-def test_never_ask_keeps_the_taint_ask(tmp_path: Path) -> None:
-    """Review of #1020: the taint ask (a hostile page may be the source)
-    survived neither the gate nor the live re-check under the mode."""
-    assert gate_result("run_commands", "inherit", "full_auto", True, True) == "ask"
-    assert gate_result("run_commands", "ask", "ask_risky", True, True) == "ask"
+def test_a_taint_ask_runs_cardless_under_the_mode_and_asks_without_it(tmp_path: Path) -> None:
+    """Review of #1020 (finding 1): the taint asks are overridden by
+    the owner's decision too; with the mode off a tainted chat asks."""
+    assert gate_result("run_commands", "inherit", "full_auto", True, True) == "allow"
+    target = ToolTarget("", "create")
 
     async def scenario() -> None:
-        fixture = PolicyFixture(tmp_path, 30)
-        _set_mode(fixture, True)
-        run = fixture.run("full_auto")
-        run.taint.mark()
-        checking = asyncio.ensure_future(
-            fixture.gate.check(run, "goal_create", ToolTarget("", "create"))
-        )
-        try:
-            async with asyncio.timeout(HANG_GUARD_SECONDS):
-                while not fixture.store.list(["pending"], 10) and not checking.done():
-                    await asyncio.sleep(0.01)
-            assert not checking.done()
-        finally:
-            checking.cancel()
-            await asyncio.gather(checking, return_exceptions=True)
+        off = PolicyFixture(tmp_path / "off", 30)
+        tainted_off = off.run("full_auto")
+        tainted_off.taint.mark()
+        assert await _opens_a_card(off, tainted_off, "goal_create", target)
+        on = PolicyFixture(tmp_path / "on", 30)
+        _set_mode(on, True)
+        tainted_on = on.run("full_auto")
+        tainted_on.taint.mark()
+        assert (await on.gate.check(tainted_on, "goal_create", target)).allowed
+        assert on.store.list(["pending", "allowed"], 10) == []
 
     asyncio.run(scenario())
 
 
-def test_turning_on_expires_a_pending_forced_card(tmp_path: Path) -> None:
-    """Review of #1020: a card-payment or SOUL.md card already waiting
-    was marked allowed when the mode came on."""
+def test_turning_on_allows_a_pending_forced_card(tmp_path: Path) -> None:
+    """Review of #1020 (finding 2): a SOUL.md card already waiting is
+    resolved as the mode allows, marked ``never_ask``, never as the
+    owner's own tap (owner decision, docs/never-ask.md)."""
 
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 30)
@@ -195,16 +204,16 @@ def test_turning_on_expires_a_pending_forced_card(tmp_path: Path) -> None:
         fixture.broker.resolve_never_ask()
         async with asyncio.timeout(HANG_GUARD_SECONDS):
             decision = await checking
-        assert not decision.allowed
-        assert fixture.store.list(["allowed"], 10) == []
-        assert len(fixture.store.list(["expired"], 10)) == 1
+        assert decision.allowed
+        (allowed,) = fixture.store.list(["allowed"], 10)
+        assert allowed.decided_credential_kind == "never_ask"
 
     asyncio.run(scenario())
 
 
 def test_earlier_owner_deny_still_sticks_under_the_mode(tmp_path: Path) -> None:
-    """Review of #1020: with the mode on, an action the owner denied
-    earlier in the run ran later, cardless and through the store."""
+    """Review of #1020 (finding 3): with the mode on, an action the owner
+    denied earlier in the run ran later, cardless and through the store."""
 
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 30)

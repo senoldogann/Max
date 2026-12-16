@@ -28,6 +28,8 @@ _MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
 _PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
 _REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
 
+ENDED_TEXT = "This run has ended. The action was not taken."
+
 
 #: The step reason each gate refusal records on the tool call it stopped.
 STEP_REASONS: dict[GateReason, ToolStepReason] = {
