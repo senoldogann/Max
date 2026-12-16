@@ -92,7 +92,7 @@ enum AttachmentFlow {
         )
         XCTAssertFalse(
             bubble.descendants(matching: .any)
-                .matching(identifier: E2EHarness.ID.messagePicture).exists,
+                .matching(identifier: E2EHarness.ID.messagePicture).firstMatch.exists,
             "the sent photo tile is inside the text bubble"
         )
         XCTAssertLessThanOrEqual(
