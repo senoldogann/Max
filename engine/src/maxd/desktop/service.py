@@ -11,6 +11,13 @@ from typing import Protocol, runtime_checkable
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
 from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.pointer import PointerOverlay
+from maxd.desktop.sight import Picture
+from maxd.desktop.sight_binding import (
+    PictureDriver,
+    PictureRequest,
+    approved_picture_snapshot,
+    capture_while_hidden,
+)
 from maxd.desktop.types import (
     ACTION_STOPPED,
     APP_STEPS,
@@ -136,6 +143,34 @@ class DesktopService:
         self._expandable.clear()
         self._regions_shown.clear()
         self._base = None
+
+    async def model_picture(self, request: PictureRequest, allowed: Callable[[], bool]) -> Picture:
+        """Internal only. The caller must gate the same run, app and epoch."""
+        driver = self._driver
+        if not isinstance(driver, PictureDriver):
+            raise DesktopError("The installed desktop driver does not support Mac pictures.")
+
+        def approved() -> Snapshot:
+            return approved_picture_snapshot(
+                request,
+                base=self._base,
+                snapshot=self._snapshot,
+                epoch=self._epoch,
+                now=self._clock(),
+                allowed=lambda: not self._closed and allowed(),
+            )
+
+        async def capture() -> Picture:
+            snapshot = approved()
+            return await self._call(
+                lambda: driver.model_picture(snapshot, read_text=request.read_text)
+            )
+
+        async with self.actions:
+            _ = approved()
+            picture = await capture_while_hidden(self.pointer_hidden(), capture)
+            _ = approved()
+            return picture
 
     async def identify(self, app: str | None) -> str:
         return await self._call(lambda: self._driver.identify(app))
