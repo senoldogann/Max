@@ -1,11 +1,16 @@
-"""Route registration for the engine and tailnet surfaces."""
+"""Route registration for the engine and tailnet surfaces.
+
+Every route group is one line of :data:`ROUTE_GROUPS` (task 648): a new group
+is its own ``register_*`` in its own module plus that line, never an edit of
+:func:`register_routes`.
+"""
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
-from pydantic import UUID4
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
 
 from maxd import __version__
 from maxd.agent.local_time import system_zone
@@ -14,34 +19,33 @@ from maxd.api.approvals import register_approvals
 from maxd.api.attachments import register_attachments
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
+from maxd.api.chrome_history import register_chrome_history
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_local_claude_schedule, register_schedules
 from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
 from maxd.api.ideas import register_ideas
+from maxd.api.library import register_library
 from maxd.api.live import register_live_route
+from maxd.api.media import register_media
 from maxd.api.memory import register_memory
 from maxd.api.message_attachments import (
-    UNAVAILABLE,
     attachment_limits,
-    refuse_unsendable,
-    too_large_for_one_message,
 )
-from maxd.api.message_bodies import MAX_MESSAGE_TEXT_LENGTH as MAX_MESSAGE_TEXT_LENGTH
-from maxd.api.message_bodies import CreateMessageBody, MessageText, PutMessageBody, reply_target
-from maxd.api.not_started import not_started
+from maxd.api.message_routes import register_literal_message_route, register_message_route
+from maxd.api.needs_you import register_needs_you
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
-from maxd.api.permissions import register_permissions
+from maxd.api.permissions import register_permission_request, register_permissions
 from maxd.api.policy import register_policy
 from maxd.api.privacy import register_privacy
+from maxd.api.providers import register_provider_models
+from maxd.api.push_preferences import register_push_preferences
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
     ActiveRunState,
-    ChatRunState,
-    CreatedRun,
     HealthOut,
     StoppedRunsOut,
     VersionOut,
@@ -53,25 +57,14 @@ from maxd.api.run_resume import register_run_resume
 from maxd.api.secret_requests import register_secret_requests
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.api.skills import register_skills
-from maxd.attachments.message_limits import MessageTooLarge, MessageTooManyPages
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
-from maxd.diagnostics.current import request_id_of, write_line
-from maxd.diagnostics.lines import AdmitOutcome, RunAdmitted
-from maxd.engine_closing import EngineClosing
-from maxd.reply_to import ReplyTarget
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
-from maxd.store.attachments import AttachmentStore, AttachmentUnavailable
-from maxd.store.chat_queue import MessageIDConflict, existing_message_run, message_id_taken
-from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
+from maxd.store.media import MediaStore
 from maxd.store.policy import PolicyStore
-from maxd.store.reply_targets import ReplyTargetInvalid
 from maxd.store.run_resume import provider_supports_resume
 from maxd.store.skills import SkillStore
-
-#: Why a chat refuses a revision: a reply it has in flight owns the chat.
-CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a message."
 
 #: Optional capabilities this engine lists as ``features`` on ``GET
 #: /v1/version``. An app reaches a route behind one of them only when its name
@@ -84,6 +77,14 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 #: ``run_resume``: ``POST /v1/runs/{run_id}/resume`` resumes a cut-off
 #: run; the chat's Resume button shows only when this name is listed
 #: and the failure says ``can_resume`` (task 346).
+#: ``library``: ``GET /v1/library`` lists the files the owner sent and
+#: Max wrote; the apps' Library tab asks only when this name is listed
+#: (task 572).
+#: ``chrome_history``: the Privacy screen's own consent tick and manual
+#: Chrome history import (task 678).
+#: ``feed_generate``: feed prompt card and Generate button (task 659).
+#: ``needs_you``: ``GET /v1/needs-you`` lists what waits on the owner; the apps
+#: ask only when this name is listed (task 334).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -92,192 +93,22 @@ VERSION_FEATURES: tuple[str, ...] = (
     "claude_model_choice",
     "live_remote_input",
     "scheduler_hold",
+    # ``card_media``: ``GET /v1/media/{media_id}`` serves a card's
+    # fetched picture; the app asks only when this name is listed.
+    "card_media",
     "data_export",
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "permission_request",
+    "library",
+    "chrome_history",
+    #: ``provider_models``: ``GET /v1/providers/{provider_id}/models`` lists the
+    #: models and efforts the selected provider accepts (task 629).
+    "provider_models",
+    "feed_generate",
+    "needs_you",
 )
-
-
-@dataclass(frozen=True, slots=True)
-class MessageInput:
-    """One owner message as the route received it."""
-
-    conversation_id: str
-    text: str
-    message_id: UUID4 | None
-    attachment_ids: tuple[str, ...]
-    reply_to: ReplyTarget | None = None
-
-
-def _admitted_line(
-    request_id: str | None, run_id: str, state: ChatRunState | None, replayed: bool
-) -> None:
-    """One line per admission: the request id and the run it resolved to.
-
-    The join is made here, where both are in scope, so a send that was queued
-    or replayed still leads to its run from the app's own id.
-    """
-    if request_id is None:
-        return
-    outcome: AdmitOutcome = "created"
-    if replayed:
-        outcome = "replayed"
-    elif state == "queued":
-        outcome = "queued"
-    write_line(RunAdmitted(request_id, run_id, outcome))
-
-
-def _created_run(launcher: RunLauncher, run_id: str) -> CreatedRun:
-    """The answer both a send and a revision give: the run and its state."""
-    run = RunStore(launcher.settings.database_path).get_run(run_id)
-    state = cast(ChatRunState, run.status) if run else None
-    return CreatedRun(
-        run_id=run_id, run_state=state, steered_into=run.steered_into if run else None
-    )
-
-
-def _admit_message(
-    launcher: RunLauncher,
-    attachments: AttachmentStore,
-    message: MessageInput,
-    request_id: str | None,
-    *,
-    literal: bool = False,
-) -> CreatedRun:
-    message_hex = message.message_id.hex if message.message_id else None
-    database_path = launcher.settings.database_path
-    # A retry of a stored message finds its files already claimed by it: the
-    # claim transaction decides replay or conflict, so the pre-check is skipped.
-    if not message_id_taken(database_path, message_hex):
-        refuse_unsendable(
-            attachments,
-            launcher.settings.provider,
-            message.conversation_id,
-            message.attachment_ids,
-        )
-    try:
-        replayed = (
-            existing_message_run(
-                database_path, message.conversation_id, message.text, message_hex, message.reply_to
-            )
-            is not None
-        )
-        run_id = launcher.interactive(
-            message.conversation_id,
-            message.text,
-            message_hex,
-            message.attachment_ids,
-            literal=literal,
-            reply_to=message.reply_to,
-        )
-    except EngineClosing as error:
-        raise not_started(error) from None
-    except MessageIDConflict:
-        raise HTTPException(status_code=409, detail="message id already used") from None
-    except AttachmentUnavailable:
-        raise HTTPException(status_code=422, detail=UNAVAILABLE) from None
-    except ReplyTargetInvalid as error:
-        raise HTTPException(status_code=422, detail=str(error)) from None
-    except (MessageTooLarge, MessageTooManyPages) as error:
-        raise too_large_for_one_message(error) from None
-    if run_id is None:
-        raise HTTPException(status_code=404, detail="conversation not found")
-    created = _created_run(launcher, run_id)
-    _admitted_line(request_id, run_id, created.run_state, replayed)
-    return created
-
-
-def _revised_message(
-    launcher: RunLauncher, conversation_id: str, message_id: UUID4, text: str | None
-) -> CreatedRun:
-    """Cut the chat back to one message and start its answer.
-
-    ``text`` is an edit of the owner's message; ``None`` asks the same turn
-    again. Each refusal the store raises answers with the API's own words.
-    """
-    try:
-        run_id = launcher.revise(conversation_id, message_id.hex, text)
-    except EngineClosing as error:
-        raise not_started(error) from None
-    except ChatBusy:
-        raise HTTPException(status_code=409, detail=CHAT_BUSY) from None
-    except NotRevisable as error:
-        raise HTTPException(status_code=422, detail=str(error)) from None
-    except MessageNotFound:
-        raise HTTPException(status_code=404, detail="message not found") from None
-    if run_id is None:
-        raise HTTPException(status_code=404, detail="conversation not found")
-    return _created_run(launcher, run_id)
-
-
-def _register_message_route(
-    protected: APIRouter, launcher: RunLauncher, attachments: AttachmentStore
-) -> None:
-    @protected.post("/v1/conversations/{conversation_id}/messages", status_code=201)
-    async def create_message(
-        conversation_id: str, body: CreateMessageBody, request: Request
-    ) -> CreatedRun:
-        return _admit_message(
-            launcher,
-            attachments,
-            MessageInput(
-                conversation_id,
-                body.text,
-                body.message_id,
-                tuple(str(attachment_id) for attachment_id in body.attachment_ids),
-                reply_target(body.reply_to),
-            ),
-            request_id_of(request.headers.get("x-max-request-id")),
-        )
-
-    @protected.put("/v1/conversations/{conversation_id}/messages/{message_id}", status_code=201)
-    async def put_message(
-        conversation_id: str, message_id: UUID4, body: PutMessageBody, request: Request
-    ) -> CreatedRun:
-        # Distinct route so rollback between discovery and retry cannot submit
-        # a duplicate to the older POST handler that ignores message_id.
-        return _admit_message(
-            launcher,
-            attachments,
-            MessageInput(conversation_id, body.text, message_id, (), reply_target(body.reply_to)),
-            request_id_of(request.headers.get("x-max-request-id")),
-        )
-
-    @protected.post(
-        "/v1/conversations/{conversation_id}/messages/{message_id}/edit", status_code=201
-    )
-    async def edit_message(
-        conversation_id: str, message_id: UUID4, body: MessageText
-    ) -> CreatedRun:
-        return _revised_message(launcher, conversation_id, message_id, body.text)
-
-    @protected.post(
-        "/v1/conversations/{conversation_id}/messages/{message_id}/regenerate",
-        status_code=201,
-    )
-    async def regenerate_message(conversation_id: str, message_id: UUID4) -> CreatedRun:
-        return _revised_message(launcher, conversation_id, message_id, None)
-
-
-def _register_literal_message_route(
-    protected: APIRouter, launcher: RunLauncher, attachments: AttachmentStore
-) -> None:
-    @protected.put(
-        "/v1/conversations/{conversation_id}/literal-messages/{message_id}", status_code=201
-    )
-    async def put_literal_message(
-        conversation_id: str, message_id: UUID4, body: MessageText, request: Request
-    ) -> CreatedRun:
-        # Distinct route: a rollback to an engine without the slash envelope
-        # refuses instead of falling through to that engine's text endpoint.
-        return _admit_message(
-            launcher,
-            attachments,
-            MessageInput(conversation_id, body.text, message_id, ()),
-            request_id_of(request.headers.get("x-max-request-id")),
-            literal=True,
-        )
 
 
 def _register_run_stop_routes(
@@ -287,6 +118,8 @@ def _register_run_stop_routes(
 
     @protected.get("/v1/runs/active")
     def list_active_runs() -> list[ActiveRunOut]:
+        # A background memory pass has no row here, as in Activity;
+        # stop-all still ends it. Keyed on kind, never on NULL.
         return [
             ActiveRunOut(
                 id=run.id,
@@ -296,6 +129,10 @@ def _register_run_stop_routes(
                 created_at=run.created_at,
             )
             for run in run_store.list_in_flight()
+            # Kind decides; the conversation check only narrows the
+            # response type (a background pass has none to name).
+            if run.kind not in ("memory_reflection", "memory_review")
+            and run.conversation_id is not None
         ]
 
     @protected.post("/v1/runs/stop")
@@ -337,6 +174,179 @@ def _version_router(settings: Settings, *, teach_enabled: bool, skills_enabled: 
     return versioned
 
 
+@dataclass(frozen=True, slots=True)
+class RouteWiring:
+    """What a route group registers onto, and the parts it serves."""
+
+    settings: Settings
+    app: FastAPI
+    tailnet: FastAPI
+    parts: EngineParts
+    restart: RestartSignal
+    public: APIRouter
+    protected: APIRouter
+    versioned: APIRouter
+    resume_supported: bool
+    skills: SkillStore | None
+    #: Serializes schedule patches with hook secret rotations.
+    hook_lock: asyncio.Lock
+
+
+#: One group of routes, registered onto the wiring's routers.
+type RouteGroup = Callable[[RouteWiring], None]
+
+
+def _conversations(w: RouteWiring) -> None:
+    register_conversations(
+        w.protected,
+        w.parts.conversation_store,
+        w.parts.run_store,
+        w.parts.attachments,
+        chat_deleted=w.parts.chat_deleted,
+        resume_supported=w.resume_supported,
+        pending_skills=w.skills.pending_references if w.skills is not None else None,
+        media_root=w.settings.media_dir,
+        erase_gate=w.parts.launcher.erase_gate,
+    )
+
+
+def _skills(w: RouteWiring) -> None:
+    if w.skills is not None:
+        register_skills(w.protected, w.parts.launcher)
+        register_literal_message_route(w.protected, w.parts.launcher, w.parts.attachments)
+
+
+def _live(w: RouteWiring) -> None:
+    for surface in (w.app, w.tailnet):
+        parts = w.parts
+        register_live_route(
+            surface,
+            parts.sessions,
+            parts.live_hub,
+            parts.desktop,
+            parts.owner_control,
+            parts.launcher.is_active,
+        )
+
+
+def _schedules(w: RouteWiring) -> None:
+    parts = w.parts
+    register_schedules(
+        w.protected,
+        parts.schedules,
+        parts.schedules_changed,
+        parts.clock,
+        w.settings.provider,
+        system_zone,
+        lambda schedule_id: delete_hook_secret_quietly(parts.hook_secrets, schedule_id),
+        parts.hook_secrets,
+        w.hook_lock,
+        on_hold_release=parts.launcher.resume_queue,
+    )
+
+
+def _hooks(w: RouteWiring) -> None:
+    parts = w.parts
+    register_hooks(
+        w.public,
+        w.protected,
+        parts.schedules,
+        parts.hook_secrets,
+        parts.launcher,
+        parts.clock,
+        w.settings.provider,
+        w.hook_lock,
+    )
+
+
+def _activity(w: RouteWiring) -> None:
+    database_path = w.settings.database_path
+    register_activity(
+        w.protected,
+        ActivityStore(database_path, w.resume_supported),
+        RunStore(database_path),
+    )
+
+
+def _include_routers(w: RouteWiring) -> None:
+    """The shared routers on both surfaces; later groups add surface-only routes."""
+    for surface in (w.app, w.tailnet):
+        surface.include_router(w.public)
+        surface.include_router(w.versioned)
+        surface.include_router(w.protected)
+
+
+def _local_claude_schedule(w: RouteWiring) -> None:
+    parts = w.parts
+    register_local_claude_schedule(
+        w.app.router,
+        parts.schedules,
+        parts.schedules_changed,
+        w.settings.provider,
+        parts.hook_secrets,
+    )
+
+
+def _exchange(w: RouteWiring) -> None:
+    register_exchange(w.app.router, w.parts.pairing, False)
+    register_exchange(w.tailnet.router, w.parts.pairing, True)
+
+
+#: Every route group, in registration order (task 648). The order is the order
+#: of ``openapi.json`` and of path matching, so it is kept as it was: a new
+#: group is its own ``register_*`` in its own module plus one line here,
+#: beside the routes it belongs with. Groups before ``_include_routers`` add
+#: to the shared routers; the ones after it are local or per-surface only.
+ROUTE_GROUPS: tuple[RouteGroup, ...] = (
+    lambda w: register_browser_teach(
+        w.protected, w.app.router, w.parts.teach, w.parts.teach_enabled
+    ),
+    _conversations,
+    lambda w: register_message_route(w.protected, w.parts.launcher, w.parts.attachments),
+    _skills,
+    lambda w: register_run_events(w.protected, w.parts.run_store, w.settings, w.parts.run_watchers),
+    lambda w: register_run_artifacts(w.protected, w.settings),
+    lambda w: _register_run_stop_routes(w.protected, w.parts.launcher, w.parts.run_store),
+    lambda w: register_run_resume(w.protected, w.parts.launcher),
+    _live,
+    lambda w: register_approvals(w.protected, w.parts.approval_broker),
+    lambda w: register_secret_requests(w.protected, w.parts.secret_broker),
+    lambda w: register_goals(w.protected, w.parts.goals),
+    _schedules,
+    _hooks,
+    _activity,
+    lambda w: register_feed(w.protected, w.parts.launcher),
+    lambda w: register_library(w.protected, w.settings.database_path),
+    lambda w: register_needs_you(w.protected, w.settings.database_path),
+    lambda w: register_ideas(
+        w.protected, w.parts.ideas, w.parts.schedules, w.parts.schedules_changed
+    ),
+    lambda w: register_memory(w.protected, w.parts.files, w.parts.memory_writer),
+    lambda w: register_permissions(w.protected),
+    lambda w: register_provider_models(w.protected),
+    lambda w: register_policy(
+        w.protected, PolicyStore(w.settings.database_path), w.parts.approval_broker
+    ),
+    lambda w: register_push_token(w.protected, w.parts.token_store),
+    lambda w: register_push_preferences(w.protected, w.settings.database_path),
+    lambda w: register_proof_key(w.protected, w.parts.token_store),
+    lambda w: register_reports(w.protected, w.settings),
+    lambda w: register_privacy(w.protected, w.settings, w.parts),
+    lambda w: register_chrome_history(w.protected, w.settings),
+    lambda w: register_attachments(w.protected, w.parts.attachments),
+    lambda w: register_media(
+        w.protected, MediaStore(w.settings.database_path, w.settings.media_dir)
+    ),
+    lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
+    _include_routers,
+    lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
+    lambda w: register_permission_request(w.app.router),
+    lambda w: register_settings(w.app.router, w.settings, w.parts.run_store, w.restart),
+    _local_claude_schedule,
+    _exchange,
+)
+
+
 def register_routes(
     settings: Settings,
     app: FastAPI,
@@ -344,97 +354,29 @@ def register_routes(
     parts: EngineParts,
     restart: RestartSignal,
 ) -> None:
+    """Register every route group in :data:`ROUTE_GROUPS`, in order."""
     public = APIRouter()
 
     @public.get("/v1/health")
     def health() -> HealthOut:
         return HealthOut(status="ok")
 
-    protected = APIRouter(
-        dependencies=[Depends(require_device_token), Depends(require_api_version)]
-    )
-    versioned = _version_router(
+    wiring = RouteWiring(
         settings,
-        teach_enabled=parts.teach_enabled,
-        skills_enabled=parts.launcher.skills_enabled,
-    )
-    register_browser_teach(protected, app.router, parts.teach, parts.teach_enabled)
-    attachments = parts.attachments
-
-    resume_supported = provider_supports_resume(settings.provider)
-    skills = SkillStore(settings.database_path) if parts.launcher.skills_enabled else None
-    register_conversations(
-        protected,
-        parts.conversation_store,
-        parts.run_store,
-        attachments,
-        chat_deleted=parts.chat_deleted,
-        resume_supported=resume_supported,
-        pending_skills=skills.pending_references if skills is not None else None,
-        erase_gate=parts.launcher.erase_gate,
-    )
-    _register_message_route(protected, parts.launcher, attachments)
-    if skills is not None:
-        register_skills(protected, parts.launcher)
-        _register_literal_message_route(protected, parts.launcher, attachments)
-    register_run_events(protected, parts.run_store, settings, parts.run_watchers)
-    register_run_artifacts(protected, settings)
-    _register_run_stop_routes(protected, parts.launcher, parts.run_store)
-    register_run_resume(protected, parts.launcher)
-    register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
-    register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
-    register_approvals(protected, parts.approval_broker)
-    register_secret_requests(protected, parts.secret_broker)
-    register_goals(protected, parts.goals)
-    # Serializes schedule patches with hook secret rotations.
-    hook_lock = asyncio.Lock()
-    register_schedules(
-        protected,
-        parts.schedules,
-        parts.schedules_changed,
-        parts.clock,
-        settings.provider,
-        system_zone,
-        lambda schedule_id: delete_hook_secret_quietly(parts.hook_secrets, schedule_id),
-        parts.hook_secrets,
-        hook_lock,
-        on_hold_release=parts.launcher.resume_queue,
-    )
-    register_hooks(
+        app,
+        tailnet,
+        parts,
+        restart,
         public,
-        protected,
-        parts.schedules,
-        parts.hook_secrets,
-        parts.launcher,
-        parts.clock,
-        settings.provider,
-        hook_lock,
+        APIRouter(dependencies=[Depends(require_device_token), Depends(require_api_version)]),
+        _version_router(
+            settings,
+            teach_enabled=parts.teach_enabled,
+            skills_enabled=parts.launcher.skills_enabled,
+        ),
+        provider_supports_resume(settings.provider),
+        SkillStore(settings.database_path) if parts.launcher.skills_enabled else None,
+        asyncio.Lock(),
     )
-    register_activity(
-        protected,
-        ActivityStore(settings.database_path, resume_supported),
-        RunStore(settings.database_path),
-    )
-    register_feed(protected, settings.database_path)
-    register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
-    register_memory(protected, parts.files, parts.memory_writer)
-    register_permissions(protected)
-    register_policy(protected, PolicyStore(settings.database_path), parts.approval_broker)
-    register_push_token(protected, parts.token_store)
-    register_proof_key(protected, parts.token_store)
-    register_reports(protected, settings)
-    register_privacy(protected, settings, parts)
-    register_attachments(protected, attachments)
-
-    register_devices(protected, parts.sessions, parts.pairing)
-    for surface in (app, tailnet):
-        surface.include_router(public)
-        surface.include_router(versioned)
-        surface.include_router(protected)
-    register_local_pairing(app.router, parts.pairing, settings.public_url)
-    register_settings(app.router, settings, parts.run_store, restart)
-    register_local_claude_schedule(
-        app.router, parts.schedules, parts.schedules_changed, settings.provider, parts.hook_secrets
-    )
-    register_exchange(app.router, parts.pairing, False)
-    register_exchange(tailnet.router, parts.pairing, True)
+    for group in ROUTE_GROUPS:
+        group(wiring)

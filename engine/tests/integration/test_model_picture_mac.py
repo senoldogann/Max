@@ -145,7 +145,7 @@ def test_native_picture_reads_only_the_current_fixture_window(tmp_path: Path) ->
         service = DesktopService(MacDriver(tmp_path / "max-data"), monotonic)
         try:
             await _wait_for_marker(process, controls / "first-focused")
-            look = await service.look(bundle, _RUN)
+            look = await service.look(bundle, _RUN, str)
             assert _PRIMARY not in look, "Canvas text should not be in the accessibility look."
             request = PictureRequest(_RUN, bundle, service.epoch, True)
             picture = await service.model_picture(request, lambda: True)

@@ -208,6 +208,7 @@ def test_pending_scheduled_retry_survives_a_restart(tmp_path: Path) -> None:
                 schedule.provider,
                 schedule.approval_mode,
                 DueSlot(schedule, DUE),
+                kind="scheduled",
             ),
         )
         assert record is not None
@@ -248,6 +249,7 @@ def test_scheduled_retry_waits_the_full_delay_on_the_virtual_clock(tmp_path: Pat
             schedule.provider,
             schedule.approval_mode,
             DueSlot(schedule, DUE),
+            kind="scheduled",
         ),
     )
     assert record is not None

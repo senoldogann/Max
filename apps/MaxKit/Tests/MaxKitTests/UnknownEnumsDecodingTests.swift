@@ -28,7 +28,7 @@ final class UnknownEnumsDecodingTests: XCTestCase {
         XCTAssertEqual(ApprovalMode(rawValue: "sometimes"), .unknown("sometimes"))
         XCTAssertEqual(ProviderName(rawValue: "other"), .unknown("other"))
         XCTAssertEqual(DeviceKind(rawValue: "kiosk"), .unknown("kiosk"))
-        XCTAssertEqual(PermissionState(rawValue: "limited"), .unknown("limited"))
+        XCTAssertEqual(PermissionState(rawValue: "future_grant"), .unknown("future_grant"))
         XCTAssertEqual(ActivityKind(rawValue: "memory"), .unknown("memory"))
         XCTAssertEqual(ActivityIcon(rawValue: "sparkles"), .unknown("sparkles"))
         XCTAssertEqual(ActivityState(rawValue: "paused"), .unknown("paused"))
@@ -83,7 +83,7 @@ final class UnknownEnumsDecodingTests: XCTestCase {
             try decode(DeviceKind.self, from: "\"kiosk\""), .unknown("kiosk")
         )
         XCTAssertEqual(
-            try decode(PermissionState.self, from: "\"limited\""), .unknown("limited")
+            try decode(PermissionState.self, from: "\"future_grant\""), .unknown("future_grant")
         )
         XCTAssertEqual(
             try decode(ActivityKind.self, from: "\"memory\""), .unknown("memory")
@@ -244,10 +244,10 @@ final class UnknownEnumsDecodingTests: XCTestCase {
         let permissions = try decode(
             Permissions.self,
             from: """
-                {"accessibility":"granted","screen_recording":"limited","automation":[]}
+                {"accessibility":"granted","screen_recording":"future_grant","automation":[]}
                 """
         )
-        XCTAssertEqual(permissions.screenRecording, .unknown("limited"))
+        XCTAssertEqual(permissions.screenRecording, .unknown("future_grant"))
     }
 
     func testAnActiveRunWithAnUnknownStatusStillDecodes() throws {

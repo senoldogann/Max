@@ -28,6 +28,10 @@ public struct LiveMiniPlayer: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    /// The open drawer covers the player; its root element and its leaf
+    /// buttons leave the accessibility tree one by one, not only with the
+    /// overlay around them (task 656).
+    @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
     /// Folded to the pill, remembered per device like the position.
     @AppStorage("liveMiniFolded") private var folded = false
     /// Where the owner dropped it, as fractions of the bounds so a rotation
@@ -149,6 +153,9 @@ public struct LiveMiniPlayer: View {
             MaxTheme.verbatim(caption, style: .caption)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .accessibilityHidden(
+                    DrawerCoveredControl.liveMiniPlayer.isCovered(drawerOpen: isBehindDrawer)
+                )
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: captionHeight)
@@ -173,7 +180,10 @@ public struct LiveMiniPlayer: View {
         .onTapGesture(count: 1) { showsMaximize.toggle() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("\(liveTitle), \(caption)"))
-        .accessibilityAction(named: Text(localized("Open full screen"))) { onOpen() }
+        .accessibilityAction(named: Text(localized("Open full screen", table: "Live"))) { onOpen() }
+        .accessibilityHidden(
+            DrawerCoveredControl.liveMiniPlayer.isCovered(drawerOpen: isBehindDrawer)
+        )
         .accessibilityIdentifier("live-mini-player")
     }
 
@@ -185,7 +195,7 @@ public struct LiveMiniPlayer: View {
         switch kind {
         case .browser:
             if let image = browser?.latestFrameImage {
-                Image(image, scale: 1, label: Text(localized("Browser")))
+                Image(image, scale: 1, label: Text(localized("Browser", table: "Shared")))
                     .resizable()
                     .scaledToFill()
                     .accessibilityHidden(true)
@@ -224,7 +234,7 @@ public struct LiveMiniPlayer: View {
             Circle()
                 .fill(MaxTheme.ColorToken.statusGreen.color)
                 .frame(width: 8, height: 8)
-            MaxTheme.text(localized("Live"), style: .caption, color: .textPrimary)
+            MaxTheme.text(localized("Live", table: "Live"), style: .caption, color: .textPrimary)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -233,7 +243,7 @@ public struct LiveMiniPlayer: View {
     }
 
     private var liveTitle: String {
-        String(localized: localized("Live"))
+        String(localized: localized("Live", table: "Live"))
     }
 
     /// Folds the player to the pill. The 44 pt target sits in the corner;
@@ -259,7 +269,10 @@ public struct LiveMiniPlayer: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(localized("Hide the live picture")))
+        .accessibilityLabel(Text(localized("Hide the live picture", table: "Live")))
+        .accessibilityHidden(
+            DrawerCoveredControl.liveMiniFold.isCovered(drawerOpen: isBehindDrawer)
+        )
         .accessibilityIdentifier("live-mini-fold")
     }
 
@@ -278,7 +291,10 @@ public struct LiveMiniPlayer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(localized("Open full screen")))
+        .accessibilityLabel(Text(localized("Open full screen", table: "Live")))
+        .accessibilityHidden(
+            DrawerCoveredControl.liveMiniMaximize.isCovered(drawerOpen: isBehindDrawer)
+        )
         .accessibilityIdentifier("live-mini-maximize")
     }
 
@@ -291,7 +307,7 @@ public struct LiveMiniPlayer: View {
             Circle()
                 .fill(MaxTheme.ColorToken.statusGreen.color)
                 .frame(width: 8, height: 8)
-            MaxTheme.text(localized("Live"), style: .namePill)
+            MaxTheme.text(localized("Live", table: "Live"), style: .namePill)
             MaxIcon.collapse.image
                 .renderingMode(.template)
                 .resizable()
@@ -308,8 +324,11 @@ public struct LiveMiniPlayer: View {
         }
         .onTapGesture { folded = false }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(localized("Show the live picture")))
+        .accessibilityLabel(Text(localized("Show the live picture", table: "Live")))
         .accessibilityAddTraits(.isButton)
+        .accessibilityHidden(
+            DrawerCoveredControl.liveMiniPill.isCovered(drawerOpen: isBehindDrawer)
+        )
         .accessibilityIdentifier("live-mini-pill")
     }
 

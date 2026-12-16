@@ -70,6 +70,7 @@ from upgrade_data import (
 from upgrade_ideas import seed_ideas
 from upgrade_json import JsonShapeError, optional_text, parse
 from upgrade_manifest import Manifest, conversation_ids, manifest_from_json, manifest_to_json
+from upgrade_runs import require_seed_history, snapshot_run_history
 
 #: The settings.json the shell writes before OLD first starts; seed
 #: asserts it reached the manifest, so the settings check cannot pass
@@ -138,7 +139,8 @@ def seed(args: argparse.Namespace) -> int:
             f"seeded settings did not reach the manifest: {manifest.settings_file!r}, "
             f"problem {manifest.settings_problem!r}"
         )
-    state = report_state(Path(string_option(args, "data_dir")))
+    data_dir = Path(string_option(args, "data_dir"))
+    state = report_state(data_dir)
     errors = state_errors(state)
     if errors:
         raise ApiError("; ".join(errors))
@@ -146,8 +148,11 @@ def seed(args: argparse.Namespace) -> int:
         raise ApiError("no problem_reports row for the seed report after filing it")
     if state.screenshot_sha256 is None:
         raise ApiError("the seed report's screenshot file is missing after filing it")
+    history = snapshot_run_history(client, data_dir)
+    require_seed_history(history)
     manifest = replace(
         manifest,
+        run_history=history,
         report_body=body,
         report_row=state.row,
         report_screenshot_sha256=state.screenshot_sha256,
@@ -174,6 +179,7 @@ def seed_schedules_command(args: argparse.Namespace) -> int:
     refreshed = replace(
         snapshot(client),
         report_body=before.report_body,
+        run_history=before.run_history,
         report_row=before.report_row,
         report_screenshot_sha256=before.report_screenshot_sha256,
     )
@@ -225,13 +231,14 @@ def report_survived(client: Client, before: Manifest) -> Check:
 def verify(args: argparse.Namespace) -> int:
     before = read_manifest(string_option(args, "manifest"))
     client = connect_args(args)
-    now = snapshot(client)
+    data_dir = Path(string_option(args, "data_dir"))
+    now = replace(snapshot(client), run_history=snapshot_run_history(client, data_dir))
     checks = manifest_checks(before, now)
     # The stored report row and screenshot are compared before the
     # re-PUT below can repair them. A failed read of one never skips
     # the other: the row is compared even when the screenshot cannot
     # be read, and one run names both.
-    state = report_state(Path(string_option(args, "data_dir")))
+    state = report_state(data_dir)
     stored = report_checks(
         before,
         state.row,
