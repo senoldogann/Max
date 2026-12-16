@@ -130,11 +130,13 @@
             try E2EHarness.sendMessageAndAwaitReply(in: app)
             capture(Page.chat)
 
-            E2EHarness.activate(app.buttons["mac-chats-pill"].firstMatch)
-            E2EHarness.assertExists("chats-panel-search", in: app)
+            app.typeKey("k", modifierFlags: .command)
+            E2EHarness.assertExists("command-palette-search", in: app)
             capture(Page.chatsPanel)
             app.typeKey(.escape, modifierFlags: [])
-            XCTAssertTrue(app.textFields["chats-panel-search"].waitForNonExistence(timeout: 10))
+            XCTAssertTrue(
+                app.textFields["command-palette-search"].waitForNonExistence(timeout: 10)
+            )
 
             openInspector(app)
             clickInspectorSegment("inspector-segment-activity", in: app)
