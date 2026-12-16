@@ -374,7 +374,7 @@ public struct ChatScreen: View {
             // check answers, and on an engine without it, a picture
             // is its placeholder and no bytes are requested.
             pictureLoader: session.pictureLoader,
-            onChooseQuestion: { question, option in answer(question, option) },
+            onChooseQuestion: { question, option in answer(message, question, option) },
             onPopped: {
                 // Mark it after the pop, so the mark cannot cut it short.
                 Task {
@@ -617,17 +617,14 @@ public struct ChatScreen: View {
         return newest.question.id
     }
 
-    /// A tap on an option, or a number key: the label becomes the owner's next
-    /// message. No `reply_to` in v1, so the label alone carries the answer.
-    private func answer(_ question: AskQuestion, _ option: QuestionOption) {
+    /// A tap on an option, or a number key: the label goes out as its own
+    /// message replying to the message that asked (task 720), never
+    /// through the composer, so a draft or an edit in progress is safe.
+    private func answer(
+        _ message: ChatMessage, _ question: AskQuestion, _ option: QuestionOption
+    ) {
         guard !session.isReadOnly, !question.isAnswered else { return }
-        session.setDraft(option.label)
-        Task {
-            await session.send(
-                spoken: false,
-                language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
-            )
-        }
+        Task { await session.answerQuestion(question, option: option, in: message) }
     }
 
     /// A digit answers the newest waiting question; anything else is ignored,
@@ -637,7 +634,7 @@ public struct ChatScreen: View {
             let digit = press.characters.first, "1234".contains(digit),
             let option = newest.question.options.first(where: { $0.id == String(digit) })
         else { return .ignored }
-        answer(newest.question, option)
+        answer(newest.message, newest.question, option)
         return .handled
     }
 

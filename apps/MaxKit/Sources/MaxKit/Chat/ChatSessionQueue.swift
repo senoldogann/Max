@@ -115,6 +115,56 @@ extension ChatSession {
         )
     }
 
+    /// A one-shot card action's own send (task 720): a question choice or
+    /// "Buy with Max" journals its own message, bound to `target`, and
+    /// touches nothing the owner is composing. The draft, an edit in
+    /// progress, a post under review, the reply chip and the attachment
+    /// chips all stay exactly as they were, so a card can never revise
+    /// the message being edited or claim an unrelated ready chip.
+    func sendCardAction(text: String, target: ChatReplyTarget?) async {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, canCompose, !isReadOnly, !isDiscarded else { return }
+        let conversationID: String
+        do {
+            guard let ensured = try await ensureConversationID(), !isDiscarded else { return }
+            conversationID = ensured
+        } catch {
+            if isConnectionError(error) {
+                await applyConnectionSignal(.unreachable, error: error, saveCache: false)
+                return
+            }
+            transcript.failure = ownerFacingErrorText(for: error)
+            return
+        }
+        // The action belongs to the chat its card is in; another chat
+        // opened while this waited never receives it.
+        guard self.conversationID == conversationID,
+              target == nil || target?.conversationID == conversationID
+        else { return }
+        await loadPendingPosts()
+        guard !isDiscarded, self.conversationID == conversationID, canCompose else { return }
+        guard loadedPendingPosts else {
+            transcript.failure = pendingSaveError()
+            return
+        }
+        let post = PendingChatSend(
+            id: UUID(), conversationID: conversationID, text: text,
+            date: orderedJournalDate(now: .now, after: posts.map(\.date).max()),
+            spokenLanguage: nil, dictated: false, slash: nil, replyTarget: target
+        )
+        do {
+            try pendingStore?.save(post)
+        } catch {
+            transcript.failure = pendingSaveError()
+            return
+        }
+        transcript = queuingOwnerMessage(
+            id: post.id, text: text, at: post.date, in: transcript, quote: target?.quote
+        )
+        posts.append(post)
+        flushPendingPosts()
+    }
+
     /// Journals the draft and chips, shows the bubble, flushes.
     /// A repeated reviewed entry keeps its id and attachments.
     private func journalAndPublishDraft(
