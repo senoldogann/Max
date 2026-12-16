@@ -219,6 +219,29 @@ def test_a_link_to_a_non_office_file_is_refused_before_any_write(place: FilePlac
     assert target.read_bytes() == before
 
 
+def test_a_link_to_another_office_suffix_is_refused_before_any_write(place: FilePlace) -> None:
+    """Task 913 (dot's static review of #1052): the writer is picked from the
+    planned suffix, so a link resolving to another office suffix must be
+    refused, never write docx bytes into an .xlsx path labelled a workbook."""
+    run = place.run("full_auto")
+    made = place.call(
+        run, "office_file", {"path": "seed.docx", "action": "create", "word": {"blocks": []}}
+    )
+    assert not made.is_error, made.text
+    target = place.workspace / "sheet.xlsx"
+    target.write_bytes((place.workspace / "seed.docx").read_bytes())
+    before = target.read_bytes()
+    (place.workspace / "report.docx").symlink_to(target)
+    result = place.call(
+        run,
+        "office_file",
+        {"path": "report.docx", "action": "append", "word": {"blocks": [{"text": "two"}]}},
+    )
+    assert result.is_error and ".docx" in result.text, result.text
+    assert target.read_bytes() == before
+    assert [item.type for item in run.activity.items()] == ["office_file"]
+
+
 def test_the_result_item_carries_the_exact_path_and_a_short_fallback(place: FilePlace) -> None:
     """Task 887: display text is not an identifier; the fallback keeps the
     home-relative path out and workbook summaries short there."""
