@@ -23,7 +23,9 @@ _sink_in_use: DiagnosticsSink | None = None
 def set_sink(sink: DiagnosticsSink | None) -> None:
     """Make ``sink`` the process's sink; ``None`` turns writing off."""
     global _sink_in_use
-    _sink_in_use = sink
+    previous, _sink_in_use = _sink_in_use, sink
+    if previous is not None and previous is not sink:
+        previous.request_rollup.close()
 
 
 def sink() -> DiagnosticsSink | None:
