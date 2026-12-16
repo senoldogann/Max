@@ -1,8 +1,19 @@
 import SwiftUI
+#if canImport(Accessibility)
+    import Accessibility
+#endif
+#if os(iOS)
+    import Photos
+    import UIKit
+#else
+    import AppKit
+#endif
 
 /// One library item's detail (task 863): preview, name and caption
-/// facts, and Go to chat. The preview opens the picture or video
-/// viewer. Share and Save/Show actions follow in the next patch.
+/// facts, and the actions — Go to chat first, then Share and Save
+/// to Photos (iPhone media) or Show in Finder (Mac). The preview
+/// opens the viewer. The file is fetched only when an action needs
+/// it, so opening a large video's detail downloads nothing.
 struct LibraryDetail: View {
     let item: LibraryEntry
     let loader: AttachmentLoader
@@ -12,6 +23,14 @@ struct LibraryDetail: View {
     @State private var picture: CGImage?
     @State private var viewingImage = false
     @State private var viewingVideo = false
+    @State private var shareURL: URL?
+    @State private var videoLease: VideoFileLease?
+    @State private var isPreparing = false
+    @State private var isSaving = false
+    @State private var caption: String?
+    #if os(iOS)
+        @State private var isSharing = false
+    #endif
 
     var body: some View {
         ScrollView {
@@ -22,6 +41,10 @@ struct LibraryDetail: View {
                     .padding(.top, 16)
                 MaxTheme.verbatim(item.captionText, style: .caption, color: .textSecondary)
                     .padding(.top, 3)
+                if let caption {
+                    MaxTheme.verbatim(caption, style: .caption, color: .textSecondary)
+                        .padding(.top, 8)
+                }
                 actions
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
@@ -34,12 +57,27 @@ struct LibraryDetail: View {
             .frame(minWidth: 420, minHeight: 520)
         #endif
         .task(id: "\(item.id)|\(loader.isAvailable)") { await loadPreview() }
+        #if os(macOS)
+            // The engine is on this Mac, so preparing the file for
+            // Share and Show in Finder costs a local copy, not a
+            // download; the iPhone prepares on the action instead.
+            .task(id: loader.isAvailable) {
+                if loader.isAvailable { _ = await preparedFile() }
+            }
+        #endif
+        .onDisappear {
+            if let shareURL { removeAttachmentTempFile(shareURL) }
+            videoLease?.release()
+        }
         #if os(iOS)
             .fullScreenCover(isPresented: $viewingImage) {
                 MediaViewer(attachment: item.chatAttachment, loader: loader)
             }
             .fullScreenCover(isPresented: $viewingVideo) {
                 VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false)
+            }
+            .sheet(isPresented: $isSharing) {
+                if let shareURL { LibraryShareSheet(url: shareURL) }
             }
         #else
             .sheet(isPresented: $viewingImage) {
@@ -130,6 +168,16 @@ struct LibraryDetail: View {
                 .buttonStyle(MaxPrimaryCapsuleStyle())
                 .accessibilityIdentifier("library-detail-go-chat")
             }
+            HStack(spacing: 10) {
+                shareButton
+                #if os(iOS)
+                    if item.kind == .media {
+                        saveButton
+                    }
+                #else
+                    showInFinderButton
+                #endif
+            }
         }
         .padding(.top, 20)
     }
@@ -142,6 +190,58 @@ struct LibraryDetail: View {
         .frame(maxWidth: .infinity)
     }
 
+    @ViewBuilder
+    private var shareButton: some View {
+        #if os(macOS)
+            if let shareURL {
+                ShareLink(item: shareURL) {
+                    actionLabel(icon: .share, title: localized("Share", table: "Chat"))
+                }
+                .buttonStyle(MaxSecondaryCapsuleStyle())
+                .accessibilityIdentifier("library-detail-share")
+            } else {
+                prepareShareButton
+            }
+        #else
+            prepareShareButton
+        #endif
+    }
+
+    private var prepareShareButton: some View {
+        Button {
+            Task { await share() }
+        } label: {
+            actionLabel(icon: .share, title: localized("Share", table: "Chat"))
+        }
+        .buttonStyle(MaxSecondaryCapsuleStyle())
+        .disabled(isPreparing)
+        .accessibilityIdentifier("library-detail-share")
+    }
+
+    #if os(iOS)
+        private var saveButton: some View {
+            Button {
+                Task { await saveToPhotos() }
+            } label: {
+                actionLabel(icon: .download, title: localized("Save to Photos", table: "Chat"))
+            }
+            .buttonStyle(MaxSecondaryCapsuleStyle())
+            .disabled(isPreparing || isSaving)
+            .accessibilityIdentifier("library-detail-save-photos")
+        }
+    #else
+        private var showInFinderButton: some View {
+            Button {
+                Task { await showInFinder() }
+            } label: {
+                actionLabel(icon: .externalLink, title: localized("Show in Finder", table: "Shared"))
+            }
+            .buttonStyle(MaxSecondaryCapsuleStyle())
+            .disabled(isPreparing)
+            .accessibilityIdentifier("library-detail-show-finder")
+        }
+    #endif
+
     private func loadPreview() async {
         picture = nil
         if item.isVideo {
@@ -150,4 +250,103 @@ struct LibraryDetail: View {
             picture = await loader.thumbnail(id: item.id, maxPixelSize: 1024)
         }
     }
+
+    /// The item as a temp file under its safe name, fetched once
+    /// for the detail's actions; nil with a caption on failure.
+    private func preparedFile() async -> URL? {
+        if let shareURL { return shareURL }
+        guard !isPreparing else { return nil }
+        isPreparing = true
+        defer { isPreparing = false }
+        do {
+            let url: URL
+            if item.isVideo {
+                guard let lease = await loader.videoFile(id: item.id, name: item.name)
+                else { throw LibraryDetailError.unavailable }
+                videoLease = lease
+                url = try linkAttachmentTempFile(source: lease.url, name: item.name, kind: item.attachmentKind)
+            } else {
+                guard let data = await loader.bytes(id: item.id)
+                else { throw LibraryDetailError.unavailable }
+                url = try writeAttachmentTempFile(data: data, name: item.name, kind: item.attachmentKind)
+            }
+            shareURL = url
+            return url
+        } catch {
+            showCaption(String(localized: "Could not load this item. Try again.", table: "Library", bundle: .module))
+            return nil
+        }
+    }
+
+    private func share() async {
+        guard await preparedFile() != nil else { return }
+        #if os(iOS)
+            isSharing = true
+        #endif
+        // On the Mac the prepared file turns this button into the
+        // share link above; the next tap shares it.
+    }
+
+    #if os(iOS)
+        /// Add-only photo library access, as the media viewer saves.
+        private func saveToPhotos() async {
+            guard let url = await preparedFile(), !isSaving else { return }
+            isSaving = true
+            defer { isSaving = false }
+            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard status == .authorized || status == .limited else {
+                showCaption(saveFailureText)
+                return
+            }
+            let photo = item.isVideo ? nil : (try? Data(contentsOf: url)).flatMap(UIImage.init(data:))
+            guard item.isVideo || photo != nil else {
+                showCaption(saveFailureText)
+                return
+            }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    if item.isVideo {
+                        PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+                    } else if let photo {
+                        PHAssetChangeRequest.creationRequestForAsset(from: photo)
+                    }
+                }
+                showCaption(String(localized: "Saved to Photos", table: "Chat", bundle: .module))
+            } catch {
+                showCaption(saveFailureText)
+            }
+        }
+
+        private var saveFailureText: String {
+            String(localized: "Could not save it. Try again.", table: "Library", bundle: .module)
+        }
+    #else
+        private func showInFinder() async {
+            guard let url = await preparedFile() else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+    #endif
+
+    private func showCaption(_ text: String) {
+        caption = text
+        AccessibilityNotification.Announcement(text).post()
+    }
 }
+
+private enum LibraryDetailError: Error {
+    case unavailable
+}
+
+#if os(iOS)
+    /// The share sheet for the prepared file; the detail owns the
+    /// temp file and deletes it when it goes.
+    private struct LibraryShareSheet: UIViewControllerRepresentable {
+        let url: URL
+
+        func makeUIViewController(context: Context) -> UIActivityViewController {
+            UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        }
+
+        func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+    }
+#endif
