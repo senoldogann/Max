@@ -1,26 +1,39 @@
-# Engine packaging and tool configuration.
-
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
 [project]
 name = "maxd"
 version = "0.1.0"
 description = "Max engine daemon"
 requires-python = ">=3.13"
 dependencies = [
-    "fastapi>=0.115",
-    "httpx>=0.27",
-    "mcp>=1.9",
-    "pydantic>=2.7",
-    "uvicorn>=0.30",
-    "watchfiles>=0.24",
+    "croniter>=7,<8",
+    "cryptography>=51.0.1",
+    "fastapi>=0.135",
+    "httpx[http2]>=0.28",
+    "httpx2>=2.18,<3",
+    "idna>=3.10",
+    "mcp>=2.3,<3",
+    "playwright>=1.49",
+    "pillow>=12",
+    "publicsuffixlist>=1.0",
+    "pyobjc-framework-ApplicationServices>=11.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=11.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Contacts>=11.1; sys_platform == 'darwin'",
+    "pyobjc-framework-CoreMedia>=11.1; sys_platform == 'darwin'",
+    "pyobjc-framework-EventKit>=11.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz>=11.1; sys_platform == 'darwin'",
+    "pyobjc-framework-ScreenCaptureKit>=11.1; sys_platform == 'darwin'",
+    "pyobjc-framework-VideoToolbox>=11.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Vision>=11.1; sys_platform == 'darwin'",
+    "uvicorn>=0.32",
     "websockets>=13",
 ]
 
 [project.scripts]
 maxd = "maxd.main:main"
+maxd-reports = "maxd.report_cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/maxd"]
@@ -45,23 +58,28 @@ select = ["B", "E", "F", "I", "RUF", "SIM", "UP"]
 allowed-confusables = ["ı", "’"]
 
 [tool.basedpyright]
+typeCheckingMode = "strict"
 pythonVersion = "3.13"
-typeCheckingMode = "standard"
-reportMissingTypeStubs = false
-reportUnusedImport = "error"
-reportUnusedVariable = "error"
-reportPrivateUsage = "none"
-include = ["src", "tests", "scripts"]
-exclude = [
-    ".venv",
-    "tests/fixtures",
-]
-# generated files are checked by their own tests, not by basedpyright
-ignore = [
-    "scripts/generate_openapi.py",
-    "scripts/generate_live_schema.py",
-    "scripts/generate_prompt_surface.py",
+include = [
+    "src",
+    "tests",
+    # The upgrade smoke's seed scripts (task 364): standard library only,
+    # run under the installed engine's Python against the old build too.
+    "scripts/capture_decode_fixtures.py",
+    "scripts/decode_fixture_engine.py",
     "scripts/decode_fixture_routes.py",
+    "scripts/decode_fixture_synth.py",
+    "scripts/decode_fixture_table.py",
+    "scripts/seed_upgrade_data.py",
+    "scripts/upgrade_checks.py",
+    "scripts/upgrade_client.py",
+    "scripts/upgrade_data.py",
+    "scripts/upgrade_ideas.py",
+    "scripts/upgrade_json.py",
+    "scripts/upgrade_manifest.py",
+    "scripts/upgrade_runs.py",
+    "scripts/probe_checks.py",
+    "scripts/probe_scratch.py",
     "scripts/run_probe_pairs.py",
 ]
 # src is listed because setting extraPaths drops its implicit default; tests/ lets tests
