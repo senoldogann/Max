@@ -59,6 +59,18 @@ def test_append_and_replace_word_text() -> None:
         replace_word_text(data, "missing", "x", replace_all=True)
 
 
+def test_replace_word_text_in_two_paragraphs_is_refused_without_replace_all() -> None:
+    """t3, task 865 slice 3: refuse like the text edit tool, never replace the first only."""
+    data = create_word(
+        WordContent(blocks=[WordBlock(text="Draft one"), WordBlock(text="Draft two")])
+    )
+    with pytest.raises(OfficeError, match="occurs in 2 paragraphs"):
+        replace_word_text(data, "Draft", "Final", replace_all=False)
+    data, changed = replace_word_text(data, "Draft", "Final", replace_all=True)
+    assert changed == 2
+    assert _word_texts(data) == ["Final one", "Final two"]
+
+
 def test_create_excel_opens_back_with_typed_cells() -> None:
     data = create_excel(
         ExcelContent(
@@ -130,6 +142,23 @@ def test_append_and_replace_powerpoint_text() -> None:
     assert _slide_texts(data) == ["Final plan", "Ship it", "Next"]
     with pytest.raises(OfficeError, match="not in the deck"):
         replace_powerpoint_text(data, "missing", "x", replace_all=True)
+
+
+def test_replace_powerpoint_text_in_two_paragraphs_is_refused_without_replace_all() -> None:
+    """t3, task 865 slice 3: the Word rule holds for slides too."""
+    data = create_powerpoint(
+        PowerPointContent(
+            slides=[
+                SlideContent(title="Draft", bullets=["Draft again"]),
+                SlideContent(title="Other", bullets=[]),
+            ]
+        )
+    )
+    with pytest.raises(OfficeError, match="occurs in 2 paragraphs"):
+        replace_powerpoint_text(data, "Draft", "Final", replace_all=False)
+    data, changed = replace_powerpoint_text(data, "Draft", "Final", replace_all=True)
+    assert changed == 2
+    assert _slide_texts(data) == ["Final", "Final again", "Other"]
 
 
 def test_unreadable_existing_file_is_an_office_error() -> None:

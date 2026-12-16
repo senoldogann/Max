@@ -21,7 +21,7 @@ _CATEGORIES: dict[str, CategoryId] = {WRITE_OUTSIDE: "run_commands", TRASH: "del
 #: The file tools, by exact name: a future tool or connector named ``file_*``
 #: still goes through the risk classifier.
 FILE_TOOLS: frozenset[str] = frozenset(
-    {"file_read", "file_list", "file_write", "file_edit", "file_trash", "file_undo"}
+    {"file_read", "file_list", "file_write", "file_edit", "file_trash", "file_undo", "office_file"}
 )
 
 

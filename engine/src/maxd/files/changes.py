@@ -14,6 +14,7 @@ loop (:mod:`maxd.files.access`).
 import errno
 import os
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -261,3 +262,76 @@ def preview_undo(path: Path, journal: UndoJournal) -> Preview:
         os.close(folder)
     held = _unchanged_since(held, entry, path)
     return Preview(change_review(str(path), held.data, data), _expected(held))
+
+
+#: A whole-file bytes change: the file's bytes now (None for no file) to its
+#: new bytes and a line naming what was done. It raises before anything is
+#: written when the content or the file does not fit (task 865).
+type Transform = Callable[[bytes | None], tuple[bytes, str]]
+
+
+def _transform_target(held: _Held | None, create: bool, path: Path) -> None:
+    if create and held is not None:
+        raise FileToolError(
+            f"{path} already exists; office_file create never replaces a file. "
+            "Append or edit it, or move it to the Trash first."
+        )
+    if not create and held is None:
+        raise FileToolError(f"{path} does not exist; create it first.")
+
+
+def transform_file(
+    path: Path,
+    transform: Transform,
+    create: bool,
+    journal: UndoJournal,
+    guard: CallGuard,
+    marks: CallMarks,
+    expected: Expected | None,
+) -> str:
+    """Replace ``path`` with ``transform`` of its bytes; the transform's line.
+
+    Like :func:`edit_file`, an existing file is journaled first and its mark
+    carries forward; ``create`` refuses an existing file and makes folders.
+    """
+    folder = made_folder(path.parent) if create else held_folder(path.parent)
+    try:
+        held = _current(folder, path.name, path)
+        marked = _was_marked(held, marks)
+        _matches(held, expected, path)
+        _transform_target(held, create, path)
+        data, done = transform(None if held is None else held.data)
+        _fits(data)
+        guard.check()
+        if held is not None:
+            journal.record(path, held.data, data, marked)
+        replace_held(folder, path.name, data, guard, lambda status: marks.stamp(status, marked))
+    finally:
+        os.close(folder)
+    return done
+
+
+def preview_transform(
+    path: Path,
+    transform: Transform,
+    create: bool,
+    review_text: str,
+    describe: Callable[[bytes], str],
+) -> Preview:
+    """The card for a bytes transform: what the file will hold, and the ask.
+
+    The transform runs here, before any card, so a refused change raises
+    instead of asking; the review is the requested content as text, never a
+    binary diff (task 865).
+    """
+    try:
+        held = _existing(path)
+    except FileNotFoundError:
+        if not create:
+            raise
+        held = None
+    _transform_target(held, create, path)
+    data, _ = transform(None if held is None else held.data)
+    _fits(data)
+    body = f"{describe(data)}\n{review_text}"
+    return Preview(FileReview("text", body, tuple(body.splitlines()), ()), _expected(held))

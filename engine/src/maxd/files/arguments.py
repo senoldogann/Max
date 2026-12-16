@@ -16,6 +16,8 @@ from maxd.json_types import JsonObject, JsonValue
 _TEXT_FIELDS: dict[str, tuple[str, ...]] = {
     "file_write": ("content",),
     "file_edit": ("old", "new"),
+    # An office call's content is the document's text (task 865).
+    "office_file": ("word", "excel", "powerpoint", "cells", "sheet", "old", "new"),
 }
 
 
@@ -39,4 +41,6 @@ def stored_arguments(tool: str, arguments_json: str | None) -> str | None:
         value = arguments.pop(field, None)
         if isinstance(value, str):
             arguments[f"{field}_length"] = len(value)
+        elif value is not None:
+            arguments[f"{field}_length"] = len(json.dumps(value, ensure_ascii=False))
     return json.dumps(arguments, ensure_ascii=False)

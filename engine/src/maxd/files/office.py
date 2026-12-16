@@ -128,14 +128,19 @@ def replace_word_text(data: bytes, old: str, new: str, replace_all: bool) -> tup
     if not old:
         raise OfficeError("the text to replace must not be empty")
     document = _open_word(data)
-    changed = 0
-    for paragraph in document.paragraphs:
-        if old not in paragraph.text:
-            continue
-        if not replace_all and old != paragraph.text and paragraph.text.count(old) > 1:
+    matching = [paragraph for paragraph in document.paragraphs if old in paragraph.text]
+    if not matching:
+        raise OfficeError("that text is not in the document's paragraphs")
+    if not replace_all and len(matching) > 1:
+        raise OfficeError(
+            f"the text occurs in {len(matching)} paragraphs; add surrounding text to "
+            "make it unique, or set replace_all"
+        )
+    for paragraph in matching:
+        if not replace_all and paragraph.text.count(old) > 1:
             raise OfficeError(
-                "that text appears more than once in one paragraph; "
-                "give more of the paragraph or replace every occurrence"
+                "the text occurs more than once in one paragraph; add surrounding "
+                "text to make it unique, or set replace_all"
             )
         text = (
             paragraph.text.replace(old, new) if replace_all else paragraph.text.replace(old, new, 1)
@@ -146,12 +151,7 @@ def replace_word_text(data: bytes, old: str, new: str, replace_all: bool) -> tup
                 run.text = ""
         else:
             paragraph.add_run(text)
-        changed += 1
-        if not replace_all:
-            break
-    if not changed:
-        raise OfficeError("that text is not in the document's paragraphs")
-    return _save_word(document), changed
+    return _save_word(document), len(matching)
 
 
 def _save_excel(workbook: ExcelWorkbook) -> bytes:
@@ -272,25 +272,31 @@ def replace_powerpoint_text(
     if not old:
         raise OfficeError("the text to replace must not be empty")
     deck = _open_powerpoint(data)
-    changed = 0
-    for slide in deck.slides:
-        for shape in slide.shapes:
-            if not isinstance(shape, Shape) or not shape.has_text_frame:
-                continue
-            for paragraph in shape.text_frame.paragraphs:
-                if old not in paragraph.text:
-                    continue
-                paragraph.text = (
-                    paragraph.text.replace(old, new)
-                    if replace_all
-                    else paragraph.text.replace(old, new, 1)
-                )
-                changed += 1
-                if not replace_all:
-                    return _save_powerpoint(deck), changed
-    if not changed:
+    matching = [
+        paragraph
+        for slide in deck.slides
+        for shape in slide.shapes
+        if isinstance(shape, Shape) and shape.has_text_frame
+        for paragraph in shape.text_frame.paragraphs
+        if old in paragraph.text
+    ]
+    if not matching:
         raise OfficeError("that text is not in the deck's slides")
-    return _save_powerpoint(deck), changed
+    if not replace_all and len(matching) > 1:
+        raise OfficeError(
+            f"the text occurs in {len(matching)} paragraphs; add surrounding text to "
+            "make it unique, or set replace_all"
+        )
+    for paragraph in matching:
+        if not replace_all and paragraph.text.count(old) > 1:
+            raise OfficeError(
+                "the text occurs more than once in one paragraph; add surrounding "
+                "text to make it unique, or set replace_all"
+            )
+        paragraph.text = (
+            paragraph.text.replace(old, new) if replace_all else paragraph.text.replace(old, new, 1)
+        )
+    return _save_powerpoint(deck), len(matching)
 
 
 def describe_office(suffix: str, data: bytes) -> str:
