@@ -47,12 +47,44 @@ extension PermissionPolicyScreen {
         _ menu: Content, category: PolicyCategory
     ) -> some View {
         menu
-            .disabled(changing != nil)
+            .disabled(changing != nil || removing != nil)
             .accessibilityLabel(policyCategoryTitle(category.id, locale: locale))
             .accessibilityValue(policyChoiceLabel(category.choice, locale: locale))
             .accessibilityIdentifier(
                 "policy-choice-menu-\(category.id.rawValue)-\(category.choice.rawValue)"
             )
+    }
+
+    /// One stored per-site Web rule, as the exact site it allows.
+    func siteRuleText(_ rule: SiteRule) -> some View {
+        MaxTheme.verbatim(rule.site, style: .body)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The button that removes one stored rule, a spinner while its
+    /// removal is on its way. Each layout styles it; the label names
+    /// the exact site, so two rows never read the same.
+    func siteRuleRemoveButton(_ rule: SiteRule, revision: Int) -> some View {
+        Button {
+            Task { await remove(rule, revision: revision) }
+        } label: {
+            if removing == rule {
+                ProgressView().controlSize(.small)
+            } else {
+                MaxTheme.verbatim(policySiteRuleRemoveLabel(locale: locale), style: .body)
+            }
+        }
+        .disabled(removing != nil || changing != nil)
+        .accessibilityLabel(policySiteRuleRemoveAccessibilityLabel(rule, locale: locale))
+        .accessibilityIdentifier("policy-site-rule-remove-\(rule.scheme)-\(rule.host)")
+    }
+
+    /// The line under the stored rules: the allowance is the exact
+    /// site only.
+    var siteRulesFooter: some View {
+        MaxTheme.verbatim(policySiteRulesFooter(locale: locale), style: .caption)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("policy-site-rules-footer")
     }
 
     /// A grant's title and what it lets Max do.
