@@ -172,7 +172,7 @@ newer type. Update Max." The app never shows raw JSON and never draws an empty b
 
 A card is one button. A tap opens the product detail (task 642, "Rendering"); the detail's Open
 button and every `https` link in a reply open in Max's in-app browser, never by leaving the app. A
-card without an image draws a tile with the first letter of `subtitle`.
+card without an image draws the outline icon for its kind (task 882), never a letter.
 
 ### Images: fetched by the engine, read from the engine
 
@@ -223,13 +223,12 @@ One log line per refusal names the host and the rule. The reply keeps its text.
 
 `CardsBlock` draws a card list under the reply text. One card keeps the full-width row: title in
 `rowTitle`, subtitle and domain in `caption`, price trailing in `caption` with monospaced digits,
-one chevron, one tap target per card, its picture when it carries an image id, and no letter tile
-otherwise (task 683). Two or more cards draw
+one chevron, one tap target per card, and its picture tile (task 882): the item's picture, the
+site's icon, or the kind's outline icon. Two or more cards draw
 side by side in one horizontal `LazyHStack` row (task 627): a picture on top when the card carries
 an image, the title at most two lines in `rowTitle`, the price under it and the site in `caption`.
-A card with no image has no picture area: a row where no card has an image is compact text cards,
-and in a mixed row the card without one keeps the top area empty at the same height (no favicon is
-sent for cards yet). The next card peeks past
+A row where no card has an image is compact text cards with a small kind icon tile; in a row with
+any image every card keeps the picture area, a card without one drawing its kind icon there. The next card peeks past
 the trailing edge; the phone snaps to one card (`.scrollTargetBehavior(.viewAligned)`), the Mac
 scrolls with the trackpad and shows a chrome circle arrow at each side on hover, in the row's side
 margins and never over card text. The card width
@@ -240,13 +239,12 @@ VoiceOver reads the row as one container labelled "Cards, N", then each card as 
 title, subtitle, price, "Open browser" (the same words as the live browser card's capsule). On
 the Mac the row's arrows read "Previous card" and "Next card"; the arrow keys and arrows step
 one card and stop at the first card and at the last card that can reach the leading edge. A
-card without an image draws the site's initial, so no card is a silent rectangle.
+card's picture is decorative; its spoken label names it.
 The row carries the identifiers `chat-cards-row` and `chat-card-<index>`.
 
 **Product detail (task 642).** A tap on a card opens the detail at that card instead of its link.
 It pages through every card of that reply with page dots under it (`card-detail-dots`, read as
-"Card 2 of 5"): the large picture (the engine's copy by media id, as on the card; the site's
-initial on `surfaceMuted` until the app reads one), the subtitle as the brand or store in
+"Card 2 of 5"): the large picture (the same shared picture view as the card), the subtitle as the brand or store in
 `rowSubtitle`, the title in `profileName`, the price in `rowTitle` with `original_price` struck
 through beside it in `caption` when present, then the actions: "Buy with Max" as the one primary
 capsule, a Reply icon and a `…` menu with Open page, Copy link and Share (task 796), and a

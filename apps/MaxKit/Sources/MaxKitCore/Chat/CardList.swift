@@ -14,8 +14,8 @@ public struct RichCard: Identifiable, Hashable, Sendable {
     public let url: URL
     /// The price before a discount, struck through beside `price` (task 641).
     public let originalPrice: String?
-    /// The engine media id of the card's fetched picture, or nil when
-    /// the card draws its letter tile.
+    /// The engine media id of the card's fetched picture or site icon, or
+    /// nil when the card draws the outline icon for its kind (task 882).
     public let imageID: String?
     /// Its 1-based place in the engine's entry: a reply's `option_id`.
     public let place: Int
@@ -37,12 +37,6 @@ public struct RichCard: Identifiable, Hashable, Sendable {
     /// What the card is, for the outline icon it draws without a picture (task 882).
     package var kind: CardKind {
         CardKind(price: price, originalPrice: originalPrice, url: url)
-    }
-
-    /// The letter tile a card without an image draws.
-    public var initial: String {
-        let source = subtitle.isEmpty ? title : subtitle
-        return source.first.map { String($0).uppercased() } ?? "?"
     }
 }
 
