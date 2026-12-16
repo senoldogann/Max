@@ -9,6 +9,7 @@ view-nonce cases of task 381 are in ``test_progress_views.py``.
 
 import asyncio
 import json
+import logging
 import socket
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -31,7 +32,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.providers.scripted import ScriptedProvider, load_script
-from maxd.store import ConversationStore, DeviceTokenStore
+from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.activity import ActivityStore
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
@@ -44,6 +45,7 @@ from support.progress_fixture import (
     terminal_events,
     until,
 )
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _FailingTool:
@@ -65,10 +67,13 @@ class _FailingTool:
 class _RepeatingProvider:
     """Calls the same failing tool five times, then tries to finish anyway."""
 
-    def __init__(self, tokens: RunTokens, tool: _FailingTool) -> None:
+    def __init__(
+        self, tokens: RunTokens, tool: _FailingTool, repeated: asyncio.Event | None = None
+    ) -> None:
         self.tokens = tokens
         self.tool = tool
         self.results: list[ToolResult] = []
+        self.repeated = repeated
 
     async def stream(
         self,
@@ -85,13 +90,18 @@ class _RepeatingProvider:
         for _ in range(5):
             result = await registry.call(run, "fixture_click", {"ref": "e1"})
             self.results.append(observed_result(run, "fixture_click", {"ref": "e1"}, result, False))
+        if self.repeated is not None:
+            self.repeated.set()
         yield TextDelta("done anyway")
         yield Done()
 
 
 def test_repeated_failing_calls_nudge_ask_and_stop_the_run(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Another test may leave the parent logger raised; capture below
+    # must not depend on it (task 712).
+    monkeypatch.setattr(logging.getLogger("maxd.agent"), "level", logging.ERROR)
     settings = make_settings(tmp_path)
     tokens = RunTokens()
     tool = _FailingTool()
@@ -99,15 +109,29 @@ def test_repeated_failing_calls_nudge_ask_and_stop_the_run(
     broker = ApprovalBroker(ApprovalStore(settings.database_path), 60)
 
     async def scenario() -> str:
+        # Wait on the provider's event and the launcher's own tasks, not
+        # on polling the store: a sync read every 10 ms on the loop
+        # starves the run it waits for under load (task 712).
+        repeated = asyncio.Event()
+        provider.repeated = repeated
         launcher = make_launcher(settings, provider, tokens, broker)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
         run_id = launcher.interactive(chat.id, "click it", None, ())
         assert run_id is not None
-        assert (await finished_run(settings, run_id)).status == "error"
-        await launcher.close()
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await repeated.wait()
+            await asyncio.gather(*launcher.tasks, return_exceptions=True)
+            # close gathers the stop finalization, so the terminal
+            # event is durable before the assertions below read it.
+            await launcher.close()
+        run = RunStore(settings.database_path).get_run(run_id)
+        assert run is not None and run.status == "error"
         return run_id
 
-    with caplog.at_level("WARNING", logger="maxd.api.run_execute"):
+    # The stop line's logger is progress_watch; naming run_execute here
+    # left capture at the mercy of the root level other tests left
+    # behind (task 712).
+    with caplog.at_level("WARNING", logger="maxd.agent.tools.progress_watch"):
         run_id = asyncio.run(scenario())
     texts = [result.text for result in provider.results]
     assert "Progress check" not in texts[0] and "Progress check" not in texts[1]

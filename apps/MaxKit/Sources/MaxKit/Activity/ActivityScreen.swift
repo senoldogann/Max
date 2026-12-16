@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The activity column: what Max did, newest first, under "Today",
-/// "Yesterday" and date headers, with a 44 pt tinted icon circle per row.
+/// "Yesterday" and date headers, with a bare icon and status dot per row.
 ///
 /// Every row opens something: a row waiting on an approval opens that approval
 /// through `onOpenApproval`, and every other row opens its run sheet (task
@@ -205,7 +205,7 @@ public struct ActivityScreen: View {
     }
 }
 
-/// One timeline row: the tinted icon circle, what was asked with the time
+/// One timeline row: the bare icon with its status dot, what was asked with the time
 /// beside it, and which chat it came from and what Max did under it.
 ///
 /// Every row is a button: a row carrying an approval id opens that approval,
@@ -246,14 +246,10 @@ private struct ActivityRow: View {
         let timeText = activityRowTimeText(item.time, calendar: .current, locale: .current)
         let detailText = secondText
         return HStack(alignment: .top, spacing: 12) {
-            style.icon.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: ActivityRowMetrics.glyph, height: ActivityRowMetrics.glyph)
-                .foregroundStyle(style.tint.color)
-                .frame(width: ActivityRowMetrics.circle, height: ActivityRowMetrics.circle)
-                .background(style.fill.color.opacity(style.fillOpacity), in: Circle())
+            MaxRowIcon(
+                icon: style.icon, statusDot: style.statusDot,
+                glyphSize: ActivityRowMetrics.glyph
+            )
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     MaxTheme.verbatim(rowTitleText, style: .rowTitle)
@@ -273,8 +269,8 @@ private struct ActivityRow: View {
                         .lineLimit(2)
                 }
             }
-            // Centers a one-line row on its circle; a taller row starts level with it.
-            .frame(maxWidth: .infinity, minHeight: ActivityRowMetrics.circle, alignment: .leading)
+            // Centers a one-line row on its icon column; a taller row starts level with it.
+            .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.rowIconColumn, alignment: .leading)
         }
         .padding(.vertical, ActivityRowMetrics.vertical)
         .contentShape(Rectangle())
@@ -311,7 +307,6 @@ private struct ActivityRow: View {
 
 /// The measures of one activity row, from `docs/design/profile.md` "Profile sheet".
 private enum ActivityRowMetrics {
-    static let circle: CGFloat = 44
     static let glyph: CGFloat = 22
     static let vertical: CGFloat = 10
 }
