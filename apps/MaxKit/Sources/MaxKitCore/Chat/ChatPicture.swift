@@ -86,7 +86,7 @@ package func chatPictureSize(
     return (width, width / ratio)
 }
 
-/// How a photo the owner sent sits in their bubble (task 791): its own
+/// How a photo the owner sent sits in its tile (tasks 791/903): its own
 /// shape fitted inside a `box` by `box` square, never stretched past one
 /// point per pixel, so a tiny picture keeps its size. A photo with no
 /// usable size takes the whole square until its bytes say otherwise.
@@ -105,8 +105,10 @@ package func sentPhotoSize(
     return (box * (width / longest), box * (height / longest))
 }
 
-/// Rows share the tallest photo's height. Both measurement and placement
-/// use these frames so a wrap cannot shift the next message.
+/// Rows share the tallest photo's height, and each row's right edge
+/// aligns with the widest row's, the owner's side (task 903). Both
+/// measurement and placement use these frames so a wrap cannot shift
+/// the next message.
 package func sentPhotoFrames(sizes: [CGSize], limit: CGFloat, spacing: CGFloat) -> [CGRect] {
     var frames: [CGRect] = []
     var origin = CGPoint(x: 0, y: 0)
@@ -120,7 +122,11 @@ package func sentPhotoFrames(sizes: [CGSize], limit: CGFloat, spacing: CGFloat) 
         origin.x += size.width + spacing
         rowHeight = max(rowHeight, size.height)
     }
-    return frames
+    let widest = frames.map(\.maxX).max() ?? 0
+    return frames.map { frame in
+        let rowRight = frames.filter { $0.minY == frame.minY }.map(\.maxX).max() ?? widest
+        return frame.offsetBy(dx: widest - rowRight, dy: 0)
+    }
 }
 
 /// Round offered space inward and occupied space outward so a row

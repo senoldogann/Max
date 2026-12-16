@@ -226,6 +226,11 @@ private struct MessageImageAttachment: View {
                 corners.fill(MaxTheme.ColorToken.surfaceMuted.color)
                     .overlay { overlay }
                     .clipShape(corners)
+                    // The stored picture's hairline, so the tile does
+                    // not gain an edge when the sync lands (task 903).
+                    .overlay {
+                        corners.strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+                    }
             }
             .frame(minWidth: target, minHeight: target)
             .contentShape(Rectangle())

@@ -53,7 +53,8 @@ nothing. An unknown, claimed or other-conversation id fails with `422` and start
   `apps/project.yml:46` already has for pairing: reword it to cover both uses rather than add a second one.
 - Tiles sit in one horizontally scrolling row above the field, inside the composer capsule, with the
   file lines under them. The close circle's hit target is at least 44 pt.
-- The sent bubble shows photos fitted to 120 pt squares, a 160 pt video poster, or a file card with
+- A sent photo shows as a tile fitted to a 160 pt square above the text bubble (task 903);
+  the bubble shows a 160 pt video poster, or a file card with
   glyph, name and size. A tap opens the viewer for an image, plays a video inline (its expand control
   opens the full-screen player with share), and for a file offers share and open in Files. Only one
   inline video plays at a time; leaving the bubble pauses it and deletes its temporary file.
@@ -65,7 +66,8 @@ nothing. An unknown, claimed or other-conversation id fails with `422` and start
 - Tiles and file lines sit above the field as on iOS. The close circle shows fully on hover or focus
   with a pointer cursor, and Delete removes the focused attachment; drag-and-drop and paste land in
   the same tiles and lines.
-- The bubble shows photos fitted to 160 pt squares or a 240 pt video (it expands to a sheet player
+- Sent photos show as tiles fitted to 160 pt squares above the bubble (task 903);
+  the bubble shows a 240 pt video (it expands to a sheet player
   with share), or a file row that a click opens in its default app through `NSWorkspace`. No 44 pt
   circles on the Mac; chips use standard control sizes, per `docs/design/macos.md`.
 

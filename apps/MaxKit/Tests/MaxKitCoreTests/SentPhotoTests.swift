@@ -57,6 +57,7 @@ final class SentPhotoTests: XCTestCase {
 
     /// Task 791: adjacent photos fit exactly at the boundary, then
     /// wrap below the tallest preceding photo, not just its neighbour.
+    /// Task 903: the wrapped row right-aligns with the widest row.
     func testRowsWrapInOrderAtTheBubbleEdge() {
         let photos = [
             CGSize(width: 90, height: 120), CGSize(width: 120, height: 90),
@@ -65,7 +66,7 @@ final class SentPhotoTests: XCTestCase {
         let frames = sentPhotoFrames(sizes: photos, limit: 216, spacing: 6)
         XCTAssertEqual(frames.map(\.size), photos)
         XCTAssertEqual(frames.map(\.origin), [
-            CGPoint(x: 0, y: 0), CGPoint(x: 96, y: 0), CGPoint(x: 0, y: 126), CGPoint(x: 126, y: 126),
+            CGPoint(x: 0, y: 0), CGPoint(x: 96, y: 0), CGPoint(x: 46, y: 126), CGPoint(x: 172, y: 126),
         ])
         let narrow = sentPhotoFrames(sizes: photos, limit: 215, spacing: 6)
         XCTAssertEqual(narrow[1].origin, CGPoint(x: 0, y: 126))

@@ -36,9 +36,11 @@ enum E2EHarness {
         static let attachmentChip = "composer-attachment-tile-0"
         static let attachmentRemove = "chat-attachment-remove"
         static let attachmentRetry = "chat-attachment-retry"
-        /// A message's image thumbnail and file row in its bubble
-        /// (MaxKit `MessageBubble`).
+        /// A message's image thumbnail and file row (MaxKit
+        /// `MessageBubble`); the owner's photos are tiles above the
+        /// bubble in their own container (task 903).
         static let messageImage = "chat-message-image"
+        static let messagePhotoTiles = "chat-message-photo-tiles"
         static let messageFile = "chat-message-file"
         /// The full-screen image viewer and its save, share and close
         /// controls (MaxKit `MediaViewer`).
@@ -57,7 +59,7 @@ enum E2EHarness {
         static let videoViewer = "chat-video-viewer"
         static let videoShare = "chat-video-share"
         static let videoClose = "chat-video-close"
-        /// A loaded picture in a bubble (MaxKit `ChatPictureView`),
+        /// A loaded picture in a message (MaxKit `ChatPictureView`),
         /// and the large viewer a tap on it opens
         /// (MaxKit `ChatPictureViewer`) with its close circle.
         static let messagePicture = "chat-message-picture"
