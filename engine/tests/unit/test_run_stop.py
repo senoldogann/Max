@@ -56,6 +56,7 @@ def _stopper(
         lambda _run_id: None,
         advanced.append,
         _timed_out,
+        lambda _run_id: None,
     )
 
 
@@ -229,6 +230,7 @@ def test_a_terminal_write_that_commits_then_raises_still_reports_stopped(
             lambda _run_id: None,
             advanced.append,
             _timed_out,
+            lambda _run_id: None,
         )
         outcome = await stopper.end(run_id, Error(code="interrupted", message="Stopped."))
         assert outcome == "stopped"
@@ -276,6 +278,7 @@ def test_a_run_crash_recovery_ended_before_the_retry_reports_finished(
             lambda _run_id: None,
             advanced.append,
             _timed_out,
+            lambda _run_id: None,
         )
         outcome = await stopper.end(run_id, Error(code="interrupted", message="Stopped."))
         assert outcome == "finished"

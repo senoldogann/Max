@@ -39,6 +39,7 @@ def _work(stops: NoProgressStop) -> LauncherWork:
             lambda run_id: None,
             lambda run_id: None,
             _no_schedule_end,
+            lambda run_id: None,
         ),
         run_tasks={},
         watchdogs=RunWatchdogs(RUN_LIMITS, _no_end),

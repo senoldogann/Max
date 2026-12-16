@@ -108,6 +108,7 @@ class RunLauncher(LauncherEntries):
             self._tabs.close,
             self.advances.advance,
             self._schedules.watchdog_ended_schedule,
+            self._scheduled.ended,
         )
         self._owner_control = owner_control
         self._watchdogs = RunWatchdogs(limits, self._end, owner_control)
@@ -261,12 +262,7 @@ class RunLauncher(LauncherEntries):
 
     async def _end(self, run_id: str, event: Error) -> StopOutcome:
         """Join any finalization; the stopper owns it even if this caller goes away."""
-        outcome = await self._stopper.end(run_id, event)
-        if outcome == "stopped" and run_id not in self._run_tasks:
-            run = RunStore(self.settings.database_path).get_run(run_id)
-            if run is not None and run.schedule_id is not None:
-                self._scheduled.ended(run_id)
-        return outcome
+        return await self._stopper.end(run_id, event)
 
     async def stop_all(self) -> list[str]:
         """Stop every in-flight run, oldest first (see ``StopAll.stop_all``)."""
