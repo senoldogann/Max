@@ -95,6 +95,8 @@ extension AttachmentLoader {
         guard !Task.isCancelled else { return nil }
         if forceRefresh { videoFailedAt[id] = nil }
         if let cached = cachedVideoEntry(id) {
+            // Revoked kept clip: never leased again (893).
+            guard !revokedIDs.contains(id) else { return nil }
             videoCacheUses[id, default: 0] += 1
             videoCacheDeleteWhenUnused.remove(id)
             touchVideoCache(id)
@@ -133,6 +135,50 @@ extension AttachmentLoader {
         return VideoFileLease(url: entry.url, id: id, loader: self)
     }
 
+    /// Drops all cached for `id`: gone/unpaired (task 893).
+    /// A clip in use goes when its last lease ends.
+    func revoke(id: String) {
+        revokedIDs.insert(id)
+        revokeGenerations[id, default: 0] += 1
+        evictBytes(id: id)
+        evictThumbnails(id: id)
+        guard videoCache[id] != nil else { return }
+        if (videoCacheUses[id] ?? 0) == 0 {
+            removeCachedVideo(id)
+        } else {
+            videoCacheDeleteWhenUnused.insert(id)
+        }
+    }
+
+    /// Whether a kept clip for `id` is in use (task 893).
+    func isVideoInUse(id: String) -> Bool {
+        videoCache[id] != nil && (videoCacheUses[id] ?? 0) > 0
+    }
+
+    /// Video downloaded now, never kept clip (task 893), as
+    /// `freshBytes`. Kept clip/earlier download dropped first;
+    /// nil when gone, unpaired, offline, in use, revoked.
+    func freshVideoFile(id: String, name: String) async -> VideoFileLease? {
+        guard isAvailable else { revoke(id: id); return nil }
+        revoke(id: id)
+        guard videoCache[id] == nil else { return nil }
+        if let download = videoDownloads[id] {
+            videoDownloads[id] = nil
+            download.task?.cancel()
+            for waiter in download.waiters.values { waiter.resume(returning: false) }
+            download.waiters = [:]
+        }
+        revokedIDs.remove(id)
+        let generation = revokeGenerations[id] ?? 0
+        let lease = await videoFile(id: id, name: name, forceRefresh: true)
+        guard let lease, (revokeGenerations[id] ?? 0) == generation else {
+            lease?.release()
+            revoke(id: id)
+            return nil
+        }
+        return lease
+    }
+
     /// A playing view went: its hold ends, and the temporary file
     /// is deleted once no use remains — a poster still drawing
     /// from it finishes first, and a newer lease cancels the
@@ -154,7 +200,11 @@ extension AttachmentLoader {
             touchThumbnail(key)
             return poster
         }
-        if let task = posterTasks[key] { return await task.value }
+        if let task = posterTasks[key] {
+            let poster = await task.value
+            return revokedIDs.contains(id) ? nil : poster
+        }
+        guard !revokedIDs.contains(id) else { return nil }
         if recentlyFailed(thumbnailFailedAt[key]) { return nil }
         guard let cached = cachedVideoEntry(id) else { return nil }
         // Hold the file against eviction while the frame draws.
@@ -167,13 +217,13 @@ extension AttachmentLoader {
         let poster = await task.value
         posterTasks[key] = nil
         releaseVideoCacheUse(id)
-        if let poster {
+        if let poster, !revokedIDs.contains(id) {
             storeThumbnail(poster, key: key)
             thumbnailFailedAt[key] = nil
-        } else {
+        } else if poster == nil {
             thumbnailFailedAt[key] = .now
         }
-        return Task.isCancelled ? nil : poster
+        return Task.isCancelled || revokedIDs.contains(id) ? nil : poster
     }
 
     /// The poster for a video bubble, kept under its old name for
@@ -258,6 +308,7 @@ extension AttachmentLoader {
             return
         }
         registerCachedVideo(id: id, url: download.staging, byteSize: size)
+        revokedIDs.remove(id)
         videoFailedAt[id] = nil
         thumbnailFailedAt["\(id)@poster"] = nil
         videoCacheUses[id, default: 0] += waiters.count

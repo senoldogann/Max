@@ -57,6 +57,11 @@ public final class AttachmentLoader {
     var videoCacheDeleteWhenUnused: Set<String> = []
     var videoDownloads: [String: VideoDownload] = [:]
     var videoFailedAt: [String: Date] = [:]
+    /// Ids revoked as gone/unpaired (task 893), and a revoke
+    /// count per id so a fresh fetch spots a revoke landing
+    /// during it. A fetch the engine answers clears the id.
+    var revokedIDs: Set<String> = []
+    var revokeGenerations: [String: Int] = [:]
     var posterTasks: [String: Task<CGImage?, Never>] = [:]
     /// This session's video cache directory, removed with the
     /// loader; created on the first download, not before.
@@ -127,12 +132,54 @@ public final class AttachmentLoader {
         let data = await task.value
         bytesTasks[id] = nil
         if let data {
+            // Engine answered: item is live, earlier revoke ends.
+            revokedIDs.remove(id)
             storeBytes(data, id: id)
             bytesFailedAt[id] = nil
         } else {
             bytesFailedAt[id] = .now
         }
         return data
+    }
+
+    /// Bytes fetched from the engine now, never cache or failure
+    /// memory (task 893): the library export's recheck. Success
+    /// replaces the cache; failure, or a revoke landing during
+    /// the fetch, drops everything cached for the id.
+    func freshBytes(id: String) async -> Data? {
+        guard isAvailable else { revoke(id: id); return nil }
+        revokedIDs.remove(id)
+        let generation = revokeGenerations[id] ?? 0
+        let data = try? await client.attachmentData(id: id)
+        guard let data, (revokeGenerations[id] ?? 0) == generation else {
+            revoke(id: id)
+            bytesFailedAt[id] = .now
+            return nil
+        }
+        evictBytes(id: id)
+        evictThumbnails(id: id)
+        storeBytes(data, id: id)
+        bytesFailedAt[id] = nil
+        return data
+    }
+
+    /// Drops cached bytes for `id` (for `revoke(id:)`).
+    func evictBytes(id: String) {
+        if let kept = bytesCache.removeValue(forKey: id) {
+            cachedByteCount -= kept.count
+        }
+        bytesOrder.removeAll { $0 == id }
+    }
+
+    /// Drops cached thumbnails/poster for `id` (`id@size`,
+    /// `id@poster`), so its preview cannot be drawn again.
+    func evictThumbnails(id: String) {
+        for key in Array(thumbnails.keys) where key.hasPrefix("\(id)@") {
+            if let kept = thumbnails.removeValue(forKey: key) {
+                cachedThumbnailByteCount -= estimatedThumbnailBytes(kept)
+            }
+            thumbnailOrder.removeAll { $0 == key }
+        }
     }
 
     /// One image attachment decoded and downsampled to a longest
@@ -149,7 +196,10 @@ public final class AttachmentLoader {
             touchThumbnail(key)
             return thumbnail
         }
-        if let task = thumbnailTasks[key] { return await task.value }
+        if let task = thumbnailTasks[key] {
+            let thumbnail = await task.value
+            return revokedIDs.contains(id) ? nil : thumbnail
+        }
         if recentlyFailed(thumbnailFailedAt[key]) { return nil }
         guard isAvailable else { return nil }
         let task = Task<CGImage?, Never> { [weak self] in
@@ -161,13 +211,13 @@ public final class AttachmentLoader {
         thumbnailTasks[key] = task
         let thumbnail = await task.value
         thumbnailTasks[key] = nil
-        if let thumbnail {
+        if let thumbnail, !revokedIDs.contains(id) {
             storeThumbnail(thumbnail, key: key)
             thumbnailFailedAt[key] = nil
-        } else {
+        } else if thumbnail == nil {
             thumbnailFailedAt[key] = .now
         }
-        return thumbnail
+        return revokedIDs.contains(id) ? nil : thumbnail
     }
 
     /// Drops failure entries past their memory, so the dictionaries

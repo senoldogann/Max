@@ -12,20 +12,20 @@ import SwiftUI
 /// One library item's detail (task 863): preview, name, caption
 /// facts, and the actions — Go to chat, Share, and Save to Photos
 /// (iPhone media) or Show in Finder (Mac). The preview opens the
-/// viewer. The iPhone fetches the file on the action; the Mac
-/// prepares it on open, where the engine is local.
+/// viewer. Every export rechecks with the engine first
+/// (task 893); refusal revokes preview, closes detail, and
+/// the library shows the inline error.
 struct LibraryDetail: View {
     let item: LibraryEntry
     let loader: AttachmentLoader
     let onOpenConversation: (String) -> Void
+    let onExportRefused: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var exporter: LibraryExportPreparer
     @State private var picture: CGImage?
     @State private var viewingImage = false
     @State private var viewingVideo = false
-    @State private var shareURL: URL?
-    @State private var videoLease: VideoFileLease?
-    @State private var isPreparing = false
     @State private var isSaving = false
     @State private var caption: String?
     @State private var previewLoaded = false
@@ -37,6 +37,18 @@ struct LibraryDetail: View {
     #else
         @State private var shareAnchor: NSView?
     #endif
+
+    init(
+        item: LibraryEntry, loader: AttachmentLoader,
+        onOpenConversation: @escaping (String) -> Void,
+        onExportRefused: @escaping () -> Void
+    ) {
+        self.item = item
+        self.loader = loader
+        self.onOpenConversation = onOpenConversation
+        self.onExportRefused = onExportRefused
+        _exporter = State(initialValue: LibraryExportPreparer(item: item, loader: loader))
+    }
 
     var body: some View {
         ScrollView {
@@ -63,11 +75,6 @@ struct LibraryDetail: View {
             .frame(minWidth: 420, minHeight: 520)
         #endif
         .task(id: "\(item.id)|\(loader.isAvailable)") { await loadPreview() }
-        #if os(macOS)
-            .task(id: loader.isAvailable) {
-                if loader.isAvailable { _ = await preparedFile(quiet: true) }
-            }
-        #endif
         .onDisappear {
             // Presenting the viewer or the share sheet also fires
             // this; only a real close cleans up.
@@ -77,8 +84,7 @@ struct LibraryDetail: View {
                 guard !viewingImage, !viewingVideo else { return }
             #endif
             isGone = true
-            if let shareURL { removeAttachmentTempFile(shareURL) }
-            videoLease?.release()
+            exporter.discard()
         }
         .onChange(of: viewingVideo) { _, viewing in
             if !viewing { Task { await loadPreview() } }
@@ -91,7 +97,7 @@ struct LibraryDetail: View {
                 VideoViewer(attachment: item.chatAttachment, loader: loader, startTime: 0, forceRefresh: false)
             }
             .sheet(isPresented: $isSharing) {
-                if let shareURL { LibraryShareSheet(url: shareURL) }
+                if let stagedURL = exporter.stagedURL { LibraryShareSheet(url: stagedURL) }
             }
         #else
             .sheet(isPresented: $viewingImage) {
@@ -222,10 +228,10 @@ struct LibraryDetail: View {
         Button {
             Task { await share() }
         } label: {
-            actionLabel(icon: .share, title: localized("Share", table: "Chat"), isRunning: isPreparing)
+            actionLabel(icon: .share, title: localized("Share", table: "Chat"), isRunning: exporter.isPreparing)
         }
         .buttonStyle(MaxSecondaryCapsuleStyle())
-        .disabled(isPreparing)
+        .disabled(exporter.isPreparing || isSaving)
         .accessibilityIdentifier("library-detail-share")
         #if os(macOS)
             .background { LibraryShareAnchor { shareAnchor = $0 } }
@@ -237,10 +243,10 @@ struct LibraryDetail: View {
             Button {
                 Task { await saveToPhotos() }
             } label: {
-                actionLabel(icon: .download, title: localized("Save to Photos", table: "Chat"), isRunning: isPreparing || isSaving)
+                actionLabel(icon: .download, title: localized("Save to Photos", table: "Chat"), isRunning: exporter.isPreparing || isSaving)
             }
             .buttonStyle(MaxSecondaryCapsuleStyle())
-            .disabled(isPreparing || isSaving)
+            .disabled(exporter.isPreparing || isSaving)
             .accessibilityIdentifier("library-detail-save-photos")
         }
     #else
@@ -248,15 +254,20 @@ struct LibraryDetail: View {
             Button {
                 Task { await showInFinder() }
             } label: {
-                actionLabel(icon: .externalLink, title: localized("Show in Finder", table: "Shared"), isRunning: isPreparing)
+                actionLabel(icon: .externalLink, title: localized("Show in Finder", table: "Shared"), isRunning: exporter.isPreparing)
             }
             .buttonStyle(MaxSecondaryCapsuleStyle())
-            .disabled(isPreparing)
+            .disabled(exporter.isPreparing)
             .accessibilityIdentifier("library-detail-show-finder")
         }
     #endif
 
     private func loadPreview() async {
+        guard loader.isAvailable else {
+            picture = nil
+            previewLoaded = true
+            return
+        }
         if item.isVideo {
             picture = await loader.cachedVideoPoster(id: item.id)
         } else if item.kind == .media {
@@ -265,52 +276,41 @@ struct LibraryDetail: View {
         previewLoaded = true
     }
 
-    /// The item as a temp file under its safe name, fetched once
-    /// for the actions; nil with a caption on failure (quietly for
-    /// the Mac's on-open preparation). Finishing after the detail
-    /// closed cleans up instead of leaking the file or lease.
-    private func preparedFile(quiet: Bool = false) async -> URL? {
-        if let shareURL, FileManager.default.fileExists(atPath: shareURL.path) {
-            return shareURL
+    /// One action's export file, rechecked (task 893); refusal
+    /// closes with the inline error, late finish cleans up.
+    private func exportFile() async -> URL? {
+        let outcome = await exporter.prepare()
+        guard !isGone else {
+            exporter.discard()
+            return nil
         }
-        shareURL = nil
-        videoLease?.release()
-        videoLease = nil
-        guard !isPreparing else { return nil }
-        isPreparing = true
-        defer { isPreparing = false }
-        var lease: VideoFileLease?
-        do {
-            let url: URL
-            if item.isVideo {
-                guard let video = await loader.videoFile(id: item.id, name: item.name)
-                else { throw LibraryDetailError.unavailable }
-                lease = video
-                url = try linkAttachmentTempFile(source: video.url, name: item.name, kind: item.attachmentKind)
-            } else {
-                guard let data = await loader.bytes(id: item.id)
-                else { throw LibraryDetailError.unavailable }
-                url = try writeAttachmentTempFile(data: data, name: item.name, kind: item.attachmentKind)
-            }
-            guard !Task.isCancelled, !isGone else {
-                removeAttachmentTempFile(url)
-                lease?.release()
-                return nil
-            }
-            videoLease = lease
-            shareURL = url
+        switch outcome {
+        case .staged(let url):
             return url
-        } catch {
-            lease?.release()
-            if !quiet, !Task.isCancelled, !isGone {
-                showCaption(String(localized: "Could not load this item. Try again.", table: "Library", bundle: .module))
-            }
+        case .refused:
+            refuseExport()
+            return nil
+        case .unavailable:
+            showCaption(String(
+                localized: "Could not load this item. Try again.",
+                table: "Library", bundle: .module
+            ))
             return nil
         }
     }
 
+    /// Gone/unpaired/unreachable: drop preview, stage, cache;
+    /// close and let the library say so inline.
+    private func refuseExport() {
+        picture = nil
+        exporter.discard()
+        loader.revoke(id: item.id)
+        onExportRefused()
+        dismiss()
+    }
+
     private func share() async {
-        guard let url = await preparedFile(), !isGone else { return }
+        guard let url = await exportFile(), !isGone else { return }
         #if os(iOS)
             isSharing = true
         #else
@@ -322,7 +322,7 @@ struct LibraryDetail: View {
 
     #if os(iOS)
         private func saveToPhotos() async {
-            guard let url = await preparedFile(), !isSaving, !isGone else { return }
+            guard let url = await exportFile(), !isSaving, !isGone else { return }
             isSaving = true
             defer { isSaving = false }
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
@@ -355,7 +355,7 @@ struct LibraryDetail: View {
         }
     #else
         private func showInFinder() async {
-            guard let url = await preparedFile(), !isGone else { return }
+            guard let url = await exportFile(), !isGone else { return }
             NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     #endif
@@ -364,10 +364,6 @@ struct LibraryDetail: View {
         caption = text
         AccessibilityNotification.Announcement(text).post()
     }
-}
-
-private enum LibraryDetailError: Error {
-    case unavailable
 }
 
 #if os(macOS)
