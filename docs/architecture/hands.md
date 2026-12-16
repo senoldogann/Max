@@ -51,11 +51,11 @@ A conversation is **tainted** once untrusted text has entered it.
   - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
   - steps classified as `system_settings` ask after taint, including accessing a known
     local network destination. A permission Block still refuses instead of asking.
-  - every generic Mac input step asks before dispatch in every mode, even when the target's
-    visible label cannot describe its effect; desktop observation still follows its normal policy.
-    This covers app and menu actions, shortcuts, editing controls, and activity in a different
-    app through the desktop, without guessing from keys, labels or app names. A decision made before
-    taint cannot dispatch after taint. Existing explicit Blocks still refuse.
+  - **Shipped:** generic Mac input asks in every mode; desktop observation follows its normal policy.
+    App/menu actions, shortcuts, editing controls and other apps are included. Decisions made
+    before taint cannot dispatch after taint, and explicit Blocks refuse.
+    [Task 699 proposes effect floors](desktop.md#effect-floors-proposed) in `agent/tools/gate_categories.py`.
+    The current gate and all other rules stay until a replacement is reviewed and implemented.
   - Mac approval cards remove invisible characters from display labels, show reviewable typed text
     with known secrets redacted, and require opening the card rather than allowing from a push
     summary. Overlong text is left to the owner. The native driver refuses protected startup
@@ -151,8 +151,8 @@ notification an older app posted opens the app instead of allowing from the summ
 
 ## `desktop_act` in a tainted chat (task 371, design)
 
-Design only; no code until the lead and one independent reviewer accept this section. It answers the open
-question from the review of PR #312: #312 makes the writes that can launder untrusted content ask the owner
+**Historical design, not the shipped rule or task 699.** See [Taint](#taint-task-319).
+This proposal answers PR #312: that design makes writes of untrusted content ask the owner
 even under Full Auto (memory, goals, schedules, SOUL.md, and every shell command), but `desktop_act` is not
 on that list. In a tainted chat under Full Auto the agent can still type into any app, press keys and click,
 reaching a terminal, a mail compose window, a chat app and System Settings. Typing page text into another
@@ -353,10 +353,13 @@ data and masked against known secrets.
 - exec of `/usr/bin/security`.
 
 **Classification.**
-- Only a single simple command, with no `$ \ ; | & < >`, newline or glob, from a trimmed allowlist with per-command
-  flag denylists, is `safe` (it still uses Run commands, but uses the restricted startup and PATH above). A long flag is denied
-  by any prefix of a denied one, as `getopt_long` resolves abbreviations (`sort --out=v`, `file --comp m`); a
-  command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
+- Only allowlisted commands joined by nothing but `|`, `;` and `&` (no `$ \ < >`, newline or glob anywhere), each
+  from a trimmed allowlist with per-command flag denylists, are `safe` (task 719: `ps -Ao pcpu,comm -r | head` reads
+  only). The system checks `ps`, `top`, `sysctl`, `memory_pressure`, `pmset` and `diskutil` are safe only in their
+  read forms: no `ps` environment flags (`e`, `E`), `top` with `-l` 1 to 10, `sysctl` with no `-w`, `-f` or
+  `name=value`, `memory_pressure` with nothing but `-Q`, `pmset -g`, `diskutil list` and `diskutil info`. A safe
+  line still uses Run commands, but with the restricted startup and PATH above. A long flag is denied by any prefix
+  of a denied one, as `getopt_long` resolves abbreviations (`sort --out=v`, `file --comp m`); a command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
   reading options at their first positional, so every later word — a dash word included — is the output file
   (`uniq in -x.zsh` writes `-x.zsh`, `xxd in -c` writes `-c`); `xxd` is read by each word's first letter as it
   parses them (`xxd -ps in out` writes `out`); and Spotlight's `mdls -plist` output option asks, including the
@@ -395,6 +398,18 @@ remain out of scope until device-side isolation, output masking, and whole-sessi
 A separate unregistered output adapter converts terminal bytes to inert text. It drops terminal control
 sequences across reads, masks supplied known secrets before clipping the head/tail window, then uses the
 existing untrusted-output fence. It does not expose a live terminal or identify unknown secrets.
+
+**Readiness proof, not a launch contract.** The Mac test fixture exercises Apple's
+[`POSIX_SPAWN_START_SUSPENDED`](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/posix_spawnattr_getflags.3.html)
+with one bundled marker program: the parent observes a real stop, then only its private release pipe
+may continue its unreaped child; EOF, malformed input or deadline instead kills and reaps it. This
+tests a platform primitive, not TCC, sandbox isolation, or authority against another local process
+that can signal the child. No production helper path uses this protocol. The unregistered release
+controller checks the original run, both process birth identities, parent/session and responsibility,
+the stopped state, stored taint, and a matching current Run commands grant again after the approval
+wait. Replays, changed state, expiration or cancellation do not send a release. The native adapter
+still owes trusted observations, a private endpoint inaccessible through terminal bytes, and isolated
+whole-tree stop proof before any registration.
 
 ## File tools (task 322)
 
