@@ -1,15 +1,13 @@
 """Deleting a conversation and everything that belongs to it."""
 
-import json
 import logging
 import sqlite3
-from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
 from typing import Literal, cast
-from uuid import UUID
 
 from maxd.store.db import connect, initialize_database
+from maxd.store.media import card_media_ids, delete_orphaned_media
 from maxd.store.run_wake import notify_run_changed
 
 logger = logging.getLogger(__name__)
@@ -55,90 +53,23 @@ def _ids(connection: sqlite3.Connection, query: str, conversation_id: str) -> li
     return [row[0] for row in rows]
 
 
-def _card_media_ids(items_json_rows: Iterable[str | None]) -> set[str]:
-    """The media ids the cards in these ``items_json`` rows reference.
-
-    A stored picture (task 626) is deduplicated by its address and
-    carries no conversation link; the only tie to a chat is the
-    ``image`` of a card in a message's items. The rows are read raw
-    and tolerantly, whatever envelope version wrote them: anything
-    that is not a cards item naming a media image is skipped, never
-    an error, so a hand-edited row cannot block a delete.
-    """
-    found: set[str] = set()
-    for items_json in items_json_rows:
-        if not items_json:
-            continue
-        try:
-            items: object = json.loads(items_json)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(items, list):
-            continue
-        for item in cast("list[object]", items):
-            if not isinstance(item, dict):
-                continue
-            entry = cast("dict[str, object]", item)
-            if entry.get("type") != "cards":
-                continue
-            cards = entry.get("cards")
-            if not isinstance(cards, list):
-                continue
-            for card in cast("list[object]", cards):
-                if not isinstance(card, dict):
-                    continue
-                image = cast("dict[str, object]", card).get("image")
-                if not isinstance(image, dict):
-                    continue
-                named = cast("dict[str, object]", image)
-                media_id = named.get("id")
-                if named.get("kind") == "media" and isinstance(media_id, str):
-                    found.add(media_id)
-    return found
-
-
 def _orphaned_media_files(connection: sqlite3.Connection, conversation_id: str) -> list[str]:
     """Delete the pictures only this conversation's cards reference.
 
     Runs inside the delete transaction, before the messages go: the
     ids this chat's cards name, minus every id another chat's cards
     still name, lose their ``media`` rows here; the file names come
-    back for unlinking after the commit, as attachments do. A file
-    name that is not one of the media store's own random names is
-    never unlinked. A picture another chat's run is presenting right
-    now but has not stored in a message yet can be caught by this:
-    its card then answers 404 and draws its letter tile, and the
-    next card for the same address stores it again under a new id.
+    back for unlinking after the commit, as attachments do (the shared
+    scan and safety checks live in ``maxd.store.media``).
     """
-    own = _card_media_ids(
+    own = card_media_ids(
         row[0]
         for row in connection.execute(
             "SELECT items_json FROM messages WHERE conversation_id = ? AND items_json IS NOT NULL",
             (conversation_id,),
         ).fetchall()
     )
-    if not own:
-        return []
-    others = _card_media_ids(
-        row[0]
-        for row in connection.execute(
-            "SELECT items_json FROM messages WHERE conversation_id != ? AND items_json IS NOT NULL",
-            (conversation_id,),
-        ).fetchall()
-    )
-    files: list[str] = []
-    for media_id in sorted(own - others):
-        row = connection.execute("SELECT file FROM media WHERE id = ?", (media_id,)).fetchone()
-        if row is None:
-            continue
-        connection.execute("DELETE FROM media WHERE id = ?", (media_id,))
-        name = str(row[0])
-        try:
-            if str(UUID(name)) == name:
-                files.append(name)
-        except ValueError:
-            continue
-    return files
+    return delete_orphaned_media(connection, own, exclude_conversation=conversation_id)
 
 
 def delete_conversation(

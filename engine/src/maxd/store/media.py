@@ -16,10 +16,12 @@ files no row names are swept once they are old enough that no save
 can still be staging them.
 """
 
+import json
 import os
 import sqlite3
 import tempfile
 import time
+from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -65,6 +67,90 @@ def _is_file_name(name: str) -> bool:
         return str(UUID(name)) == name
     except ValueError:
         return False
+
+
+def card_media_ids(items_json_rows: Iterable[str | None]) -> set[str]:
+    """The media ids the cards in these ``items_json`` rows reference.
+
+    A stored picture (task 626) is deduplicated by its address and
+    carries no conversation link; the only tie to a chat is the
+    ``image`` of a card in a message's items. The rows are read raw
+    and tolerantly, whatever envelope version wrote them: anything
+    that is not a cards item naming a media image is skipped, never
+    an error, so a hand-edited row cannot block a delete.
+    """
+    found: set[str] = set()
+    for items_json in items_json_rows:
+        if not items_json:
+            continue
+        try:
+            items: object = json.loads(items_json)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(items, list):
+            continue
+        for item in cast("list[object]", items):
+            if not isinstance(item, dict):
+                continue
+            entry = cast("dict[str, object]", item)
+            if entry.get("type") != "cards":
+                continue
+            cards = entry.get("cards")
+            if not isinstance(cards, list):
+                continue
+            for card in cast("list[object]", cards):
+                if not isinstance(card, dict):
+                    continue
+                image = cast("dict[str, object]", card).get("image")
+                if not isinstance(image, dict):
+                    continue
+                named = cast("dict[str, object]", image)
+                media_id = named.get("id")
+                if named.get("kind") == "media" and isinstance(media_id, str):
+                    found.add(media_id)
+    return found
+
+
+def delete_orphaned_media(
+    connection: sqlite3.Connection,
+    media_ids: Iterable[str],
+    exclude_conversation: str | None,
+) -> list[str]:
+    """Delete media rows no remaining message's cards reference.
+
+    Runs inside the caller's transaction before or after its messages go:
+    the candidate ids minus every id a message still present in another
+    conversation references lose their ``media`` rows here; the file names
+    come back for unlinking after the commit. A file name that is not one
+    of the media store's own random names is never unlinked. A picture
+    another chat's run is presenting right now but has not stored in a
+    message yet can be caught by this: its card then answers 404 and draws
+    its letter tile, and the next card for the same address stores it
+    again under a new id.
+    """
+    candidates = set(media_ids)
+    if not candidates:
+        return []
+    if exclude_conversation is None:
+        rows = connection.execute(
+            "SELECT items_json FROM messages WHERE items_json IS NOT NULL"
+        ).fetchall()
+    else:
+        rows = connection.execute(
+            "SELECT items_json FROM messages WHERE conversation_id != ? AND items_json IS NOT NULL",
+            (exclude_conversation,),
+        ).fetchall()
+    referenced = card_media_ids(row[0] for row in rows)
+    files: list[str] = []
+    for media_id in sorted(candidates - referenced):
+        row = connection.execute("SELECT file FROM media WHERE id = ?", (media_id,)).fetchone()
+        if row is None:
+            continue
+        connection.execute("DELETE FROM media WHERE id = ?", (media_id,))
+        name = str(row[0])
+        if _is_file_name(name):
+            files.append(name)
+    return files
 
 
 class MediaStore:
