@@ -1,9 +1,11 @@
 import XCTest
 
-/// The Mac's mascot (tasks 537, 795 and 854): always in the chat —
-/// centred above the quiet prompt of an empty chat, at the top centre
-/// once it has messages, at the Appearance size — inspector open or
-/// closed. The rail's smaller mascot stands down throughout, and the
+/// The Mac's mascot (tasks 537, 795, 854 and 897): in the chat while
+/// the inspector is closed — centred above the quiet prompt of an
+/// empty chat, at the top centre once it has messages, at the
+/// Appearance size — and in the inspector header while it is open,
+/// exactly one at a time. The rail's smaller mascot stands down
+/// throughout, and the
 /// inspector header shows no connection status while connected. Off
 /// the chat, the rail avatar opens the avatar menu instead of
 /// toggling the panel.
@@ -16,11 +18,12 @@ final class MaxMacMascotUITests: XCTestCase {
     }
 
     /// The empty chat, the panel, and then a chat with messages, in
-    /// light mode. The mascot stays in the chat while the panel opens
-    /// and closes, and moves to the top centre once a message lands,
-    /// at the chosen size rather than the old 48 pt cap.
+    /// light mode. The mascot moves into the inspector header while
+    /// the panel is open and returns to the chat when it closes, and
+    /// moves to the top centre once a message lands, at the chosen
+    /// size rather than the old 48 pt cap.
     @MainActor
-    func testMascotStaysInTheChatWithTheInspectorOpen() throws {
+    func testMascotMovesIntoTheInspectorHeader() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
         E2EHarness.startNewChat(in: app)
 
@@ -36,9 +39,16 @@ final class MaxMacMascotUITests: XCTestCase {
         )
 
         openInspector(in: app)
+        let inspectorMascot = E2EHarness.element(
+            E2EHarness.ID.mascotInspectorHeader, in: app
+        )
         XCTAssertTrue(
-            emptyChat.waitForExistence(timeout: 10),
-            "the mascot left the empty chat while the inspector opened"
+            inspectorMascot.waitForExistence(timeout: 10),
+            "the mascot is not in the inspector header while the panel is open"
+        )
+        XCTAssertTrue(
+            emptyChat.waitForNonExistence(timeout: 10),
+            "the mascot shows in the empty chat and the inspector at once"
         )
         XCTAssertFalse(
             E2EHarness.element(E2EHarness.ID.inspectorStatus, in: app).exists,
@@ -70,17 +80,31 @@ final class MaxMacMascotUITests: XCTestCase {
         )
         openInspector(in: app)
         XCTAssertTrue(
-            header.waitForExistence(timeout: 10),
-            "the mascot left the chat header while the inspector opened"
+            inspectorMascot.waitForExistence(timeout: 10),
+            "the mascot is not in the inspector header over a chat with messages"
+        )
+        XCTAssertTrue(
+            header.waitForNonExistence(timeout: 10),
+            "the mascot covers the transcript while the inspector is open"
         )
         XCTAssertFalse(
             E2EHarness.element(E2EHarness.ID.railAvatar, in: app).exists,
-            "the rail mascot shows beside the chat header's mascot"
+            "the rail mascot shows beside the inspector header's mascot"
         )
         attach(app, named: "mascot-chat-with-messages-panel-open")
+
+        closeInspector(in: app)
+        XCTAssertTrue(
+            header.waitForExistence(timeout: 10),
+            "the mascot did not return to the chat header after the panel closed"
+        )
+        XCTAssertTrue(
+            inspectorMascot.waitForNonExistence(timeout: 10),
+            "the mascot stayed in the inspector header after the panel closed"
+        )
     }
 
-    /// The same place in dark mode, so the mascot's disc and outline
+    /// The same move in dark mode, so the mascot's disc and outline
     /// are looked at in both appearances.
     @MainActor
     func testMascotStaysInTheChatInDarkMode() throws {
@@ -97,10 +121,47 @@ final class MaxMacMascotUITests: XCTestCase {
 
         openInspector(in: app)
         XCTAssertTrue(
-            emptyChat.waitForExistence(timeout: 10),
-            "the mascot left the empty chat in dark mode while the inspector opened"
+            E2EHarness.element(E2EHarness.ID.mascotInspectorHeader, in: app)
+                .waitForExistence(timeout: 10),
+            "the mascot is not in the inspector header in dark mode"
+        )
+        XCTAssertTrue(
+            emptyChat.waitForNonExistence(timeout: 10),
+            "the mascot shows twice in dark mode while the inspector is open"
         )
         attach(app, named: "mascot-empty-chat-dark-panel-open")
+    }
+
+    /// The composer rim mini-mascot (task 898): absent with an empty
+    /// composer, present and fully inside the window while typing,
+    /// gone again once the text is cleared.
+    @MainActor
+    func testComposerMascotShowsOnlyWhileTyping() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        E2EHarness.startNewChat(in: app)
+        let composer = E2EHarness.composer(in: app)
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "composer did not appear")
+        let mascot = E2EHarness.element(E2EHarness.ID.composerMascot, in: app)
+        XCTAssertFalse(mascot.exists, "composer mascot shows with an empty composer")
+
+        E2EHarness.activate(composer)
+        composer.typeText("Merhaba Max")
+        XCTAssertTrue(
+            mascot.waitForExistence(timeout: 10),
+            "composer mascot did not appear while typing. Accessibility tree:\n\(app.debugDescription)"
+        )
+        XCTAssertTrue(
+            app.windows.firstMatch.frame.contains(mascot.frame),
+            "composer mascot frame \(mascot.frame) is clipped by the window \(app.windows.firstMatch.frame)"
+        )
+        attach(app, named: "composer-mascot-typing")
+
+        composer.typeKey("a", modifierFlags: .command)
+        composer.typeKey(.delete, modifierFlags: [])
+        XCTAssertTrue(
+            mascot.waitForNonExistence(timeout: 10),
+            "composer mascot stayed after the text was cleared"
+        )
     }
 
     /// Off the chat the rail avatar shows, and clicking it opens the

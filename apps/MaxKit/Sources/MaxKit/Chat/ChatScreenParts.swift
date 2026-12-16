@@ -158,6 +158,7 @@ struct ChatEmptyState: View {
                 VStack(spacing: MaxTheme.Spacing.screenMargin) {
                     if let mascotSession {
                         ChatEmptyMascot(session: mascotSession)
+                            .transition(.opacity)
                     }
                     MaxTheme.text(localized("What shall we do today?", table: "Chat"), style: .rowSubtitle)
                         .multilineTextAlignment(.center)

@@ -60,6 +60,14 @@ final class ChatReplyTests: XCTestCase {
         XCTAssertFalse(target.quote.isOwnerAuthor)
     }
 
+    func testTheQuoteKeepsItsTextButDisplaysAPlainPreview() {
+        let quote = chatReplyQuote(
+            from: ReplyToOut(messageID: engineMessageID(UUID()), author: "max", snippet: "**Hi**")
+        )
+        XCTAssertEqual(replyChipTitle(quote), "Hi")
+        XCTAssertEqual(quote.snippet, "**Hi**")
+    }
+
     func testTheSnippetFoldsAndCutsAt160Characters() {
         let snippet = replySnippet(String(repeating: "word ", count: 60))
         XCTAssertEqual(snippet.count, 160)
