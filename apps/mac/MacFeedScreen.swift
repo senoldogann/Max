@@ -4,7 +4,7 @@ import SwiftUI
 /// The feed page's content inside the Mac page frame
 /// (`docs/mac-design.md` step 6): finished scheduled work, newest
 /// first, grouped by day under the activity timeline's headers, each
-/// post row in the activity-row pattern — the 40 pt status tile, the
+/// post row in the activity-row pattern — the bare 40 pt status icon, the
 /// title, a one-line result and the finish time — in the page column.
 /// The frame supplies the title and the ellipsis Refresh.
 ///
@@ -106,30 +106,20 @@ struct MacFeedScreen: View {
     }
 }
 
-/// The rounded tile behind a feed or idea row's glyph: 40 pt with an 18 pt
-/// glyph, the Mac size of the iPhone's 56 pt tile.
-struct MacRowTile: View {
+/// The bare monochrome icon of a Mac feed or idea row: an 18 pt glyph in
+/// the 40 pt column, with its status dot badged at the glyph's corner.
+struct MacRowIcon: View {
     let icon: MaxIcon
-    let tint: MaxTheme.ColorToken
+    var ink: MaxTheme.ColorToken = .textPrimary
+    var statusDot: MaxTheme.ColorToken? = nil
 
     var body: some View {
-        icon.image
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: MaxTheme.Spacing.tileIconSize, height: MaxTheme.Spacing.tileIconSize)
-            .foregroundStyle(tint.color)
-            .frame(width: 40, height: 40)
-            .background(
-                MaxTheme.ColorToken.surfaceMuted.color,
-                in: RoundedRectangle(cornerRadius: MaxTheme.Radius.rowHover, style: .continuous)
-            )
-            .accessibilityHidden(true)
+        MaxRowIcon(icon: icon, ink: ink, statusDot: statusDot, glyphSize: MaxTheme.Spacing.tileIconSize)
     }
 }
 
-/// One post row in the activity-row pattern: the clock tile tinted
-/// by the run's status, the title with the finish time beside it,
+/// One post row in the activity-row pattern: the bare clock icon marked
+/// by the run's status dot, the title with the finish time beside it,
 /// and the one-line result under it. The full summary stays in the
 /// row's accessibility label, so VoiceOver loses nothing to the
 /// single line.
@@ -141,7 +131,7 @@ private struct MacFeedRow: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
-                MacRowTile(icon: row.icon, tint: row.tint)
+                MacRowIcon(icon: row.icon, statusDot: row.statusDot)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         MaxTheme.verbatim(row.title, style: .rowTitle)
