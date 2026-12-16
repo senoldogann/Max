@@ -197,6 +197,18 @@ final class GuardedRoutesTests: XCTestCase {
                 let rule = SiteRule(scheme: "https", host: "example.com")
                 _ = try await client.removeSiteRule(rule, revision: 1, engine: engine)
             }
+        case "GET /v1/feed/prompt":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.feedPrompt(engine: engine)
+            }
+        case "PUT /v1/feed/prompt":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.setFeedPrompt("News", engine: engine)
+            }
+        case "POST /v1/feed/generate":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.generateFeedPost(engine: engine)
+            }
         default:
             return nil
         }

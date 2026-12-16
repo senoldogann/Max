@@ -150,5 +150,17 @@
   {
     "route": "PUT /v1/settings/instant-commands",
     "capability": "message_source"
+  },
+  {
+    "route": "GET /v1/feed/prompt",
+    "capability": "feed_generate"
+  },
+  {
+    "route": "PUT /v1/feed/prompt",
+    "capability": "feed_generate"
+  },
+  {
+    "route": "POST /v1/feed/generate",
+    "capability": "feed_generate"
   }
 ]

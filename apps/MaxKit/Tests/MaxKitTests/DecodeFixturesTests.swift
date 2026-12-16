@@ -518,6 +518,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "Schedule": _ = try decoder.decode(Schedule.self, from: data)
         case "[ActivityItem]": _ = try decoder.decode([ActivityItem].self, from: data)
         case "[FeedItem]": _ = try decoder.decode([FeedItem].self, from: data)
+        case "FeedPrompt": _ = try decoder.decode(FeedPrompt.self, from: data)
         case "[Idea]": _ = try decoder.decode([Idea].self, from: data)
         case "MemoryDocument": _ = try decoder.decode(MemoryDocument.self, from: data)
         case "[ActiveRun]": _ = try decoder.decode([ActiveRun].self, from: data)
