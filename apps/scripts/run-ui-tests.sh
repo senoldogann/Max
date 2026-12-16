@@ -407,6 +407,7 @@ run_pairing() {
 . "$apps_dir/scripts/ui-test-launch-retry.sh"
 . "$apps_dir/scripts/ui-test-seed-waiting.sh"
 . "$apps_dir/scripts/run-ui-tests-phases.sh"
+. "$apps_dir/scripts/run-ui-tests-long-chat.sh"
 
 planned_phases=0
 if [ "${MAX_E2E_REPLY_TIMING:-0}" = 1 ]; then
