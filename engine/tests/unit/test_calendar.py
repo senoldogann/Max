@@ -4,8 +4,10 @@ The rules and the EventKit adapter are tested over plain values and a fake
 store; the tools that call them live in ``test_calendar_tools.py``.
 """
 
+import logging
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -243,16 +245,18 @@ class _FakeStore:
         answer: bool | None,
         prompt_seconds: float = 0.0,
         fetch_seconds: float | None = 0.0,
+        error: object | None = None,
     ) -> None:
         self._clock = clock
         self._answer = answer
         self._prompt_seconds = prompt_seconds
         self._fetch_seconds = fetch_seconds
+        self._error = error
 
     def _request(self, handler: Callable[[bool, object | None], None]) -> None:
         if self._answer is not None:
             self._clock.now += self._prompt_seconds
-            handler(self._answer, None)
+            handler(self._answer, self._error)
 
     def requestFullAccessToEventsWithCompletion_(
         self, handler: Callable[[bool, object | None], None]
@@ -358,6 +362,30 @@ def test_request_access_prompts_only_when_never_asked(
     assert request_access("calendar") == "granted"
     assert request_access("reminders") == "denied"
     assert states == []
+
+
+def test_request_access_logs_the_native_error_domain_and_code(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 857: EventKit answered at once with no prompt on the owner's
+    Mac and the completion's NSError was dropped; log domain and code."""
+    clock = _Clock()
+    states: list[AuthorizationState] = ["not_asked", "not_asked"]
+    error = SimpleNamespace(domain=lambda: "EKErrorDomain", code=lambda: 3)
+
+    def fake_authorization(kind: CalendarKind) -> AuthorizationState:
+        return states.pop(0)
+
+    monkeypatch.setattr(calendar_adapter, "authorization", fake_authorization)
+    monkeypatch.setattr(
+        calendar_adapter,
+        "_eventkit",
+        lambda: _FakeEventKit(_FakeStore(clock, answer=False, error=error)),
+    )
+    with caplog.at_level(logging.WARNING, logger="maxd.calendar.adapter"):
+        assert request_access("calendar") == "not_asked"
+    assert "EKErrorDomain" in caplog.text
+    assert "code 3" in caplog.text
 
 
 def test_refused_prompt_names_the_settings_pane(monkeypatch: pytest.MonkeyPatch) -> None:
