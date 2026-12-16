@@ -57,7 +57,12 @@ from maxd.store.agent_schedules import (
     FullAutoFromAgentError,
     TooManyAgentSchedulesError,
 )
-from maxd.store.goals import ScheduleStore, TooManyEnabledSchedulesError, UnknownGoalError
+from maxd.store.goals import (
+    GoalStore,
+    ScheduleStore,
+    TooManyEnabledSchedulesError,
+    UnknownGoalError,
+)
 from maxd.store.schedule_delete import ConfirmedDelete
 
 _CREATE_DESCRIPTION = (
@@ -176,6 +181,7 @@ class ScheduleTools:
     ) -> None:
         self._schedules = schedules
         self._agent = AgentScheduleStore(schedules.database_path)
+        self._goals = GoalStore(schedules.database_path)
         self._gate = gate
         self._provider: ProviderName = provider
         self._owner_zone = owner_zone
@@ -217,7 +223,14 @@ class ScheduleTools:
             args = _ScheduleList.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give no arguments, or one goal ID to filter by.", True)
-        target = ToolTarget("", "schedule_list", name=args.goal_id)
+        # The card names the filtered goal by title, never its raw
+        # id (task 859); no filter or a missing goal reads generically.
+        goal = (
+            await asyncio.to_thread(self._goals.get, args.goal_id)
+            if args.goal_id is not None
+            else None
+        )
+        target = ToolTarget("", "schedule_list", name=goal.title if goal is not None else None)
         if denied := await self._refused(run, "schedule_list", target):
             return denied
         schedules = await asyncio.to_thread(self._schedules.list, args.goal_id)
