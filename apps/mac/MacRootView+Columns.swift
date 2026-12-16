@@ -119,6 +119,7 @@ extension MacRootView {
                     onSearch: toggleCommandPalette,
                     onNewChat: startNewChat,
                     onAvatarEditName: openMemoryPanel,
+                    onAvatarApprovals: openApprovalsSegment,
                     onToggleInspector: toggleInspector,
                     onNeedsYou: openNeedsYou,
                     onStopEverything: stopEverythingAction,
