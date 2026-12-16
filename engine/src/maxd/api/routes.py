@@ -118,6 +118,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "browser_profiles",
     "chrome_sign_in_import",
     "scheduler_hold",
+    "daily_idea_notifications",
     # ``card_media``: ``GET /v1/media/{media_id}`` serves a card's
     # fetched picture; the app asks only when this name is listed.
     "card_media",
@@ -127,6 +128,10 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_artifacts",
     "permission_request",
     "library",
+    # ``memory_changes``: ``GET /v1/memory-changes`` lists committed
+    # MEMORY.md changes; the Recent changes list shows only when this
+    # name is listed (task 545).
+    "memory_changes",
     "turn_location",
     "chrome_history",
     #: ``provider_models``: ``GET /v1/providers/{provider_id}/models`` lists the

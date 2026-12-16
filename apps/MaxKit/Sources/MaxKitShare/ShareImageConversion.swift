@@ -31,7 +31,7 @@ public func normalizedShareImage(_ data: Data) throws -> ShareImage {
     let width = properties[kCGImagePropertyPixelWidth] as? Int ?? 0
     let height = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
     let hasMetadata = properties[kCGImagePropertyGPSDictionary] != nil
-        || properties[kCGImagePropertyExifDictionary] != nil
+        || carriesExifMetadata(properties[kCGImagePropertyExifDictionary])
     if type == .jpeg || type == .png, max(width, height) <= 2048,
         data.count <= 5 * 1024 * 1024, !hasMetadata
     {
@@ -63,6 +63,24 @@ public func normalizedShareImage(_ data: Data) throws -> ShareImage {
         }
     }
     throw CocoaError(.fileReadTooLarge)
+}
+
+/// ImageIO synthesizes an `{Exif}` dictionary holding only what
+/// describes the pixels (dimensions, color space, version tags) for
+/// pictures that carry no EXIF at all, a freshly written PNG
+/// included. Those keys are not metadata to strip; any other key
+/// (dates, device, lens, settings) is.
+private func carriesExifMetadata(_ exif: Any?) -> Bool {
+    guard let exif = exif as? [CFString: Any] else { return false }
+    let structural: Set<CFString> = [
+        kCGImagePropertyExifPixelXDimension,
+        kCGImagePropertyExifPixelYDimension,
+        kCGImagePropertyExifColorSpace,
+        kCGImagePropertyExifVersion,
+        kCGImagePropertyExifComponentsConfiguration,
+        kCGImagePropertyExifFlashPixVersion,
+    ]
+    return !Set(exif.keys).subtracting(structural).isEmpty
 }
 
 /// The name a converted image is shared under: the same name with a

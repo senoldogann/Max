@@ -16,7 +16,7 @@ final class AttachmentUploadTests: XCTestCase {
             id: id, conversationID: "c-1", filename: "kış fotoğrafı.heic",
             data: Data("jpeg".utf8), contentType: "image/jpeg", progress: { _ in }
         )
-        try await client.deleteAttachment(id: id.uuidString)
+        try await client.deleteAttachment(id: id.uuidString.lowercased())
 
         let requests = UploadEngine.requests(host: host)
         XCTAssertEqual(requests.map(\.line), [

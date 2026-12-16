@@ -54,6 +54,15 @@ class QuartzTap(KeyFields, Protocol):
     kCGTailAppendEventTap: int
     kCGEventTapOptionListenOnly: int
     kCGEventKeyDown: int
+    kCGEventMouseMoved: int
+    kCGEventLeftMouseDown: int
+    kCGEventRightMouseDown: int
+    kCGEventOtherMouseDown: int
+    kCGEventLeftMouseDragged: int
+    kCGEventRightMouseDragged: int
+    kCGEventOtherMouseDragged: int
+    kCGEventScrollWheel: int
+    kCGEventFlagsChanged: int
     kCGEventTapDisabledByTimeout: int
     kCGEventTapDisabledByUserInput: int
 
@@ -75,6 +84,7 @@ class CoreLoop(Protocol):
     kCFRunLoopDefaultMode: object
 
     def CFRunLoopGetCurrent(self) -> object: ...
+    def CFRunLoopStop(self, loop: object) -> None: ...
     def CFRunLoopRunInMode(self, mode: object, timeout: float, once: bool) -> int: ...
     def CFMachPortCreateRunLoopSource(
         self, allocator: None, port: object, order: int
@@ -162,28 +172,108 @@ class EscapeTap:
                 self._on_stop()
 
 
+class BorrowedTap:
+    """Listen only while dispatch owns the real mouse/keyboard (task 696)."""
+
+    def __init__(self, quartz: QuartzTap) -> None:
+        self.quartz = quartz
+        self.signal: tuple[Callable[[bool], None], Callable[[], bool]] | None = None
+        self.kinds = (
+            quartz.kCGEventKeyDown,
+            quartz.kCGEventFlagsChanged,
+            quartz.kCGEventMouseMoved,
+            quartz.kCGEventLeftMouseDown,
+            quartz.kCGEventRightMouseDown,
+            quartz.kCGEventOtherMouseDown,
+            quartz.kCGEventLeftMouseDragged,
+            quartz.kCGEventRightMouseDragged,
+            quartz.kCGEventOtherMouseDragged,
+            quartz.kCGEventScrollWheel,
+        )
+        self.port: object | None = None
+        if quartz.CGPreflightListenEventAccess():
+            self.port = quartz.CGEventTapCreate(
+                quartz.kCGSessionEventTap,
+                quartz.kCGTailAppendEventTap,
+                quartz.kCGEventTapOptionListenOnly,
+                sum(1 << kind for kind in self.kinds),
+                self._event,
+                None,
+            )
+            self.arm(None, None)
+
+    def arm(
+        self, signal: Callable[[bool], None] | None, allowed: Callable[[], bool] | None
+    ) -> bool:
+        self.signal = None
+        if self.port is None:
+            return False
+        self.quartz.CGEventTapEnable(self.port, signal is not None)
+        if (signal is not None and allowed is not None
+                and self.quartz.CGEventTapIsEnabled(self.port)):  # fmt: skip
+            self.signal = signal, allowed
+            return True
+        return False
+
+    def _event(self, proxy: object, kind: int, event: object | None, info: object | None) -> None:
+        state = self.signal
+        if state is None or not state[1]():
+            return
+        signal = state[0]
+        q = self.quartz
+        if kind in (q.kCGEventTapDisabledByTimeout, q.kCGEventTapDisabledByUserInput):
+            signal(False)
+        elif (
+            kind in self.kinds
+            and event is not None
+            and (q.CGEventGetIntegerValueField(event, q.kCGEventSourceUserData) != MAX_INPUT_TAG)
+        ):
+            signal(True)
+
+
+@contextmanager
+def _mounted(port: object | None, core: CoreLoop) -> Generator[bool]:
+    if port is None:
+        yield False
+        return
+    loop = core.CFRunLoopGetCurrent()
+    source = None
+    try:
+        source = core.CFMachPortCreateRunLoopSource(None, port, 0)
+        if source is not None:
+            core.CFRunLoopAddSource(loop, source, core.kCFRunLoopDefaultMode)
+        yield source is not None
+    finally:
+        if source is not None:
+            core.CFRunLoopRemoveSource(loop, source, core.kCFRunLoopDefaultMode)
+        core.CFMachPortInvalidate(port)
+
+
+@contextmanager
+def mac_borrowed_tap() -> Generator[BorrowedTap]:
+    quartz = cast("QuartzTap", import_module("Quartz"))
+    core = cast("CoreLoop", import_module("CoreFoundation"))
+    tap = BorrowedTap(quartz)
+    with _mounted(tap.port, core) as mounted:
+        if not mounted:
+            tap.port = None
+        try:
+            yield tap
+        finally:
+            tap.arm(None, None)
+
+
 @contextmanager
 def mac_escape_tap(on_stop: Callable[[], None]) -> Generator[EscapeTap]:
     """Mount a disarmed tap on the calling thread; the caller owns its run loop."""
     quartz = cast("QuartzTap", import_module("Quartz"))
     core = cast("CoreLoop", import_module("CoreFoundation"))
     tap = EscapeTap(quartz, on_stop, monotonic)
-    port = tap.port
-    if port is None:
-        yield tap
-        return
-    loop = core.CFRunLoopGetCurrent()
-    source = None
-    try:
-        source = core.CFMachPortCreateRunLoopSource(None, port, 0)
-        if source is None:
-            tap.mark_unavailable()
-        else:
-            core.CFRunLoopAddSource(loop, source, core.kCFRunLoopDefaultMode)
-        yield tap
-    finally:
-        tap.set_armed(False)
-        if source is not None:
-            core.CFRunLoopRemoveSource(loop, source, core.kCFRunLoopDefaultMode)
-        core.CFMachPortInvalidate(port)
-        tap.port = None
+    with _mounted(tap.port, core) as mounted:
+        try:
+            if tap.port is not None and not mounted:
+                tap.mark_unavailable()
+            yield tap
+        finally:
+            tap.set_armed(False)
+    tap.port = None

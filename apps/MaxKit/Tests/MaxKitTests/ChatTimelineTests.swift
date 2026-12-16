@@ -68,4 +68,27 @@ final class ChatTimelineTests: XCTestCase {
         XCTAssertEqual(chatTimelineRows(stopped).map(\.id), [owner, .approval("one"), reply])
         XCTAssertFalse(showsChatTypingIndicator(waiting))
     }
+
+    /// Task 718: an allowed approval folds away, so the chat list
+    /// has no row for it; a denied or expired one stays as its one
+    /// muted line, and a pending one keeps its card.
+    func testDecidedApprovalsFoldAwayFromTheChatList() {
+        let started = startingRun(with: "Run it", at: now, in: .idle(messages: []))
+        let waiting = requestingApproval(
+            ApprovalRequestedEvent(id: "one", category: .runCommands, categories: [.runCommands], summary: "Run"),
+            in: started
+        )
+        let owner = ChatTimelineRow.ID.message(started.messages[0].id)
+        XCTAssertEqual(chatTimelineRows(waiting).map(\.id), [owner, .approval("one")])
+
+        let allowed = resolvingApproval(id: "one", status: .allowed, in: waiting)
+        XCTAssertEqual(chatTimelineRows(allowed).map(\.id), [owner])
+        XCTAssertFalse(showsChatEmptyState(allowed))
+
+        let denied = resolvingApproval(id: "one", status: .denied, in: waiting)
+        XCTAssertEqual(chatTimelineRows(denied).map(\.id), [owner, .approval("one")])
+
+        let expired = resolvingApproval(id: "one", status: .expired, in: waiting)
+        XCTAssertEqual(chatTimelineRows(expired).map(\.id), [owner, .approval("one")])
+    }
 }
