@@ -39,6 +39,7 @@ from maxd.store.run_resume import (
     provider_supports_resume,
     resume_note_for,
 )
+from maxd.store.scheduled_resumes import QueuedManualResume, scheduled_queue_rows
 from maxd.store.skills import Skill, SkillStore
 
 # The launcher's own logger: the split moved this code, not the name its
@@ -56,15 +57,9 @@ type Spawn = Callable[[Run, RunPlan, StartFailure | None, bool, FinalizeRun, Run
 
 @dataclass(frozen=True, slots=True)
 class ChatSeams:
-    """The store calls the chat queue makes, resolved at call time.
+    """Claim, waiting-chat scan and finalize, resolved at call time."""
 
-    ``claim`` takes the oldest waiting message of a chat (the flag says
-    whether a scheduled row may claim), ``waiting`` lists the chats with
-    a waiting message, and ``finalize`` returns the finalize a chat run
-    spawns with.
-    """
-
-    claim: Callable[[Path, str, bool], Run | None]
+    claim: Callable[[Path, str, bool, tuple[str, ...]], Run | None]
     waiting: Callable[[Path], list[str]]
     finalize: Callable[[], FinalizeRun]
 
@@ -200,7 +195,11 @@ class ChatQueue:
             if self._paused():
                 return
             self._end_held_waiting(conversation_id)
-            while (run := await asyncio.to_thread(self._claim, conversation_id)) is not None:
+            while (
+                run := await asyncio.to_thread(
+                    self._claim, conversation_id, self._scheduled.reservations()
+                )
+            ) is not None:
                 if run.status == "error":
                     self._scheduled.ended(run.id)
                     continue
@@ -217,18 +216,16 @@ class ChatQueue:
         except (sqlite3.OperationalError, OSError) as error:
             self._advances.advance_failed(conversation_id, error)
 
-    def _claim(self, chat: str) -> Run | None:
-        return self._seams.claim(self._settings.database_path, chat, not self._scheduler_held())
+    def _claim(self, chat: str, reserved: tuple[str, ...]) -> Run | None:
+        return self._seams.claim(
+            self._settings.database_path, chat, not self._scheduler_held(), reserved
+        )
 
     def advance(self, conversation_id: str) -> None:
         if self._paused():
             return
-        # Before any claim, on every path that advances a chat (the
-        # owner's message, a hand stop, the end retry, a run ending,
-        # a resume): a waiting message stop everything could not end
-        # is ended here, never claimed.
         self._end_held_waiting(conversation_id)
-        while self._start_and_retry(self._claim(conversation_id)):
+        while self._start_and_retry(self._claim(conversation_id, self._scheduled.reservations())):
             continue
 
     def _start_and_retry(self, run: Run | None) -> bool:
@@ -369,28 +366,29 @@ class ChatQueue:
         )
         if new_run_id is None:
             return "not_resumable", None
-        if cut_off.run.conversation_id is None:
+        chat, schedule = cut_off.run.conversation_id, cut_off.run.schedule_id
+        if chat is None:
             return "not_resumable", None
-        # The claim has committed: dispatch un-holds the chat and retries a
-        # transient advance failure without spending another owner's resume.
-        self.dispatch(cut_off.run.conversation_id)
+        if schedule is None:
+            self.dispatch(chat)
+        else:
+            self._advances.release(chat)
+            self._scheduled.offer_resume(QueuedManualResume(new_run_id, chat, schedule))
         return "created", new_run_id
 
     def resume_except(self, held: frozenset[str], attempt: int) -> None:
-        """Advance every waiting chat not in ``held``, then drain the scheduled queue.
-
-        A store error listing the waiting chats retries the chat part on
-        the bounded advance schedule; the scheduled drain runs whatever
-        the chat part did, so a waiting slot is never stranded by it.
-        """
+        """Advance eligible chats and restore durable resumes; retry a failed scan."""
         if self._paused():
             return
         try:
-            chats = self._seams.waiting(self._settings.database_path)
+            path = self._settings.database_path
+            chats = self._seams.waiting(path)
+            schedules = scheduled_queue_rows(path)
         except (sqlite3.OperationalError, OSError) as error:
             self._advances.resume_failed(held, self.resume_except, attempt, error)
         else:
             self._advances.resume_succeeded()
+            self._scheduled.restore(schedules, held)
             for chat in chats:
                 if chat not in held:
                     self._advances.advance(chat)
