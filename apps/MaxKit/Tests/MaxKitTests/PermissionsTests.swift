@@ -157,7 +157,6 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(rows[3].pane.settingsURL?.query, "Privacy_Reminders")
         XCTAssertEqual(PermissionRequestKind(pane: .calendar), .calendar)
         XCTAssertEqual(PermissionRequestKind(pane: .reminders), .reminders)
-        XCTAssertNil(PermissionRequestKind(pane: .accessibility))
 
         let older = #"{"accessibility":"granted","screen_recording":"granted","automation":[]}"#
         let old = try JSONDecoder().decode(Permissions.self, from: Data(older.utf8))
@@ -214,6 +213,57 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(
             englishString("Lets Max read your reminders.", table: "Permissions"), "Lets Max read your reminders."
         )
+    }
+
+    /// Task 870: every grant but Full Disk Access and the microphone
+    /// can be asked for; Calendar and Reminders ride the original
+    /// feature, the rest need `permission_request_all`, so an older
+    /// engine is never sent a kind it refuses.
+    func testRequestKindsMapPanesAndFeatures() {
+        let kinds: [(PermissionPane, PermissionRequestKind, String)] = [
+            (.accessibility, .accessibility, "accessibility"),
+            (.screenRecording, .screenRecording, "screen_recording"),
+            (.inputMonitoring, .inputMonitoring, "input_monitoring"),
+            (.contacts, .contacts, "contacts"),
+            (.calendar, .calendar, "calendar"),
+            (.reminders, .reminders, "reminders"),
+            (.automation, .automation, "automation"),
+        ]
+        for (pane, kind, wire) in kinds {
+            XCTAssertEqual(PermissionRequestKind(pane: pane), kind)
+            XCTAssertEqual(kind.rawValue, wire)
+        }
+        XCTAssertNil(PermissionRequestKind(pane: .fullDiskAccess))
+        XCTAssertNil(PermissionRequestKind(pane: .microphone))
+        XCTAssertEqual(PermissionRequestKind.calendar.requiredFeature, .permissionRequest)
+        XCTAssertEqual(PermissionRequestKind.reminders.requiredFeature, .permissionRequest)
+        for kind in [PermissionRequestKind.accessibility, .screenRecording,
+                     .inputMonitoring, .contacts, .automation] {
+            XCTAssertEqual(kind.requiredFeature, .permissionRequestAll)
+        }
+        XCTAssertEqual(automationBundleID(forRowID: "automation:com.apple.MobileSMS"),
+                       "com.apple.MobileSMS")
+        XCTAssertNil(automationBundleID(forRowID: "accessibility"))
+    }
+
+    /// Task 870: after the ask, the pane opens only where a switch
+    /// still needs flipping there.
+    func testAskOpensSettingsOnlyWhenAFlipIsStillNeeded() {
+        // Registration-only kinds open the pane unless already granted.
+        for kind in [PermissionRequestKind.accessibility, .screenRecording, .inputMonitoring] {
+            XCTAssertTrue(permissionAskOpensSettings(kind: kind, statusAfterAsk: .denied))
+            XCTAssertTrue(permissionAskOpensSettings(kind: kind, statusAfterAsk: .notAsked))
+            XCTAssertFalse(permissionAskOpensSettings(kind: kind, statusAfterAsk: .granted))
+        }
+        // Prompt kinds stay put when granted or still unasked; a refusal,
+        // a limited grant, or an ask that could not run opens the pane.
+        for kind in [PermissionRequestKind.contacts, .calendar, .reminders, .automation] {
+            XCTAssertFalse(permissionAskOpensSettings(kind: kind, statusAfterAsk: .granted))
+            XCTAssertFalse(permissionAskOpensSettings(kind: kind, statusAfterAsk: .notAsked))
+            XCTAssertTrue(permissionAskOpensSettings(kind: kind, statusAfterAsk: .denied))
+            XCTAssertTrue(permissionAskOpensSettings(kind: kind, statusAfterAsk: .limited))
+            XCTAssertTrue(permissionAskOpensSettings(kind: kind, statusAfterAsk: nil))
+        }
     }
 
     /// Task 870: dictation's refused microphone opens the Microphone

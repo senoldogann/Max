@@ -237,19 +237,20 @@ public actor MaxClient {
         try await perform(.get, path: "v1/permissions")
     }
 
-    /// Asks macOS for Calendar or Reminders access (task 440). The prompt
-    /// belongs to MaxAgent, so the engine raises it; the answer is the
-    /// grant report after the owner replies. Guarded by
-    /// `permission_request`: an older engine is never sent the route.
-    /// The wait outlasts a person reading the prompt, so this call gets
-    /// a longer timeout than a read.
+    /// Asks macOS for one grant (tasks 440, 870). The prompt belongs to
+    /// MaxAgent, so the engine raises it; the answer is the grant report
+    /// after the owner replies. `bundleID` names the Automation target.
+    /// Guarded by the kind's feature: an older engine is never sent a
+    /// kind it does not accept. The wait outlasts a person reading the
+    /// prompt, so this call gets a longer timeout than a read.
     public func requestPermission(
-        _ kind: PermissionRequestKind, engine: VersionOut
+        _ kind: PermissionRequestKind, bundleID: String? = nil, engine: VersionOut
     ) async throws -> Permissions {
-        try engine.require(.permissionRequest)
+        try engine.require(kind.requiredFeature)
         return try await perform(
             .post, path: "v1/permissions/request",
-            body: PermissionRequestBody(kind: kind.rawValue), timeout: 100
+            body: PermissionRequestBody(kind: kind.rawValue, bundleID: bundleID),
+            timeout: 100
         )
     }
 
