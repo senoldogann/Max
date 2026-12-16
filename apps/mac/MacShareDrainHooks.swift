@@ -1,32 +1,39 @@
 import MaxKit
 import SwiftUI
 
-/// When the Mac drains kept shares (task 444). A share kept while away
-/// sends on activation; a current-chat share waits for a chat to open;
-/// a sent share refreshes the open chat and the chat list.
-///
-/// A modifier of its own, with plain values in, so `MacRootView.body`
-/// stays small enough for the compiler to type-check.
+/// The share drain's triggers on the Mac window (task 444): a share kept
+/// while away sends on activation, a current-chat share waits for a chat to
+/// open, and a sent share refreshes the open chat and the chat list.
+/// Kept out of `MacRootView.body` so its modifier chain stays cheap to
+/// type-check.
 struct MacShareDrainHooks: ViewModifier {
-    let drain: ShareDrainCoordinator
+    let shareDrain: ShareDrainCoordinator
+    let connection: MacConnection
     let scenePhase: ScenePhase
-    let openChatID: String?
-    /// Rebinds the drain to the active window's client and chat.
-    let rebind: @MainActor () -> Void
-    /// Refreshes the open chat and the chat list after a share sent.
-    let didSend: @MainActor () -> Void
+    let reloadSideChats: @MainActor () async -> Void
 
     func body(content: Content) -> some View {
         content
             .onChange(of: scenePhase) { _, phase in
-                guard phase == .active else { return }
-                // The active window owns the drain: rebind before draining.
-                rebind()
-                Task { await drain.drain() }
+                if phase == .active { activate() }
             }
-            .onChange(of: openChatID) { _, id in
-                if id != nil { Task { await drain.drain() } }
+            .onChange(of: connection.session?.openConversationID) { _, id in
+                if id != nil { Task { await shareDrain.drain() } }
             }
-            .onChange(of: drain.sentRevision) { _, _ in didSend() }
+            .onChange(of: shareDrain.sentRevision) { _, _ in
+                connection.session?.refreshOpenChat()
+                Task { await reloadSideChats() }
+            }
+    }
+
+    /// The active window owns the drain: rebind to its client and chat
+    /// before draining.
+    private func activate() {
+        if case .ready(let session, _, _, _, let client) = connection {
+            shareDrain.bind(client: client, currentChat: { [weak session] in
+                session?.openConversationID
+            })
+        }
+        Task { await shareDrain.drain() }
     }
 }

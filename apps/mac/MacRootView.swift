@@ -110,6 +110,73 @@ struct MacRootView: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var body: some View {
+        windowWithConnectionHooks
+            .onChange(of: visibleChatID) { _, _ in updateRunNotifierVisibleChat() }
+            .modifier(MacScreenDiagnostics(selection: selection))
+            .maxDeepLinkHandler(handleDeepLink)
+            .modifier(MacReportHooks(
+                center: reportCenter, connection: connection, selection: selection,
+                visibleInspector: showInspector && showsInspectorToggle ? inspectorPanel : nil
+            ))
+            .onChange(of: approvalNotifier.openRequestCount) { _, _ in
+                _ = approvalNotifier.consumeOpenRequest()
+                openApprovalsPanel(approvalID: approvalNotifier.consumeOpenApprovalID())
+            }
+            .onChange(of: liveViewRequestCount) { _, _ in consumeLiveViewRequest() }
+            .onChange(of: quickAsk.revision, initial: true) { _, _ in
+                sendQuickAskQuestion()
+            }
+            .onChange(of: connection.session.map { ObjectIdentifier($0) }) { _, _ in
+                sendQuickAskQuestion()
+            }
+            .onChange(of: approvalNotifier.runOpenRequestCount) { _, _ in
+                if let request = approvalNotifier.consumeRunOpenRequest() {
+                    openSideChat(request.conversationID, runID: request.runID)
+                }
+            }
+            .onChange(of: approvalNotifier.decisionCount) { _, _ in
+                Task { await approvalsSession?.load() }
+            }
+            // A tap on the 426 failure notice: re-run the connect and its
+            // version check. What the check finds decides what shows; the
+            // update screen is never forced from the notice.
+            .onChange(of: approvalNotifier.reconnectRequestCount) { _, _ in
+                _ = approvalNotifier.consumeReconnectRequest()
+                Task { await connect() }
+            }
+            // A send finished (or its chat was left): titles and previews moved.
+            .modifier(ChatRunFinishedHook(session: connection.session) {
+                Task { await reloadSideChats() }
+            })
+            .modifier(
+                MacHandoffPublisher(
+                    handoff: handoff,
+                    selection: selection,
+                    conversationID: connection.session?.openConversationID
+                )
+            )
+            // A continuation the owner picks on the iPhone, or on this Mac's own
+            // offer coming back: both carry the same route.
+            .onContinueUserActivity(MaxHandoffActivity.chat) { continueHandoff($0) }
+            .onContinueUserActivity(MaxHandoffActivity.screen) { continueHandoff($0) }
+            // A chat result the owner taps in Spotlight.
+            .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                if let id = activity.maxSpotlightConversationID { openSideChat(id) }
+            }
+            .sheet(isPresented: $isNeedsYouPresented) {
+                if let needsYou, let client = connection.client {
+                    MacNeedsYouSheet(model: needsYou, client: client)
+                }
+            }
+            .onChange(of: connection.client.map { ObjectIdentifier($0) }) { _, client in
+                guard client != nil else { return }
+                Task { await loadNeedsYouIfNeeded() }
+            }
+    }
+
+    /// The first half of the window's hooks, split from `body` so the
+    /// compiler type-checks each chain on its own.
+    private var windowWithConnectionHooks: some View {
         GeometryReader { geometry in
             windowFrame(width: geometry.size.width)
         }
@@ -175,80 +242,13 @@ struct MacRootView: View {
                 openSideChat(request.conversationID, runID: request.runID)
             }
         }
-        .modifier(
-            MacShareDrainHooks(
-                drain: shareDrain,
-                scenePhase: scenePhase,
-                openChatID: connection.session?.openConversationID,
-                rebind: { rebindShareDrain() },
-                didSend: {
-                    connection.session?.refreshOpenChat()
-                    Task { await reloadSideChats() }
-                }
-            )
-        )
-        .onAppear(perform: updateRunNotifierVisibleChat)
-        .onChange(of: visibleChatID) { _, _ in updateRunNotifierVisibleChat() }
-        .modifier(MacScreenDiagnostics(selection: selection))
-        .maxDeepLinkHandler(handleDeepLink)
-        .modifier(MacReportHooks(
-            center: reportCenter, connection: connection, selection: selection,
-            visibleInspector: showInspector && showsInspectorToggle ? inspectorPanel : nil
+        .modifier(MacShareDrainHooks(
+            shareDrain: shareDrain,
+            connection: connection,
+            scenePhase: scenePhase,
+            reloadSideChats: { await reloadSideChats() }
         ))
-        .onChange(of: approvalNotifier.openRequestCount) { _, _ in
-            _ = approvalNotifier.consumeOpenRequest()
-            openApprovalsPanel(approvalID: approvalNotifier.consumeOpenApprovalID())
-        }
-        .onChange(of: liveViewRequestCount) { _, _ in consumeLiveViewRequest() }
-        .onChange(of: quickAsk.revision, initial: true) { _, _ in
-            sendQuickAskQuestion()
-        }
-        .onChange(of: connection.session.map { ObjectIdentifier($0) }) { _, _ in
-            sendQuickAskQuestion()
-        }
-        .onChange(of: approvalNotifier.runOpenRequestCount) { _, _ in
-            if let request = approvalNotifier.consumeRunOpenRequest() {
-                openSideChat(request.conversationID, runID: request.runID)
-            }
-        }
-        .onChange(of: approvalNotifier.decisionCount) { _, _ in
-            Task { await approvalsSession?.load() }
-        }
-        // A tap on the 426 failure notice: re-run the connect and its
-        // version check. What the check finds decides what shows; the
-        // update screen is never forced from the notice.
-        .onChange(of: approvalNotifier.reconnectRequestCount) { _, _ in
-            _ = approvalNotifier.consumeReconnectRequest()
-            Task { await connect() }
-        }
-        // A send finished (or its chat was left): titles and previews moved.
-        .modifier(ChatRunFinishedHook(session: connection.session) {
-            Task { await reloadSideChats() }
-        })
-        .modifier(
-            MacHandoffPublisher(
-                handoff: handoff,
-                selection: selection,
-                conversationID: connection.session?.openConversationID
-            )
-        )
-        // A continuation the owner picks on the iPhone, or on this Mac's own
-        // offer coming back: both carry the same route.
-        .onContinueUserActivity(MaxHandoffActivity.chat) { continueHandoff($0) }
-        .onContinueUserActivity(MaxHandoffActivity.screen) { continueHandoff($0) }
-        // A chat result the owner taps in Spotlight.
-        .onContinueUserActivity(CSSearchableItemActionType) { activity in
-            if let id = activity.maxSpotlightConversationID { openSideChat(id) }
-        }
-        .sheet(isPresented: $isNeedsYouPresented) {
-            if let needsYou, let client = connection.client {
-                MacNeedsYouSheet(model: needsYou, client: client)
-            }
-        }
-        .onChange(of: connection.client.map { ObjectIdentifier($0) }) { _, client in
-            guard client != nil else { return }
-            Task { await loadNeedsYouIfNeeded() }
-        }
+        .onAppear(perform: updateRunNotifierVisibleChat)
     }
 
     /// The chat on screen, for finished-run presentation (task 229):

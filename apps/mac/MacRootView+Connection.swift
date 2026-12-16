@@ -82,7 +82,9 @@ extension MacRootView {
         switch next {
         case .ready(let session, _, _, _, let client):
             // Shares drain on every usable connection (task 444).
-            bindShareDrain(client: client, session: session)
+            shareDrain.bind(client: client, currentChat: { [weak session] in
+                session?.openConversationID
+            })
             Task { await shareDrain.drain() }
             activitySession = ActivitySession(client: client, limit: 50)
             feedSession = FeedSession(client: client, limit: 50)
@@ -190,24 +192,6 @@ extension MacRootView {
             Task { await connect() }
         case .recoverOfflineChat, .none:
             break
-        }
-    }
-}
-
-extension MacRootView {
-    /// Points the app's one share drain at this window's client and
-    /// open chat (task 444).
-    func bindShareDrain(client: MaxClient, session: ChatSession) {
-        shareDrain.bind(client: client, currentChat: { [weak session] in
-            session?.openConversationID
-        })
-    }
-
-    /// The active window owns the drain: rebinds to its client and chat
-    /// when the window becomes active and the connection is usable.
-    func rebindShareDrain() {
-        if case .ready(let session, _, _, _, let client) = connection {
-            bindShareDrain(client: client, session: session)
         }
     }
 }
