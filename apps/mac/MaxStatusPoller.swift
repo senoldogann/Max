@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import MaxKit
 import Observation
@@ -107,7 +108,9 @@ final class MaxStatusPoller {
     /// A failed poll marks the engine unreachable and keeps no stale count; the
     /// next poll retries, and after three in a row the client is reread.
     private func pollOnce() async {
+        let ticket = approvals.notificationConnection.beginPoll()
         guard let client = connectedClient() else {
+            guard approvals.notificationConnection.finishPoll(ticket) else { return }
             markUnreachable()
             return
         }
@@ -115,6 +118,7 @@ final class MaxStatusPoller {
         do {
             polled = try await read(client)
         } catch {
+            guard approvals.notificationConnection.finishPoll(ticket) else { return }
             logger.warning("status poll failed: \(error.localizedDescription, privacy: .public)")
             failedPolls += 1
             if failedPolls >= Self.failedPollsBeforeReconnect {
@@ -124,6 +128,9 @@ final class MaxStatusPoller {
             markUnreachable()
             return
         }
+        guard approvals.notificationConnection.finishPoll(
+            ticket, client: client, origin: polled.origin
+        ) else { return }
         failedPolls = 0
         apply(polled)
     }
@@ -151,13 +158,18 @@ final class MaxStatusPoller {
     /// still never notifies twice, and a poll that finds a new approval keeps
     /// polling while the permission question or the banner is on screen.
     private func scheduleNotifierWork(_ polled: PolledState) {
+        guard let origin = polled.origin else { return }
         let previous = notifierWork
         let approvals = approvals
         let finishedRuns = finishedRuns
         notifierWork = Task {
             await previous?.value
-            await approvals.applyPolled(polled.approvals, pendingLimit: Self.approvalLimit)
-            await finishedRuns.applyPolled(polled.feed)
+            guard approvals.notificationConnection.client(for: origin) != nil else { return }
+            await approvals.applyPolled(polled.approvals, pendingLimit: Self.approvalLimit, origin: origin)
+            guard approvals.notificationConnection.client(for: origin) != nil else { return }
+            await finishedRuns.applyPolled(polled.feed, origin: origin) {
+                approvals.notificationConnection.client(for: origin) != nil
+            }
         }
     }
 
@@ -172,13 +184,35 @@ final class MaxStatusPoller {
         NSApp.dockTile.badgeLabel = nil
     }
 
-    /// The three reads one poll makes, together: one round trip each, all
-    /// needed for the bar, the badge or the banners.
+    /// Poll status and verify the owner of the two notification paths in parallel.
     private func read(_ client: MaxClient) async throws -> PolledState {
         async let runs = client.listActiveRuns()
         async let approvals = client.listApprovals(status: .pending, limit: Self.approvalLimit)
         async let feed = client.feed(limit: Self.feedLimit)
-        return try await PolledState(runs: runs, approvals: approvals, feed: feed)
+        async let origin = notificationOrigin(client)
+        return try await PolledState(runs: runs, approvals: approvals, feed: feed, origin: origin)
+    }
+
+    private func notificationOrigin(_ client: MaxClient) async -> String? {
+        do {
+            let rows = try await client.devices().filter(\.current)
+            guard rows.count == 1, let row = rows.first, row.kind == .local,
+                row.id > 0, !row.createdAt.isEmpty
+            else {
+                logger.warning("status poll could not verify one current local device")
+                return nil
+            }
+            let directory = LocalDeviceToken.defaultDataDirectory().standardizedFileURL.resolvingSymlinksInPath()
+            let test = TestEnvironment.isTestMode(ProcessInfo.processInfo.environment)
+            let bytes = notificationOriginBytes(
+                endpoint: client.endpoint, environment: "\(test):\(directory.path)",
+                deviceID: row.id, createdAt: row.createdAt
+            )
+            return SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        } catch {
+            logger.warning("status poll could not verify the notification client: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 
     /// The client, made from maxd's current token file when there is none.
@@ -197,9 +231,10 @@ final class MaxStatusPoller {
     }
 }
 
-/// Everything one poll answered. A poll either has all three or failed.
+/// The three status reads and, when verified, the origin they answer for.
 private struct PolledState: Sendable {
     let runs: [ActiveRun]
     let approvals: [Approval]
     let feed: [FeedItem]
+    let origin: String?
 }

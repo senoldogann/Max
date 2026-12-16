@@ -359,6 +359,16 @@
         }
       }
     },
+    "Copy reply" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : { "state" : "translated", "value" : "Copy reply" }
+        },
+        "tr" : {
+          "stringUnit" : { "state" : "translated", "value" : "Yanıtı kopyala" }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "en" : {

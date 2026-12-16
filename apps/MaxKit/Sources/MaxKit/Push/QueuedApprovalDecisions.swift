@@ -20,18 +20,21 @@ public struct QueuedApprovalDecision: Codable, Equatable, Sendable {
     /// allow's later proof prompt can say what it approves. Nil when the
     /// notification carried no summary.
     public let summary: String?
+    public let localOrigin: String?
 
     public init(
-        approvalID: String, allow: Bool, queuedAt: Date = Date(), summary: String? = nil
+        approvalID: String, allow: Bool, queuedAt: Date = Date(), summary: String? = nil,
+        localOrigin: String? = nil
     ) {
         self.approvalID = approvalID
         self.allow = allow
         self.queuedAt = queuedAt
         self.summary = summary
+        self.localOrigin = localOrigin
     }
 
     private enum CodingKeys: String, CodingKey {
-        case approvalID, allow, queuedAt, summary
+        case approvalID, allow, queuedAt, summary, localOrigin
     }
 
     public init(from decoder: Decoder) throws {
@@ -42,6 +45,7 @@ public struct QueuedApprovalDecision: Codable, Equatable, Sendable {
         // older than any approval, so they read as long expired and drop.
         queuedAt = try container.decodeIfPresent(Date.self, forKey: .queuedAt) ?? .distantPast
         summary = try container.decodeIfPresent(String.self, forKey: .summary)
+        localOrigin = try container.decodeIfPresent(String.self, forKey: .localOrigin)
     }
 }
 

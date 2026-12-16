@@ -105,6 +105,22 @@ final class NotificationReplyTests: XCTestCase {
 
     // MARK: - The sender
 
+    /// Task 788: the reply keeps the row it came from even after disk reload.
+    func testMacDrainOnlySendsRepliesAffixedToItsOrigin() async throws {
+        for origin in ["current", "other", nil] {
+            try queue.enqueue(QueuedNotificationReply(conversationID: "c", text: "reply", localOrigin: origin))
+        }
+        let sends = SendRecorder()
+        await sender.drain(queue: queue, localOrigin: "current") { sends.ids.append($0.messageID) }
+        XCTAssertEqual(sends.ids.count, 1)
+        XCTAssertEqual(Set(queue.pending().map(\.localOrigin)), ["other", nil])
+        XCTAssertEqual(notices.posted.map(\.reason), [.needsReview, .needsReview])
+        await sender.drain(queue: queue, localOrigin: "current") { sends.ids.append($0.messageID) }
+        XCTAssertEqual(sends.ids.count, 1)
+        XCTAssertEqual(notices.posted.count, 2)
+    }
+
+
     /// The id is made once, when the owner types, and stored before the
     /// first send: the retry from the queue sends the same id, so the
     /// engine replays one message instead of making a second.
