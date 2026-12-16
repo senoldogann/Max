@@ -208,10 +208,12 @@ private struct QuickAskPanelView: View {
             TextField(
                 "Ask Max anything",
                 text: $model.text,
-                prompt: MaxTheme.text("Ask Max anything", style: .body, color: .textTertiary)
+                prompt: MaxTheme.text("Ask Max anything", style: .macChatBody, color: .textTertiary)
             )
             .textFieldStyle(.plain)
-            .font(.body)
+            // The field feeds the composer, so it reads at the composer's
+            // `macChatBody` size, not the smaller Mac body size.
+            .font(MaxTheme.TextStyle.macChatBody.font)
             .focused($fieldFocused)
             .accessibilityIdentifier("quick-ask-field")
             HStack(spacing: 8) {
@@ -220,10 +222,13 @@ private struct QuickAskPanelView: View {
                 Button("Cancel") {
                     model.cancel()
                 }
+                .buttonStyle(MacSecondaryButtonStyle())
                 .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("quick-ask-cancel")
                 Button("Ask") {
                     model.submit()
                 }
+                .buttonStyle(MacPrimaryButtonStyle())
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!model.canSubmit)
                 .accessibilityIdentifier("quick-ask-submit")
@@ -235,10 +240,16 @@ private struct QuickAskPanelView: View {
             height: QuickAskPlacement.panelSize.height,
             alignment: .topLeading
         )
-        .background(MaxTheme.ColorToken.background.color)
+        // The palette's dress (`docs/mac-design.md`): a `surface` panel at
+        // the panel radius with a hairline, floating over the owner's app.
+        .background(MaxTheme.ColorToken.surface.color)
         // The window is clear, so the panel's own corners and shadow come
         // from the content.
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+                .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+        }
         .onAppear { fieldFocused = true }
     }
 }

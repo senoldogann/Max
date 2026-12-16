@@ -39,7 +39,9 @@ class PrivateRuns:
         conversation = ConversationStore(self._settings.database_path).engine_conversation(
             TITLE, "memory_tidy"
         )
-        message = MessageRun(conversation.id, PROMPT, self._settings.provider, "full_auto", None)
+        message = MessageRun(
+            conversation.id, PROMPT, self._settings.provider, "full_auto", None, kind="tidy"
+        )
         started = self._start(
             message,
             None,
@@ -67,7 +69,9 @@ class PrivateRuns:
         chat = ConversationStore(self._settings.database_path).engine_conversation(
             job.title, job.title_kind
         )
-        message = MessageRun(chat.id, job.title, self._settings.provider, "ask_risky", None)
+        message = MessageRun(
+            chat.id, job.title, self._settings.provider, "ask_risky", None, kind="text_job"
+        )
         reply = PrivateReply(job)
         started = self._start(
             message,

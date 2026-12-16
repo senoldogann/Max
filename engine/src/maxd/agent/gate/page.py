@@ -8,10 +8,14 @@ from urllib.parse import urlparse
 
 from maxd.agent.gate import vocabulary as v
 from maxd.agent.gate.text import fold
+from maxd.net.addresses import browser_host
 
 
 def _host(url: str) -> str:
-    return (urlparse(url).hostname or "").casefold().rstrip(".")
+    try:
+        return browser_host(urlparse(url).hostname or "")
+    except (UnicodeError, ValueError):
+        return ""
 
 
 def _on_domain(host: str, domain: str) -> bool:

@@ -19,6 +19,19 @@ final class AppearanceChoiceTests: XCTestCase {
         XCTAssertEqual(appearanceName(for: .dark), "NSAppearanceNameDarkAqua")
     }
 
+    /// Task 217 item 1, kept by the settings card (task 268): picking
+    /// Light pins Aqua, and picking System after it pins nothing, so the
+    /// Mac app hands its windows back to macOS instead of leaving them
+    /// light while the system is dark. A System that pinned an
+    /// appearance name would fail the second half.
+    func testLightThenSystemHandsWindowsBackToTheSystem() {
+        let sequence: [AppearanceChoice] = [.light, .system]
+        XCTAssertEqual(
+            sequence.map { appearanceName(for: $0) },
+            ["NSAppearanceNameAqua", nil]
+        )
+    }
+
     /// The stored raw values and the order Settings shows them in.
     func testRawValuesAndOrder() {
         XCTAssertEqual(AppearanceChoice.allCases, [.system, .light, .dark])

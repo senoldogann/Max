@@ -13,6 +13,7 @@ _CHANNELS: dict[str, RecoveryChannel] = {
     "browser_find": "browser",
     "desktop_look": "desktop",
     "desktop_search": "desktop",
+    "desktop_point": "desktop",
     "calendar_events": "calendar",
 }
 _MAX_PENDING = 32

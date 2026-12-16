@@ -32,7 +32,8 @@ from maxd.run_watchers import RunWatchers
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.goals import ScheduleStore
-from support.push_fixture import APPROVAL_SECONDS, DEVICE_A, RecordingSender, alert
+from maxd.store.push_preferences import PushPreferenceStore
+from support.push_fixture import APPROVAL_SECONDS, DEVICE_A, RecordingSender, alert, alerts
 from support.waits import HANG_GUARD_SECONDS
 
 REPLY = "Checked the inbox: 3 new messages."
@@ -107,7 +108,12 @@ def _serve(tmp_path: Path, provider: GatedProvider) -> ChatApp:
     watchers = cast(RunWatchers, app.state.run_watchers)
     sender = RecordingSender("sent")
     notifier = PushNotifier(
-        sender, devices, ScheduleStore(settings.database_path), APPROVAL_SECONDS, watchers
+        sender,
+        devices,
+        ScheduleStore(settings.database_path),
+        APPROVAL_SECONDS,
+        watchers,
+        PushPreferenceStore(settings.database_path),
     )
     cast(ApprovalBroker, app.state.approval_broker).notify = notifier
     client, server, thread = _start_server(app)
@@ -189,8 +195,8 @@ def _settle(chat: ChatApp) -> None:
 
 
 def _last_payload(chat: ChatApp) -> JsonObject:
-    assert len(chat.sender.sent) == 1
-    [_, environment, _, payload] = chat.sender.sent[0]
+    assert len(alerts(chat.sender.sent)) == 1
+    [_, environment, _, payload] = alerts(chat.sender.sent)[0]
     assert environment == "sandbox"
     return payload
 
