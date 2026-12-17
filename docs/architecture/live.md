@@ -23,7 +23,9 @@
   for a key; one key is forced when the remembered resync applies, at the next frame or ACK, so a client
   asking after every frame gets at most one forced resync key per floor interval. Delivery after a gap
   starts with a forced key frame.
-  Invalid, backwards or future ACKs close with 1008.
+  During an active desktop watch, invalid, backwards or future ACKs close the connection with 1008.
+  Once the subscription has closed, late ACKs and resync requests for it neither replace the queued
+  end or error nor request a key frame.
   **Owner control:** a connection sends `{"control":"owner","run_id":…}` to take control of one run and
   `{"control":"agent","run_id":…}` to hand it back; the host answers `{"control":holder,"run_id":…}` with who
   holds the run now. The run is the owner's while any connection holds it, and a connection that closes hands
