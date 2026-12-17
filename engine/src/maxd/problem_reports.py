@@ -187,6 +187,20 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def report_body_sha256(body: ReportBody, *, include_empty_metrics: bool = False) -> str:
+    """Hash validated fields, including default nulls and any screenshot.
+
+    A body without app_metrics omits the key so pre-metrics rows keep their
+    digest; #1153 briefly hashed it as null and that alternate is only used
+    for replay compatibility.
+    """
+    dumped: dict[str, object] = body.model_dump(mode="json", by_alias=True)
+    if body.app_metrics is None and not include_empty_metrics:
+        dumped.pop("app_metrics", None)
+    canonical = json.dumps(dumped, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 def parse_report(data: bytearray) -> ReportSubmission:
     try:
         body = ReportBody.model_validate_json(data)
@@ -197,10 +211,7 @@ def parse_report(data: bytearray) -> ReportSubmission:
         event_bytes = json.dumps(events, ensure_ascii=False, separators=(",", ":")).encode()
         if len(event_bytes) > MAX_EVENT_BYTES:
             raise InvalidReport
-        # Hash all validated fields, including default nulls and any screenshot.
-        canonical = json.dumps(dumped, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        body_sha256 = report_body_sha256(body)
     except (ValueError, RecursionError):
         raise InvalidReport from None
-    return ReportSubmission(
-        body, hashlib.sha256(canonical.encode()).hexdigest(), _screenshot(body.screenshot_jpeg)
-    )
+    return ReportSubmission(body, body_sha256, _screenshot(body.screenshot_jpeg))

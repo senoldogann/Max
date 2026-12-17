@@ -25,8 +25,11 @@ Part of [Max architecture: engine and API](../engine-api.md).
   Store assigns `device_id`, `engine_version`, `received_at`, canonical `body_sha256`, `status`
   (open/closed), `closed_by` (up to 512 characters), `closed_at` and `has_screenshot`. A new submission
   returns 201 and its ID. An identical retry (even from another authorized device) returns 200 with
-  the ID; missing optional fields and explicit nulls hash alike. Different content under the same ID returns
-  an empty 409. Invalid input returns a fixed 422.
+  the ID; missing optional fields and explicit nulls hash alike. A body without `app_metrics` omits
+  that key from the hash, matching rows stored before `report_metrics`; a row stored before this fix
+  with `"app_metrics":null` in its hash is still accepted on replay when the body has no metrics.
+  Different content or changed metrics under the same ID returns an empty 409. Invalid input
+  returns a fixed 422.
   Only new reports count against 30 per device per hour. At most 200 reports may be open and screenshot
   storage is capped at 500 MiB; 507 includes the current counts. The screenshot only accepts JPEG
   signature bytes and at most 4 MiB; no image decoder runs. Files are in `reports/` (0700) as private
