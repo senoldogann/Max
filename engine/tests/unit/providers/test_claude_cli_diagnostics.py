@@ -57,7 +57,7 @@ def test_provider_preserves_text_turns_but_ignores_thinking_and_nested_text(tmp_
         ToolCall("fixture-tool-browser_snapshot", "browser_snapshot", "{}"),
         TextDelta("\n\nThe weekly notes ", starts_turn=True),
         TextDelta("are ready."),
-        Usage(8, 5),
+        Usage(8, 5, fresh_input_tokens=8),
         Done(),
     ]
 

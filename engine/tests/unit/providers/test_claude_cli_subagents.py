@@ -9,6 +9,8 @@ the provider sets, so the sub-agent ran in the foreground.
 import json
 from pathlib import Path
 
+import pytest
+
 from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import Done, McpConnection, ProviderEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli.agents import MAX_AGENTS, AgentRef, AgentTracker
@@ -91,6 +93,12 @@ def test_the_recorded_run_counts_the_sub_agent_in_its_usage() -> None:
     assert (sub_agent.input_tokens, sub_agent.output_tokens) == (8968, 85)
     # The result line's modelUsage: fresh, cache-read and cache-written input, and output.
     assert (total.input_tokens, total.output_tokens) == (1268 + 10624 + 7094, 299)
+    assert total.fresh_input_tokens == 1268
+    assert (total.cache_read_tokens, total.cache_creation_tokens, total.num_turns) == (
+        10624,
+        7094,
+        None,
+    )
 
 
 def test_sub_agent_text_and_deltas_never_reach_the_reply() -> None:
@@ -220,7 +228,11 @@ def test_a_type_conflict_from_the_agent_fold_fails_closed() -> None:
     assert tracker.type_of(MAX_AGENTS) == ""
 
 
-def test_an_empty_model_usage_falls_back_to_the_stream_totals() -> None:
+@pytest.mark.parametrize(
+    ("models", "totals"),
+    [({}, (50, 9)), ({"parent": {"inputTokens": 40, "outputTokens": 9}}, (40, 9))],
+)
+def test_missing_model_breakdown_stays_unknown(models: object, totals: tuple[int, int]) -> None:
     """Found in review 529 r2: ``"modelUsage": {}`` summed to zero, so a run with a
     sub-agent reported no usage instead of the stream totals it had counted."""
     events = _events(
@@ -238,13 +250,18 @@ def test_an_empty_model_usage_falls_back_to_the_stream_totals() -> None:
                     "is_error": False,
                     "result": "",
                     "usage": {"input_tokens": 10, "output_tokens": 5},
-                    "modelUsage": {},
+                    "num_turns": 2,
+                    "modelUsage": models,
                 }
             ),
         ]
     )
     [total] = [event for event in events if isinstance(event, Usage)]
-    assert (total.agent, total.input_tokens, total.output_tokens) == (None, 50, 9)
+    assert total.agent is None and (total.input_tokens, total.output_tokens) == totals
+    assert (
+        total.fresh_input_tokens is total.cache_creation_tokens is total.cache_read_tokens is None
+    )
+    assert total.num_turns is None
 
 
 def _connection(sub_agents: bool) -> McpConnection:

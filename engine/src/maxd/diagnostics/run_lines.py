@@ -101,8 +101,8 @@ def provider_call(
 ) -> ProviderCall:
     """The line for one provider stream.
 
-    The stream reports neither an HTTP status nor token counts, so those fields
-    stay empty, and the model is ``custom`` because the stream does not name it.
+    The stream reports no HTTP status or selected model. Status stays empty and
+    the model is ``custom``. Missing measurements are left unset.
     ``ttft_ms`` is the provider's measured first-token time, when it gave one;
     ``model_gap_ms`` is the stream's last measured model gap.
     ``prompt_chars`` and ``history_chars`` are the sizes of the system prompt and

@@ -62,10 +62,12 @@ nonisolated struct EngineHealthCheck: Sendable {
     }
 }
 
-/// Appends one line to engine-install.log; a failed write goes to the unified log instead.
+/// Appends timestamped lines to engine-install.log; a failed write goes to the unified log instead.
 nonisolated func writeEngineInstallLog(_ message: String, to log: FileHandle) {
+    let text = engineInstallLogText(message, at: Date())
+    guard !text.isEmpty else { return }
     do {
-        try log.write(contentsOf: Data((message + "\n").utf8))
+        try log.write(contentsOf: Data(text.utf8))
     } catch {
         Logger(subsystem: "dev.senoldogan.max", category: "engine")
             .error("Could not write engine install verdict: \(error.localizedDescription, privacy: .private)")

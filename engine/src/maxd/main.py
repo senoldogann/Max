@@ -239,7 +239,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         )
         if notifier is not None:
             memory_tools.on_standing_change(notifier.standing_changed)
-            await consume_crash_loop(settings.data_dir, notifier)
+            consume_crash_loop(settings.data_dir, notifier)
         try:
             await _serve(settings, app)
         finally:
