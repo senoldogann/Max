@@ -99,3 +99,24 @@ def test_known_templates_codes_and_coding_keys_survive() -> None:
         "chat",
     ):
         assert kept in rendered
+
+
+def test_chat_open_timing_event_is_projected_with_its_closed_fields() -> None:
+    """Task 838: the exported report keeps a ``timing`` event's three typed fields.
+
+    Found by basedpyright on the queue merge: the projection's ``match`` had
+    no case for ``TimingEvent``, so the event was neither projected nor typed.
+    """
+    report = _report(
+        [{"at": AT, "kind": "timing", "name": "chat_open", "ms": 180.5, "message_count": 42}]
+    )
+    events = project_report(report, ROUTES)["events"]
+    assert events == [
+        {
+            "at": "2026-12-15T05:10:00+00:00",
+            "kind": "timing",
+            "name": "chat_open",
+            "ms": 180.5,
+            "message_count": 42,
+        }
+    ]
