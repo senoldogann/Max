@@ -19,6 +19,7 @@ from maxd.agent.tools.dispatch import (
     dispatch_tool,
 )
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
+from maxd.diagnostics.lines import DiagnosticsLine, ToolStep
 from maxd.live.handoff import OwnerControl
 from maxd.tool_steps import ToolStepEvent
 from support.waits import HANG_GUARD_SECONDS
@@ -230,3 +231,50 @@ async def _named_late(run: RunContext, called: list[str]) -> ToolResult:
     run.activity.note_call_agent("lagged", 0, 0)
     async with asyncio.timeout(HANG_GUARD_SECONDS):
         return await task
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_tool_diagnostics_uses_late_timing(monkeypatch: pytest.MonkeyPatch, held: bool) -> None:
+    """#1115 captured timing before the existing recognition wait could supply it."""
+    records: list[DiagnosticsLine] = []
+    monkeypatch.setattr(dispatch, "write_line", records.append)
+    asyncio.run(_tool_clocks_after_recognition(monkeypatch, held))
+    [step] = records
+    assert isinstance(step, ToolStep)
+    assert (step.outcome, step.model_gap_ms, step.ttft_ms) == ("ok", 1250, 700)
+
+
+async def _tool_clocks_after_recognition(monkeypatch: pytest.MonkeyPatch, held: bool) -> None:
+    waiting, parked = asyncio.Event(), asyncio.Event()
+    original = RunActivity.wait_for_call
+
+    async def mark(activity: RunActivity, call_id: str, timeout: float) -> None:
+        waiting.set()
+        await original(activity, call_id, timeout)
+
+    monkeypatch.setattr(RunActivity, "wait_for_call", mark)
+    control, run = OwnerControl(), _run([])
+    original_hold = OwnerControl.wait_change
+
+    async def mark_hold(
+        board: OwnerControl, generation: int, deadline: float, run_id: str | None = None
+    ) -> None:
+        parked.set()
+        await original_hold(board, generation, deadline, run_id)
+
+    if held:
+        monkeypatch.setattr(OwnerControl, "wait_change", mark_hold)
+        control.take_over(run.run_id, "fixture")
+    called: list[str] = []
+    task = asyncio.create_task(
+        dispatch_tool(run, _registry("goal_list", called), "goal_list", {}, control, "late")
+    )
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        await (parked if held else waiting).wait()
+        assert not called
+        run.activity.note_call_timing("late", 1250, 700)
+        run.activity.note_call_agent("late", 0, 0)
+        if held:
+            control.hand_back(run.run_id, "fixture")
+        assert await task == ToolResult("ok", False)
+    assert called == ["goal_list"]

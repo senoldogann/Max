@@ -3,7 +3,6 @@
 import logging
 import os
 import stat
-from collections.abc import Awaitable
 from pathlib import Path
 from typing import Protocol
 
@@ -21,8 +20,6 @@ class CrashLoopNotifier(Protocol):
 
     def engine_crash_loop(self, starts: int) -> None: ...
 
-    def wait_idle(self) -> Awaitable[None]: ...
-
 
 def read_crash_loop(log_dir: Path) -> int | None:
     """The recorded starts for a safe marker above the threshold, else ``None``."""
@@ -30,6 +27,9 @@ def read_crash_loop(log_dir: Path) -> int | None:
     try:
         mode = path.lstat().st_mode
     except FileNotFoundError:
+        return None
+    except OSError as error:
+        _LOG.warning("engine_crash_loop_unreadable", extra={"errno": error.errno})
         return None
     if not stat.S_ISREG(mode):
         return None
@@ -57,23 +57,27 @@ def clear_crash_loop(log_dir: Path) -> None:
     path = log_dir / CRASH_LOOP_MARKER
     try:
         mode = path.lstat().st_mode
+        if stat.S_ISREG(mode):
+            path.unlink()
     except FileNotFoundError:
         return
-    if not stat.S_ISREG(mode):
-        return
-    try:
-        path.unlink()
-    except FileNotFoundError:
-        return
+    except OSError as error:
+        _LOG.warning("engine_crash_loop_not_cleared", extra={"errno": error.errno})
 
 
-async def consume_crash_loop(log_dir: Path, notifier: CrashLoopNotifier) -> bool:
-    """Send one phone push for a pending crash-loop marker and clear it."""
+def consume_crash_loop(log_dir: Path, notifier: CrashLoopNotifier) -> bool:
+    """Queue one phone push for a pending crash-loop marker and clear it.
+
+    Best effort and off the startup path: the push is only queued, never
+    awaited, so a slow APNs answer or the notifier's other background work
+    (the Live Activity sweep) cannot hold maxd before it listens, and a file
+    error is logged instead of failing startup. A crash before the queued
+    push goes out loses that one notice; the next loop writes a new marker.
+    """
     starts = read_crash_loop(log_dir)
     if starts is None:
         return False
     _LOG.warning("engine_crash_loop", extra={"starts_last_10m": starts})
     notifier.engine_crash_loop(starts)
-    await notifier.wait_idle()
     clear_crash_loop(log_dir)
     return True

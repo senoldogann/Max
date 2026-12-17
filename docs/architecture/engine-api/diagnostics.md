@@ -10,9 +10,13 @@ Part of [Max architecture: engine and API](../engine-api.md).
   then its kind's fields. `run_admitted` (`request_id`, `run_id`, `outcome` created/replayed/queued) is written
   where a message is admitted, once per request. `request_answered` (`request_id`, `method`, `route` template,
   `status`, `duration_ms`, `code`) answers one request. `provider_call` (`run_id`, `provider`, `model`,
-  `duration_ms`, `status`, `code`, `tokens_in`, `tokens_out`) is one provider stream; the stream names neither a
-  status nor token counts, so those stay null and the model is `custom`. `tool_step` (`run_id`, `tool`,
-  `outcome` ok/error, `duration_ms`, `code`) is one tool call, a name outside the registry written as `external`.
+  `duration_ms`, `status`, `code`) is one provider stream, with no HTTP status or selected model (`custom`).
+  `tokens_in` is measured fresh input, `tokens_out` is the reported run output, and `cache_read`,
+  `cache_creation` and `num_turns` belong to the run, never a child-only or parent-only estimate.
+  Unavailable metrics stay null, including `ttft_ms` and the last measured `model_gap_ms`.
+  Existing run events still carry aggregate input/output; the additional usage keys are optional.
+  `tool_step` (`run_id`, `tool`, `outcome` ok/error, `duration_ms`, `code`) is one tool call, a name
+  outside the registry written as `external`. `ttft_ms` and `model_gap_ms` are that call's provider clocks, if known.
   `gate_decision` (`run_id`, `request_id`, `tool`, `decision` allowed/asked/refused, `category`, `resolution`
   allowed/denied/expired, `reason` owner/block/expired/policy_unreadable/ended/hard_deny/already_asking) is one approval check;
   `request_id` is the device request that decided a card, recorded only once a decision exists, and a check
@@ -24,3 +28,9 @@ Part of [Max architecture: engine and API](../engine-api.md).
   the failure is logged as `run_end_line_unbuilt` and counted. A failed sink write never fails a run; failed
   writes and unbuilt lines are counted apart (`failed_writes`, `unbuilt_lines`, their sum `failures`) so a
   manifest reader can tell a broken file from a line that was never built.
+  The same rollup writes a daily file, `daily-rollup.jsonl` (0600), with one row per UTC day:
+  `day`, `responses_5xx` and `restarts` only; it keeps no request id, method, route, status,
+  code or duration. A 5xx is one `request_answered` line with status 500-599. Each maxd start
+  after taking the data-directory lock counts one restart, including a first start or a start
+  that then fails. Daily rows keep 30 days and follow the request rollup's failure accounting;
+  the request rollup worker updates them, never the HTTP response path.

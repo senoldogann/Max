@@ -98,6 +98,10 @@ class DiagnosticsSink:
         """
         return self._unbuilt_lines
 
+    def record_restart(self) -> None:
+        """Queue one engine restart for the daily rollup; never raises."""
+        self._requests.record_restart(self._clock())
+
     @contextmanager
     def open_snapshot(self) -> Generator[tuple[SourceFile, ...]]:
         """Pin the source prefix under the write lock; never hold it while reading."""
