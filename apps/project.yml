@@ -85,6 +85,11 @@ targets:
       # Embeds in PlugIns; not linked into the app.
       - target: MaxLiveActivity
         embed: true
+      - target: MaxWidgetsIOS
+        embed: true
+        link: false
+        copy:
+          destination: plugins
 
   # The Live Activity / Dynamic Island for a running task (task 617).
   # MaxKit is not extension-safe, so the views and strings live here.
@@ -188,6 +193,11 @@ targets:
         link: false
         copy:
           destination: plugins
+      - target: MaxWidgetsMac
+        embed: true
+        link: false
+        copy:
+          destination: plugins
 
   # The C launcher (agent/max_agent.c) launchd runs as the Max LaunchAgent.
   # It starts maxd as its child and waits, so the privacy grants macOS gives
@@ -273,6 +283,51 @@ targets:
     dependencies:
       - package: MaxKit
         product: MaxKitShare
+
+
+  # The status widgets (task 456): one source folder, one target
+  # per platform, linking only MaxKitCore. They reuse the Live
+  # Activity Info.plist and the share extensions' entitlements
+  # (the same App Group; the Mac one adds the sandbox).
+  MaxWidgetsIOS:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: widgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max.widgets
+        PRODUCT_NAME: MaxWidgets
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: liveactivity/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Max
+        CODE_SIGN_ENTITLEMENTS: share/MaxShare.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: MaxKit
+        product: MaxKitCore
+
+  MaxWidgetsMac:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: widgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max.widgets
+        PRODUCT_NAME: MaxWidgets
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: liveactivity/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Max
+        CODE_SIGN_ENTITLEMENTS: share/MaxShareMac.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: MaxKit
+        product: MaxKitCore
 
   # UI tests drive the app against a real local maxd with the scripted
   # provider; see uitests/README.md. They skip without MAX_DATA_DIR.

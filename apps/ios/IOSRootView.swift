@@ -66,6 +66,9 @@ struct IOSRootView: View {
     @State var needsYou: IOSNeedsYouModel?
     /// Whether the Needs you list sheet is showing.
     @State var isNeedsYouPresented = false
+    /// The last runs-in-flight count the widget snapshot published;
+    /// kept across a failed read (`IOSRootView+NeedsYou.swift`).
+    @State var lastKnownWorkingCount = 0
     /// Internal, not private, because the report logic in
     /// `IOSRootView+Reports.swift` reads the visible screen and
     /// dismisses sheets before the report sheet opens.
@@ -167,6 +170,11 @@ struct IOSRootView: View {
             if previous != phase && phase == .active {
                 retryTailnetOnForeground()
                 reloadFeed()
+                // The widget counts refresh on the same wake-up
+                // (task 456); nothing polls for them.
+                if let client = connection.client {
+                    Task { await refreshNeedsYou(client: client) }
+                }
                 // A share kept while away sends now (task 444).
                 Task { await shareDrain.drain() }
             }
@@ -183,6 +191,23 @@ struct IOSRootView: View {
         }
         .onChange(of: chatSession?.isConnected) { _, connected in
             if connected == true { Task { await shareDrain.drain() } }
+        }
+        // The widget follows the connection and the open chat's run:
+        // out of reach reads as not running, and a run starting or
+        // ending republishes the counts (task 456).
+        .onChange(of: connection.isConnected) { _, connected in
+            if !connected {
+                WidgetSnapshotWriter.shared.publish(
+                    workingCount: 0,
+                    needsYouCount: needsYou?.count ?? 0,
+                    engineRunning: false
+                )
+            }
+        }
+        .onChange(of: chatSession?.runningRunID) { _, _ in
+            if let client = connection.client {
+                Task { await publishWidgetSnapshot(client: client) }
+            }
         }
         .onChange(of: shareDrain.sentRevision) { _, _ in
             chatSession?.refreshOpenChat()

@@ -20,6 +20,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// background updates (task 407) write the next snapshot.
     public static let staleAfter: TimeInterval = 15 * 60
 
+    /// The timeline kind both apps reload after a write and the
+    /// extensions register, spelled once so they cannot drift.
+    public static let timelineKind = "dev.senoldogan.max.status"
+
     public var workingCount: Int
     public var needsYouCount: Int
     public var engineRunning: Bool
@@ -70,6 +74,23 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
             return .needsYou
         }
         return workingCount > 0 ? .working : .idle
+    }
+
+    /// Whether writing this snapshot over `previous` says anything
+    /// new: a count or the engine state changed, or the previous
+    /// write is half-way to stale and this one keeps a live app from
+    /// reading as out of date. The writer dedupes on this, so the
+    /// Mac poller's five-second cadence writes and reloads only on
+    /// a change, plus one refresh per half stale window.
+    public func replaces(_ previous: WidgetSnapshot?) -> Bool {
+        guard let previous else { return true }
+        if workingCount != previous.workingCount
+            || needsYouCount != previous.needsYouCount
+            || engineRunning != previous.engineRunning {
+            return true
+        }
+        return updatedAt.timeIntervalSince(previous.updatedAt)
+            >= Self.staleAfter / 2
     }
 
     /// The one reload the timeline asks for: when this snapshot turns

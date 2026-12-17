@@ -49,6 +49,37 @@ final class MaxDeepLinkTests: XCTestCase {
         }
     }
 
+    /// The widget's needs-you tap (task 456): Approvals is a screen
+    /// a link can name, and it needs no chat session to open.
+    func testApprovalsLinkRoundTrips() {
+        XCTAssertEqual(decode("max://show/approvals"), .show(.approvals))
+        XCTAssertEqual(
+            MaxDeepLink.show(.approvals).url.absoluteString,
+            "max://show/approvals")
+        XCTAssertFalse(MaxDeepLink.show(.approvals).needsChatSession)
+    }
+
+    // MARK: - Compose links (task 456)
+
+    func testComposeLinkRoundTrips() {
+        XCTAssertEqual(decode("max://compose"), .compose)
+        XCTAssertEqual(decode("max://compose/"), .compose)
+        XCTAssertEqual(MaxDeepLink.compose.url.absoluteString, "max://compose")
+        XCTAssertEqual(MaxDeepLink(url: MaxDeepLink.compose.url), .compose)
+    }
+
+    /// A compose focuses the session's composer, so on a cold start
+    /// it waits for the session like an ask does.
+    func testComposeNeedsTheChatSession() {
+        XCTAssertTrue(MaxDeepLink.compose.needsChatSession)
+    }
+
+    func testRefusesAComposeThatCarriesAnything() {
+        XCTAssertNil(decode("max://compose/hello"))
+        XCTAssertNil(decode("max://compose?q=hi"))
+        XCTAssertNil(decode("max://compose?other=hi"))
+    }
+
     func testShowLinkUsesTheScreensRawValue() {
         XCTAssertEqual(MaxDeepLink.show(.schedules).url.absoluteString, "max://show/schedules")
     }
