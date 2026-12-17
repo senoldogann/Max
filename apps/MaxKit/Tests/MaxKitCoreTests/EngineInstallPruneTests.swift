@@ -161,6 +161,112 @@ final class EngineInstallPruneTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: outside.appendingPathComponent("keep.bin").path))
     }
 
+    func testZeroBudgetStopsBeforeListingRootOrTouchingWideCache() throws {
+        let root = try makeRoot()
+        let cache = root.appendingPathComponent("uv-cache")
+        let old = now.addingTimeInterval(-31 * 86_400)
+        for index in 0..<40 {
+            try writeFile(cache.appendingPathComponent("f\(index).bin"), bytes: 10, modified: old)
+        }
+        try setModified(cache, old)
+
+        let result = pruneEngineInstallArtifacts(
+            root: root, now: now, budget: .init(maxEntries: 0, maxDuration: 60), log: { _ in }
+        )
+        XCTAssertTrue(result.incomplete)
+        XCTAssertFalse(result.changed)
+        XCTAssertEqual(result.failures, 0)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["uv-cache"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.appendingPathComponent("f39.bin").path))
+    }
+
+    func testZeroDurationStopsBeforeListingRootOrTouchingStaleCache() throws {
+        let root = try makeRoot()
+        let cache = root.appendingPathComponent("uv-cache")
+        let old = now.addingTimeInterval(-31 * 86_400)
+        try writeFile(cache.appendingPathComponent("old.whl"), bytes: 64, modified: old)
+        try setModified(cache, old)
+
+        let result = pruneEngineInstallArtifacts(
+            root: root, now: now, budget: .init(maxEntries: 100, maxDuration: 0), log: { _ in }
+        )
+        XCTAssertTrue(result.incomplete)
+        XCTAssertFalse(result.changed)
+        XCTAssertEqual(result.failures, 0)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["uv-cache"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.appendingPathComponent("old.whl").path))
+    }
+
+    func testNestedSymlinkInTombstoneIsRemovedAsLinkWithoutTraversal() throws {
+        let root = try makeRoot()
+        let old = now.addingTimeInterval(-31 * 86_400)
+        let cache = root.appendingPathComponent("uv-cache")
+        try writeFile(cache.appendingPathComponent("archive/data.bin"), bytes: 120, modified: old)
+        let outside = root.appendingPathComponent("outside-target")
+        try writeFile(outside.appendingPathComponent("keep.bin"), bytes: 700, modified: old)
+        try FileManager.default.createSymbolicLink(
+            at: cache.appendingPathComponent("archive/outside-link"), withDestinationURL: outside
+        )
+        try setModified(cache, old)
+
+        let result = pruneEngineInstallArtifacts(root: root, now: now, log: { _ in })
+        XCTAssertTrue(result.cacheRemoved)
+        XCTAssertEqual(result.cacheBytesRemoved, 120)
+        XCTAssertEqual(result.failures, 0)
+        XCTAssertFalse(result.incomplete)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.appendingPathComponent("keep.bin").path))
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.contains(".prune-") }, []
+        )
+    }
+
+    func testStuckTombstoneDoesNotBlockAnotherTombstone() throws {
+        let root = try makeRoot()
+        let old = now.addingTimeInterval(-31 * 86_400)
+        let stuck = root.appendingPathComponent("engine.broken-a.prune-1")
+        try writeFile(stuck.appendingPathComponent("swap/inside.bin"), bytes: 30, modified: old)
+        let outside = root.appendingPathComponent("outside-target")
+        try writeFile(outside.appendingPathComponent("keep.bin"), bytes: 700, modified: old)
+        let good = root.appendingPathComponent("engine.broken-z.prune-2")
+        try writeFile(good.appendingPathComponent("gone.bin"), bytes: 77, modified: old)
+
+        let result = pruneEngineInstallArtifacts(root: root, now: now, beforeEntry: { url in
+            if url.lastPathComponent == "swap" {
+                try? FileManager.default.removeItem(at: url)
+                try? FileManager.default.createSymbolicLink(at: url, withDestinationURL: outside)
+            }
+        }, log: { _ in })
+        XCTAssertEqual(result.brokenTreesRemoved, 1)
+        XCTAssertEqual(result.brokenBytesRemoved, 77)
+        XCTAssertGreaterThanOrEqual(result.failures, 1)
+        XCTAssertTrue(result.incomplete)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: good.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stuck.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.appendingPathComponent("keep.bin").path))
+    }
+
+    func testWideTombstoneProgressesIncrementallyAndResumes() throws {
+        let root = try makeRoot()
+        let old = now.addingTimeInterval(-31 * 86_400)
+        let tombstone = root.appendingPathComponent("uv-cache.prune-1")
+        for index in 0..<120 {
+            try writeFile(tombstone.appendingPathComponent("entry-\(index).bin"), bytes: 4, modified: old)
+        }
+        let budget = EngineInstallPruneBudget(maxEntries: 16, maxDuration: 60)
+        let first = pruneEngineInstallArtifacts(root: root, now: now, budget: budget, log: { _ in })
+        XCTAssertTrue(first.incomplete)
+        XCTAssertFalse(first.cacheRemoved)
+        XCTAssertGreaterThan(first.cacheBytesRemoved, 0)
+        XCTAssertLessThan(first.cacheBytesRemoved, 480)
+        var total = first.cacheBytesRemoved
+        for _ in 0..<30 where total < 480 {
+            total += pruneEngineInstallArtifacts(root: root, now: now, budget: budget, log: { _ in }).cacheBytesRemoved
+        }
+        XCTAssertEqual(total, 480)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
     private func makeRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
