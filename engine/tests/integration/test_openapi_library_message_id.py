@@ -80,5 +80,5 @@ def test_this_build_reads_the_listing_the_stable_engine_wrote() -> None:
     assert _NEW_FIELD not in stable_item
     table_path = _b.REPO / _b.OPTIONAL_FIELDS_PATH
     table = cast(list[JsonValue], json.loads(table_path.read_text(encoding="utf-8")))
-    listed = {cast(JsonObject, row)["field"] for row in table}
+    listed = {str(cast(JsonObject, row)["field"]) for row in table}
     assert _OPTIONAL_ENTRY in listed
