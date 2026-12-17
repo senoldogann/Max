@@ -1,5 +1,17 @@
 import Foundation
 
+/// A verified legacy response may omit the hint. An unverified session
+/// must never offer a notification permission on that basis.
+public enum PushAvailability: Equatable, Sendable {
+    case unverified
+    case verified(Bool?)
+
+    public var permitsPrompt: Bool {
+        if case .verified(let available) = self { return available != false }
+        return false
+    }
+}
+
 /// A chat session's lifecycle: in use, replaced by the root, or shut
 /// down for good. One value, where three flags once encoded it
 /// (task 430).
@@ -90,8 +102,11 @@ extension ChatSession {
     /// answer 426 — is the update-needed state the version gate shows at
     /// connect, never a live chat polling into refusals.
     func pollOnce() async {
+        pushVersionProbe += 1
+        let probe = pushVersionProbe
         do {
             let info = try await client.serverInfo()
+            guard !isDiscarded else { return }
             if let side = updateSide(compatibility(server: info, client: .current)) {
                 consecutiveFailures = 0
                 updateSkillCapability(false)
@@ -106,7 +121,9 @@ extension ChatSession {
             engineHasQueue = info.chatQueue == true
             updateSkillCapability(info.supportsSkills)
             engineServesChangeToken = info.supports(.conversationChange)
-            enginePushAvailable = info.pushAvailable
+            if probe == pushVersionProbe {
+                verifiedPushAvailability = .verified(info.effectivePushAvailable)
+            }
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
             engineHasScheduleHomeChat = info.features.map {
                 $0.contains(EngineFeature.scheduleHomeChat.rawValue)
@@ -133,6 +150,8 @@ extension ChatSession {
             // answer never delays the connection signal above.
             await refreshNeverAsk()
         } catch {
+            guard !isDiscarded else { return }
+            if probe == pushVersionProbe { verifiedPushAvailability = .unverified }
             if let clientError = error as? MaxClientError,
                 case .updateNeeded(let body) = clientError
             {
@@ -187,6 +206,10 @@ extension ChatSession {
         case .lost: .lost(readOnly: true)
         case .staleToken: .staleToken
         case .updateNeeded(let side): .updateNeeded(side)
+        }
+        if next != .live {
+            pushVersionProbe += 1
+            verifiedPushAvailability = .unverified
         }
         guard nextConnection != connection else { return }
         if next != .live { invalidateSkillScope() }

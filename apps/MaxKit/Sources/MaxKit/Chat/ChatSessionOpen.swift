@@ -52,6 +52,8 @@ extension ChatSession {
         if applies(ticket) {
             paintCachedHistory(cache)
         }
+        pushVersionProbe += 1
+        let probe = pushVersionProbe
         let round: ChatStartRound
         if startsNew {
             round = await fetchNewChatStart(calls: .live(client))
@@ -69,7 +71,9 @@ extension ChatSession {
             engineHasQueue = info.chatQueue == true
             updateSkillCapability(info.supportsSkills)
             engineServesChangeToken = info.supports(.conversationChange)
-            enginePushAvailable = info.pushAvailable
+            if probe == pushVersionProbe {
+                verifiedPushAvailability = .verified(info.effectivePushAvailable)
+            }
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
             engineHasScheduleHomeChat = info.features.map {
                 $0.contains(EngineFeature.scheduleHomeChat.rawValue)

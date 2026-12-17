@@ -14,7 +14,7 @@ import logging
 import os
 import stat
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -27,6 +27,12 @@ from maxd.attachments.limits import MAX_UPLOAD_BYTES
 from maxd.attachments.names import InvalidName, decode_header_name, encode_header_name
 from maxd.attachments.prepare import ImageTooLarge, TooLarge, TooManyPages, prepare_staged
 from maxd.attachments.sniff import UnsupportedAttachment
+from maxd.attachments.thumbnails import (
+    ImageTooLargeToDecode,
+    NotAnImage,
+    ThumbnailSourceGone,
+    thumbnail,
+)
 from maxd.json_types import JsonObject
 from maxd.store.attachment_files import StagedUpload, UploadSlot, UploadTooLarge
 from maxd.store.attachments import (
@@ -285,6 +291,40 @@ def register_attachments(router: APIRouter, store: AttachmentStore) -> None:
         if record is None:
             raise HTTPException(404, _NOT_FOUND)
         return _download(store, record.id, record.name, record.media_type)
+
+    @router.get(
+        "/v1/attachments/{attachment_id}/thumbnail",
+        response_class=Response,
+        responses={
+            200: {
+                "description": "The image downscaled to the asked size, as JPEG.",
+                "content": {"image/jpeg": {"schema": _BINARY_SCHEMA}},
+            },
+            404: {"description": "No attachment has this id, or its file is gone."},
+            413: {"description": "The image header claims more pixels than allowed."},
+            415: {"description": "The attachment is not an image."},
+        },
+    )
+    def get_thumbnail(attachment_id: str, size: Literal["small", "medium"] = "small") -> Response:
+        record = store.get(attachment_id)
+        if record is None:
+            raise HTTPException(404, _NOT_FOUND)
+        try:
+            path = thumbnail(store.root, record, size)
+        except NotAnImage:
+            raise HTTPException(415, "This attachment has no thumbnail.") from None
+        except ImageTooLargeToDecode:
+            raise HTTPException(413, "This image is too large to thumbnail.") from None
+        except ThumbnailSourceGone:
+            raise HTTPException(404, _NOT_FOUND) from None
+        return FileResponse(
+            path,
+            media_type="image/jpeg",
+            headers={
+                "Cache-Control": "private, max-age=86400",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @router.delete(
         "/v1/attachments/{attachment_id}",

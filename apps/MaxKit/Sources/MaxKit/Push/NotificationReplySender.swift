@@ -58,13 +58,20 @@ public final class NotificationReplySender {
             conversationID: conversationID, text: trimmed, queuedAt: now, localOrigin: localOrigin
         )
         let queued = await store(entry, in: queue)
-        // Single claim (task 936): no drain dispatches beside this.
-        let claimToken = queued ? queue?.claim(messageID: entry.messageID) : nil
-        if queued, claimToken == nil {
-            await notices.post(NotificationReplyNotice(reason: waitingNotice, reply: entry))
+        // Single claim with the re-read (tasks 936, 959): storing
+        // awaited, and a drain may have claimed, sent and removed
+        // the entry meanwhile; a raw claim would send it again.
+        let claim = queued ? queue?.claimWaiting(entry) : nil
+        if queued, claim == nil {
+            // Still waiting: another holder is dispatching it, so
+            // the waiting notice is owed. Gone: that drain already
+            // handled it, and a waiting notice would be a lie.
+            if queue?.pending(now: now).contains(where: { $0.messageID == entry.messageID }) == true {
+                await notices.post(NotificationReplyNotice(reason: waitingNotice, reply: entry))
+            }
             return entry
         }
-        defer { if let claimToken { queue?.releaseClaim(messageID: entry.messageID, token: claimToken) } }
+        defer { claim?.release() }
         // The open chat shows it as waiting from the first moment.
         if queued { onChange?([]) }
         guard let send else {
@@ -119,8 +126,8 @@ public final class NotificationReplySender {
         for reply in pending {
             // Single claim (task 936), re-read after it (task 955):
             // a snapshot the first sender already sent is skipped.
-            guard let claimToken = queue.claimWaiting(reply) else { continue }
-            defer { queue.releaseClaim(messageID: reply.messageID, token: claimToken) }
+            guard let claim = queue.claimWaiting(reply) else { continue }
+            defer { claim.release() }
             if let localOrigin, reply.localOrigin != localOrigin {
                 if heldNotices.insert(reply.messageID).inserted {
                     await notices.post(NotificationReplyNotice(reason: .needsReview, reply: reply))

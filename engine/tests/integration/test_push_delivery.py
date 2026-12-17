@@ -1,9 +1,11 @@
 """The APNs sender against a fake peer: hosts, headers, 403, 410, 429, 5xx and logs."""
 
 import asyncio
+import json
 import logging
 from collections.abc import Callable
 from typing import cast
+from uuid import UUID
 
 import httpx
 import pytest
@@ -78,6 +80,67 @@ def test_a_200_is_sent_with_the_apns_headers(key_pem: str) -> None:
     assert "apns-expiration" not in request.headers
     assert "apns-collapse-id" not in request.headers
     assert sleeps == []
+
+
+def test_a_sent_alert_carries_a_push_id_and_logs_the_apns_id(
+    key_pem: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, headers={"apns-id": request.headers["apns-id"]})
+
+    payload: JsonObject = {**_PAYLOAD, "kind": "run_finished"}
+
+    async def scenario() -> str:
+        sender = _sender(handler, key_pem, [], [1000.0])
+        try:
+            return await sender.send(_DEVICE, "sandbox", _PLAIN, payload)
+        finally:
+            await sender.aclose()
+
+    with caplog.at_level(logging.INFO):
+        assert asyncio.run(scenario()) == "sent"
+    [request] = seen
+    apns_id = request.headers["apns-id"]
+    UUID(apns_id)
+    body = json.loads(request.content)
+    assert body["push_id"] == apns_id
+    assert body["kind"] == "run_finished"
+    [record] = [record for record in caplog.records if record.msg == "push_sent"]
+    fields = cast("dict[str, object]", vars(record))
+    assert fields["apns_id"] == apns_id
+    assert fields["kind"] == "run_finished"
+    assert fields["push_type"] == "alert"
+    assert _DEVICE not in str(fields) and _DEVICE not in record.getMessage()
+
+
+def test_the_strict_sender_logs_push_sent_for_a_daily_ideas_alert(
+    key_pem: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, headers={"apns-id": request.headers["apns-id"]})
+
+    async def scenario() -> tuple[str, int | None]:
+        sender = _sender(handler, key_pem, [], [1000.0])
+        try:
+            return await sender.send_strict(
+                _DEVICE, "sandbox", _PLAIN, {**_PAYLOAD, "kind": "daily_ideas"}
+            )
+        finally:
+            await sender.aclose()
+
+    with caplog.at_level(logging.INFO):
+        assert asyncio.run(scenario()) == ("accepted", 200)
+    [request] = seen
+    apns_id = request.headers["apns-id"]
+    assert json.loads(request.content)["push_id"] == apns_id
+    [record] = [record for record in caplog.records if record.msg == "push_sent"]
+    assert cast("dict[str, object]", vars(record))["apns_id"] == apns_id
 
 
 def test_each_device_reaches_the_host_of_its_own_environment(key_pem: str) -> None:

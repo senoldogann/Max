@@ -57,6 +57,17 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
         let actionID = response.actionIdentifier
         let request = response.notification.request
         let content = request.content
+        if actionID == UNNotificationDefaultActionIdentifier {
+            var payload: [String: Any] = [:]
+            for (key, value) in content.userInfo {
+                if let key = key as? String {
+                    payload[key] = value
+                }
+            }
+            if let line = PushReceipt.openedLogLine(userInfo: payload) {
+                logger.info("\(line, privacy: .public)")
+            }
+        }
         let origin = content.userInfo[Self.localOriginKey] as? String
         if content.categoryIdentifier == Self.failedCategoryID {
             // A refused decision's notice: the 426 one re-runs the

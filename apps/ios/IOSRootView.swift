@@ -136,13 +136,13 @@ struct IOSRootView: View {
             if !connection.isTokenRejected {
                 RefusedShareRow(coordinator: shareDrain)
             }
-            if push.showsExplanation {
+            if push.showsExplanation, activePushAvailability.permitsPrompt {
                 PushExplanationRow(
-                    onTurnOn: { Task { await push.requestPermission() } },
+                    onTurnOn: { Task { await requestCurrentPushPermission() } },
                     onDismiss: { push.dismissExplanation() }
                 )
             }
-            if push.showsPushUnavailable {
+            if push.showsPushUnavailable, activePushAvailability == .verified(false) {
                 PushUnavailableRow(
                     onDismiss: { push.dismissPushUnavailable() }
                 )
@@ -187,6 +187,10 @@ struct IOSRootView: View {
         .onChange(of: shareDrain.sentRevision) { _, _ in
             chatSession?.refreshOpenChat()
             Task { await reloadDrawerIfOpen() }
+        }
+        .onChange(of: activePushAvailability) { _, availability in
+            guard let client = connection.client else { return }
+            push.updatePushAvailability(availability, client: client)
         }
         .onAppear(perform: updatePushVisibleChat)
         .onChange(of: visibleChatID) { _, _ in updatePushVisibleChat() }
