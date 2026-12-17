@@ -11,7 +11,7 @@ import asyncio
 import logging
 import sqlite3
 import threading
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
 from typing import cast
 
@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 
 from maxd.api import create_app
 from maxd.api.run_launch import EngineClosing, RunLauncher
-from maxd.api.run_limits import RUN_LIMITS, RunLimits, limit_seconds, timed_out_message
+from maxd.api.run_limits import RUN_LIMITS, RunKind, RunLimits, limit_seconds, timed_out_message
 from maxd.api.run_reflection import MemoryBackgroundRuns
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
@@ -577,12 +577,12 @@ def test_reflection_and_review_share_one_single_flight_slot(tmp_path: Path) -> N
         RunStore(settings.database_path).initialize()
         tasks: list[asyncio.Task[None]] = []
 
-        def spawn(run: Run, coro: object, kind: str) -> asyncio.Task[None]:
-            task = asyncio.create_task(coro)  # type: ignore[arg-type]
+        def spawn(run: Run, coro: Coroutine[None, None, None], kind: RunKind) -> asyncio.Task[None]:
+            task = asyncio.create_task(coro)
             tasks.append(task)
             return task
 
-        slot = MemoryBackgroundRuns(settings.database_path, spawn, lambda: False)  # type: ignore[arg-type]
+        slot = MemoryBackgroundRuns(settings.database_path, spawn, lambda: False)
         started, release, work = _held()
         first = slot.start("memory_reflection", work)
         assert first is not None
@@ -633,12 +633,12 @@ def test_the_slot_frees_when_the_work_ends_not_when_the_row_finalizes(
     async def scenario() -> None:
         tasks: list[asyncio.Task[None]] = []
 
-        def spawn(run: Run, coro: object, kind: str) -> asyncio.Task[None]:
-            task = asyncio.create_task(coro)  # type: ignore[arg-type]
+        def spawn(run: Run, coro: Coroutine[None, None, None], kind: RunKind) -> asyncio.Task[None]:
+            task = asyncio.create_task(coro)
             tasks.append(task)
             return task
 
-        slot = MemoryBackgroundRuns(settings.database_path, spawn, lambda: False)  # type: ignore[arg-type]
+        slot = MemoryBackgroundRuns(settings.database_path, spawn, lambda: False)
         first = slot.start("memory_reflection")
         assert first is not None
         async with asyncio.timeout(HANG_GUARD_SECONDS):
