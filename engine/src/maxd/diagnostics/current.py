@@ -40,6 +40,13 @@ def write_line(line: DiagnosticsLine) -> None:
         current.write(line)
 
 
+def record_restart() -> None:
+    """Count this engine start in the daily rollup when a sink is set."""
+    current = _sink_in_use
+    if current is not None:
+        current.record_restart()
+
+
 def write_run_end(run_id: str, event: Done | Error, created_at: str, finished_at: str) -> None:
     """Write the run's end line; a row whose times give no duration gets none.
 

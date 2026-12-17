@@ -71,14 +71,19 @@ struct VideoViewer: View {
         }
         .onDisappear {
             #if os(iOS)
+                libraryExport?.viewerDisappeared(shareSheetUp: shareItem != nil)
                 guard shareItem == nil else { return }
+            #else
+                libraryExport?.viewerDisappeared(shareSheetUp: false)
             #endif
-            libraryExport?.viewerDisappeared()
             tearDown()
         }
         #if os(iOS)
             .onChange(of: libraryExport?.shareItem?.id) { _, _ in shareItem = libraryExport?.shareItem }
-            .sheet(item: $shareItem) { LibraryShareSheet(url: $0.url) }
+            .sheet(item: $shareItem) {
+                LibraryShareSheet(url: $0.url)
+                    .onDisappear { libraryExport?.shareSheetDismissed() }
+            }
         #endif
     }
 
@@ -248,8 +253,11 @@ struct VideoViewer: View {
     private func libraryShareButton(_ libraryExport: LibraryViewerExport) -> some View {
         LibraryViewerShareButton(export: libraryExport, identifier: "chat-video-share",
                                  isDisabled: player == nil) {
+            // Capture at the tap, before the task starts.
+            let presentation = libraryExport.presentation
             Task {
                 await libraryExport.share(
+                    presentation: presentation,
                     releasePlayback: releasePlaybackForExport, reload: reloadAfterShare,
                     clear: clearForLibraryRefusal, dismiss: { dismiss() })
             }

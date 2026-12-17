@@ -14,7 +14,7 @@ import re
 from collections import Counter, deque
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from math import isfinite
 from pathlib import Path
@@ -27,10 +27,13 @@ from maxd.diagnostics.lines import RequestAnswered, RequestMethod
 from maxd.providers.base import ErrorCode
 
 REQUEST_ROLLUP_FILE_NAME = "request-rollup.jsonl"
+DAILY_ROLLUP_FILE_NAME = "daily-rollup.jsonl"
 RETENTION_DAYS = 30
 FILE_MODE = 0o600
 _MAX_FILE = 64 * 1024 * 1024
 _MAX_ROW = 1024
+_MAX_DAILY_FILE = 1024 * 1024
+_MAX_DAILY_ROW = 256
 _MAX_BUCKETS = 130_000
 _MAX_PENDING = 1024
 _METHODS = frozenset(get_args(RequestMethod.__value__))
@@ -53,8 +56,39 @@ class RequestMinute:
     duration_ms_max: float
 
 
+@dataclass(frozen=True, slots=True)
+class DailyCount:
+    """One UTC day's 5xx response and engine restart counts; no request content."""
+
+    day: str
+    responses_5xx: int
+    restarts: int
+
+
 def _minute_of(at: datetime) -> str:
     return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M")
+
+
+def _day_of(at: datetime) -> str:
+    return at.astimezone(UTC).strftime("%Y-%m-%d")
+
+
+def _daily_row(raw: bytes) -> DailyCount:
+    if len(raw) > _MAX_DAILY_ROW:
+        raise ValueError
+    row = DailyCount(**json.loads(raw))
+    if (
+        date.fromisoformat(row.day).isoformat() != row.day
+        or type(row.responses_5xx) is not int
+        or type(row.restarts) is not int
+        or any(not (0 <= value < 2**63) for value in (row.responses_5xx, row.restarts))
+    ):
+        raise ValueError
+    return row
+
+
+def _daily_encode(row: DailyCount) -> bytes:
+    return (json.dumps(asdict(row), separators=(",", ":"), allow_nan=False) + "\n").encode()
 
 
 def _row(raw: bytes) -> RequestMinute:
@@ -89,15 +123,19 @@ class RequestRollup:
     def __init__(self, directory: Path, clock: Callable[[], datetime] | None = None) -> None:
         self._directory = directory
         self._path = directory / REQUEST_ROLLUP_FILE_NAME
+        self._daily_path = directory / DAILY_ROLLUP_FILE_NAME
         self._clock = clock or (lambda: datetime.now(UTC))
         self._buckets: dict[tuple[str, str, str, int, str | None], RequestMinute] = {}
+        self._daily: dict[str, DailyCount] = {}
         self._loaded = False
+        self._daily_loaded = False
         self._bytes = 0
         self._hour: str | None = None
         self._compact = False
+        self._daily_compact = False
         self._data_lock, self._queue_lock, self._errors_lock = Lock(), Condition(), Lock()
         self._errors: Counter[str] = Counter()
-        self._pending: deque[tuple[RequestAnswered, datetime]] = deque()
+        self._pending: deque[tuple[RequestAnswered | None, datetime]] = deque()
         self._worker: Thread | None = None
         self._closed = False
 
@@ -114,6 +152,13 @@ class RequestRollup:
             _LOG.warning("diagnostics_request_rollup_failed", extra={"reason": reason})
 
     def offer(self, line: RequestAnswered, at: datetime) -> None:
+        self._offer(line, at)
+
+    def record_restart(self, at: datetime) -> None:
+        """Queue one engine start for the day's restart count; never raises."""
+        self._offer(None, at)
+
+    def _offer(self, line: RequestAnswered | None, at: datetime) -> None:
         with self._queue_lock:
             if self._closed or len(self._pending) >= _MAX_PENDING:
                 dropped = "closed" if self._closed else "queue_full"
@@ -144,7 +189,10 @@ class RequestRollup:
                     try:
                         with self._data_lock:
                             try:
-                                self._record(line, at)
+                                if line is None:
+                                    self._record_daily(at, restart=True)
+                                else:
+                                    self._record(line, at)
                             except Exception:
                                 self._compact = True
                                 self._failed("write")
@@ -194,6 +242,8 @@ class RequestRollup:
         else:
             self._append(bucket)
         self._hour = hour
+        if 500 <= line.status < 600:
+            self._record_daily(at, restart=False)
 
     def buckets(self) -> tuple[RequestMinute, ...]:
         with self._data_lock:
@@ -220,6 +270,90 @@ class RequestRollup:
                 ),
             )
         )
+
+    def daily_buckets(self) -> tuple[DailyCount, ...]:
+        """Every retained daily count, oldest first; counts only, no request content."""
+        with self._data_lock:
+            try:
+                now = self._clock()
+                self._load_daily(now)
+                if self._prune_daily(now) or self._daily_compact:
+                    self._rewrite_daily()
+            except (OSError, ValueError):
+                self._failed("daily_read")
+            return tuple(sorted(self._daily.values(), key=lambda row: row.day))
+
+    def _record_daily(self, at: datetime, *, restart: bool) -> None:
+        self._load_daily(at)
+        self._prune_daily(at)
+        day = _day_of(at)
+        previous = self._daily.get(day)
+        responses_5xx = 0 if previous is None else previous.responses_5xx
+        restarts = 0 if previous is None else previous.restarts
+        if restart:
+            restarts += 1
+        else:
+            responses_5xx += 1
+        self._daily[day] = DailyCount(day, responses_5xx, restarts)
+        self._rewrite_daily()
+
+    def _load_daily(self, at: datetime) -> None:
+        if self._daily_loaded:
+            return
+        try:
+            descriptor = os.open(self._daily_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            self._daily_loaded = True
+            return
+        with os.fdopen(descriptor, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise OSError("daily rollup is not a single-link regular file")
+            if info.st_size > _MAX_DAILY_FILE:
+                raise OSError("daily rollup file exceeds its size limit")
+            data = stream.read(_MAX_DAILY_FILE + 1)
+        if len(data) > _MAX_DAILY_FILE:
+            raise OSError("daily rollup file exceeds its size limit")
+        cutoff = _day_of(at - timedelta(days=RETENTION_DAYS))
+        for raw in data.splitlines():
+            try:
+                row = _daily_row(raw)
+            except (TypeError, ValueError, OverflowError, RecursionError):
+                self._daily_compact = True
+                self._failed("daily_row")
+                continue
+            if row.day < cutoff:
+                self._daily_compact = True
+                continue
+            if row.day in self._daily:
+                self._daily_compact = True
+            self._daily[row.day] = row
+        self._daily_loaded = True
+
+    def _prune_daily(self, at: datetime) -> bool:
+        cutoff = _day_of(at - timedelta(days=RETENTION_DAYS))
+        expired = [day for day in self._daily if day < cutoff]
+        for day in expired:
+            del self._daily[day]
+        return bool(expired)
+
+    def _rewrite_daily(self) -> None:
+        self._directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with NamedTemporaryFile(
+            dir=self._directory, prefix=".daily-rollup-", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            try:
+                stream.writelines(
+                    _daily_encode(row)
+                    for row in sorted(self._daily.values(), key=lambda item: item.day)
+                )
+                os.fchmod(stream.fileno(), FILE_MODE)
+                stream.close()
+                os.replace(temporary, self._daily_path)
+            finally:
+                temporary.unlink(missing_ok=True)
+        self._daily_compact = False
 
     def _load_once(self, at: datetime) -> None:
         if self._loaded:
