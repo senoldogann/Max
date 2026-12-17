@@ -225,7 +225,7 @@ def _version_router(
             engine_build=engine_build,
             chat_queue=True,
             push_available=settings.apns_configured,
-            # Claude attaches the notifier after the app and both routers exist.
+            # Startup attaches the notifier after the app and both routers exist.
             push_notifier_running=approvals.notify is not None,
             identity_file=True,
             features=[
