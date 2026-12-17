@@ -39,12 +39,26 @@ actor EngineInstaller {
         let lock = try openLock(".engine-install.lock")
         defer { close(lock) }
         guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw EngineInstallFailure.busy }
+        let pruned = pruneEngineInstallArtifacts(root: layout.root, now: Date()) { message in
+            Logger(subsystem: "dev.senoldogan.max", category: "engine")
+                .error("Engine prune: \(message, privacy: .private)")
+        }
+        if pruned.changed || pruned.failures > 0,
+           let pruneLog = try? openEngineInstallLog(near: logURL) {
+            defer { try? pruneLog.close() }
+            writeEngineInstallLog(engineInstallPruneMessage(pruned), to: pruneLog)
+        }
         // One phase from the durable files, before any install decision:
         // the tree in place may already be the previous one.
-        let phase = try readPhase(bundled: build, retry: retry)
+        let installStarted = Date()
+        let previousBuild = layout.build
+        let phase = try readPhase(bundled: build, retry: retry, started: installStarted, from: previousBuild)
         switch phase {
         case .rollingBack:
-            return try await finishRollback(report: report, register: register)
+            return try await finishRollback(
+                from: previousBuild, to: build, started: installStarted,
+                report: report, register: register
+            )
         case .current:
             _ = await register()
             return .ready
@@ -55,11 +69,29 @@ actor EngineInstaller {
         }
         let log = try openEngineInstallLog(near: logURL)
         defer { try? log.close() }
+        var installOutcome = "failed"
+        defer {
+            writeEngineInstallLog(
+                engineInstallSummaryMessage(
+                    from: previousBuild, to: build,
+                    milliseconds: max(0, Int(Date().timeIntervalSince(installStarted) * 1000)),
+                    outcome: installOutcome
+                ),
+                to: log
+            )
+        }
         if case .verifying = phase {
-            guard await register() == .enabled else { return .awaitingApproval }
+            guard await register() == .enabled else {
+                installOutcome = "awaiting_approval"
+                return .awaitingApproval
+            }
             await report(.starting)
-            try await verifyOrRollBack(gate: nil, log: log)
-            if layout.build == build { return .ready }
+            do { try await verifyOrRollBack(gate: nil, log: log) }
+            catch { installOutcome = installSummaryOutcome(for: error); throw error }
+            if layout.build == build {
+                installOutcome = "ready"
+                return .ready
+            }
             if !retry && layout.failedBuild == build {
                 throw EngineInstallFailure.previousFailure
             }
@@ -72,17 +104,23 @@ actor EngineInstaller {
             refusal = layout.schemaRefusal
         }
         if let refusal {
-            _ = try guardSchema(build: build, engine: refusal.schema, log: log)
+            do { _ = try guardSchema(build: build, engine: refusal.schema, log: log) }
+            catch { installOutcome = installSummaryOutcome(for: error); throw error }
         }
 
         await report(.preparing)
-        let gate = try await prepareAndActivate(build: build, log: log)
+        let gate: Int32
+        do { gate = try await prepareAndActivate(build: build, log: log) }
+        catch { installOutcome = installSummaryOutcome(for: error); throw error }
         guard await register() == .enabled else {
             close(gate)
+            installOutcome = "awaiting_approval"
             return .awaitingApproval
         }
         await report(.starting)
-        try await verifyOrRollBack(gate: gate, log: log)
+        do { try await verifyOrRollBack(gate: gate, log: log) }
+        catch { installOutcome = installSummaryOutcome(for: error); throw error }
+        installOutcome = "ready"
         return .ready
     }
 
@@ -123,6 +161,7 @@ actor EngineInstaller {
             directory: stage, environment: environment, log: log, timeout: .seconds(300)
         )
         guard sync == 0 else { throw EngineInstallFailure.prepare }
+        _ = markEngineInstallCacheUsed(root: layout.root, now: Date())
         // Checked while the running engine is untouched: an older engine never replaces it.
         let schema = try await bundledSchema(stage: stage, environment: environment, log: log)
         _ = try guardSchema(build: build, engine: schema, log: log)
@@ -188,13 +227,44 @@ actor EngineInstaller {
 
     /// A rollback cut off at an earlier launch: awaiting approval or a failure.
     private func finishRollback(
+        from previousBuild: String?, to build: String, started: Date,
         report: @Sendable (EngineInstallStage) async -> Void, register: @Sendable () async -> AgentStatus
     ) async throws -> EngineInstallStage {
         let log = try openEngineInstallLog(near: logURL)
         defer { try? log.close() }
-        guard await register() == .enabled else { return .awaitingApproval }
+        var installOutcome = "failed"
+        defer {
+            writeEngineInstallLog(
+                engineInstallSummaryMessage(
+                    from: previousBuild, to: build,
+                    milliseconds: max(0, Int(Date().timeIntervalSince(started) * 1000)),
+                    outcome: installOutcome
+                ),
+                to: log
+            )
+        }
+        guard await register() == .enabled else {
+            installOutcome = "awaiting_approval"
+            return .awaitingApproval
+        }
         await report(.starting)
-        try await rollBack(log: log)
+        do { try await rollBack(log: log) }
+        catch {
+            installOutcome = installSummaryOutcome(for: error)
+            throw error
+        }
+    }
+
+    /// The outcome token in the one install summary line (task 838).
+    private func installSummaryOutcome(for error: Error) -> String {
+        switch error as? EngineInstallFailure {
+        case .olderThanDatabase:
+            return "refused"
+        case .rolledBack:
+            return "rolled_back"
+        default:
+            return "failed"
+        }
     }
 
     /// Finishes rollback, releasing the lease before checking the previous engine.
@@ -270,7 +340,9 @@ actor EngineInstaller {
     /// pending tree `install` verifies next, records a rollback to finish, or is stale. An
     /// unreadable one is kept and fails every attempt, Try again included — as a blocked
     /// recovery, so the owner is offered the folder it sits in.
-    private func readPhase(bundled: String, retry: Bool) throws -> EngineInstallPhase {
+    private func readPhase(
+        bundled: String, retry: Bool, started: Date, from previousBuild: String?
+    ) throws -> EngineInstallPhase {
         let marker: EngineInstallMarker?
         do {
             marker = try layout.readInstallMarker()
@@ -278,6 +350,14 @@ actor EngineInstaller {
             if let log = try? openEngineInstallLog(near: logURL) {
                 defer { try? log.close() }
                 writeEngineInstallLog("Install stopped: the unreadable marker was kept (\(error)).", to: log)
+                writeEngineInstallLog(
+                    engineInstallSummaryMessage(
+                        from: previousBuild, to: bundled,
+                        milliseconds: max(0, Int(Date().timeIntervalSince(started) * 1000)),
+                        outcome: "failed"
+                    ),
+                    to: log
+                )
             }
             throw EngineInstallFailure.recoveryBlocked(.invalidMarker, backup: nil, engineStopped: false)
         }

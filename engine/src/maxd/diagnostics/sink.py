@@ -18,7 +18,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable, Generator
-from contextlib import ExitStack, contextmanager, suppress
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -71,7 +71,7 @@ class DiagnosticsSink:
         # terminal writes run under ``asyncio.to_thread``), so one write at a
         # time: two writers must not both rotate a full file.
         self._lock = threading.Lock()
-        self._requests = RequestRollup(directory)
+        self._requests = RequestRollup(directory, clock)
 
     @property
     def request_rollup(self) -> RequestRollup:
@@ -80,8 +80,8 @@ class DiagnosticsSink:
 
     @property
     def failures(self) -> int:
-        """How many lines never reached the file: failed writes and lines never built."""
-        return self._failed_writes + self._unbuilt_lines
+        """Raw sink failures and missed rollup observations."""
+        return self._failed_writes + self._unbuilt_lines + self._requests.failures
 
     @property
     def failed_writes(self) -> int:
@@ -97,6 +97,10 @@ class DiagnosticsSink:
         :attr:`failures` stays the sum both readers already use.
         """
         return self._unbuilt_lines
+
+    def record_restart(self) -> None:
+        """Queue one engine restart for the daily rollup; never raises."""
+        self._requests.record_restart(self._clock())
 
     @contextmanager
     def open_snapshot(self) -> Generator[tuple[SourceFile, ...]]:
@@ -120,11 +124,9 @@ class DiagnosticsSink:
             except OSError as error:
                 self._count(error)
                 return
-            if isinstance(line, RequestAnswered):
-                # The request line is already written; a rollup failure must not fail it.
-                with suppress(OSError):
-                    self._requests.record(line, now)
             self._recover()
+        if isinstance(line, RequestAnswered):
+            self._requests.offer(line, now)
 
     def count_unwritten(self) -> None:
         """Count one line its caller could not build, so there is nothing to write."""

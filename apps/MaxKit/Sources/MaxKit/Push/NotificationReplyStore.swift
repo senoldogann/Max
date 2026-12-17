@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import os
 
@@ -28,6 +29,12 @@ public struct NotificationReplyStore: Sendable {
     static let folderName = "NotificationReplies"
 
     let directory: URL
+
+    /// Failed replies and claims live in subfolders (task 936): a
+    /// pre-930 reader lists only this folder, ignores `failedAt`, and
+    /// would auto-send/expire a failed entry among the waiting.
+    var failedDirectory: URL { directory.appendingPathComponent("failed", isDirectory: true) }
+    var claimsDirectory: URL { directory.appendingPathComponent("claims", isDirectory: true) }
 
     init(directory: URL) {
         self.directory = directory
@@ -77,15 +84,18 @@ public struct NotificationReplyStore: Sendable {
     /// passing I/O error says nothing about the words inside, and
     /// deleting on it would lose the draft for good. It is left out of
     /// this load and read again on the next one.
-    func load() -> [QueuedNotificationReply] {
+    func load() -> [QueuedNotificationReply] { load(from: directory) }
+    func loadFailed() -> [QueuedNotificationReply] { load(from: failedDirectory) }
+
+    private func load(from folder: URL) -> [QueuedNotificationReply] {
         let files: [URL]
         do {
-            files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         } catch {
             // No folder yet is the ordinary empty queue; anything else
             // (a locked or unreadable folder) keeps every file and is
             // named in the log instead of passing as empty.
-            if FileManager.default.fileExists(atPath: directory.path) {
+            if FileManager.default.fileExists(atPath: folder.path) {
                 storeLogger.error(
                     "unsent notification replies could not be listed: \(error.localizedDescription, privacy: .public)"
                 )
@@ -121,12 +131,14 @@ public struct NotificationReplyStore: Sendable {
         return replies.sorted { ($0.queuedAt, $0.messageID.uuidString) < ($1.queuedAt, $1.messageID.uuidString) }
     }
 
+    /// Failed entries never land in the dispatch queue (task 936).
     func save(_ reply: QueuedNotificationReply) throws {
+        let folder = reply.failedAt == nil ? directory : failedDirectory
         try FileManager.default.createDirectory(
-            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+            at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )
         let data = try JSONEncoder().encode(reply)
-        var file = url(for: reply.messageID)
+        var file = folder.appendingPathComponent(reply.messageID.uuidString).appendingPathExtension("json")
         #if os(iOS)
             try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
@@ -139,15 +151,82 @@ public struct NotificationReplyStore: Sendable {
     }
 
     func remove(messageID: UUID) {
-        let file = url(for: messageID)
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        for file in [url(for: messageID), failedURL(for: messageID), claimURL(for: messageID)] {
+            removeFile(file)
+        }
+    }
+
+    func removeQueued(messageID: UUID) { removeFile(url(for: messageID)) }
+    func removeFailed(messageID: UUID) { removeFile(failedURL(for: messageID)) }
+
+    /// A missing file is the ordinary case; any other failure leaves a
+    /// copy behind for `reconcile`, so it is named in the log.
+    private func removeFile(_ file: URL) {
         do {
             try FileManager.default.removeItem(at: file)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
         } catch {
             storeLogger.error(
-                "a sent notification reply could not be removed: \(error.localizedDescription, privacy: .public)"
+                "a notification reply file could not be removed: \(error.localizedDescription, privacy: .public)"
             )
         }
+    }
+
+    func failedURL(for messageID: UUID) -> URL {
+        failedDirectory.appendingPathComponent(messageID.uuidString).appendingPathExtension("json")
+    }
+    private func claimURL(for messageID: UUID) -> URL {
+        claimsDirectory.appendingPathComponent(messageID.uuidString).appendingPathExtension("claim")
+    }
+
+    /// Hiding step of `markFailed` (task 955): one `rename(2)` takes
+    /// the entry out of the old reader's folder, so no crash point
+    /// leaves a waiting copy beside the failed one. The rewrite that
+    /// stamps `failedAt` happens after, inside `failed/`.
+    func moveToFailed(messageID: UUID) -> Bool {
+        try? FileManager.default.createDirectory(
+            at: failedDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        if rename(url(for: messageID).path, failedURL(for: messageID).path) == 0 { return true }
+        if errno != ENOENT {
+            storeLogger.error("a notification reply could not be moved to failed: errno \(errno, privacy: .public)")
+        }
+        return false
+    }
+
+    /// Single claim every dispatch takes first (task 936): one
+    /// `O_EXCL` file across processes; >10 min old means crashed.
+    /// The file holds a per-claim token (task 955), so a release
+    /// after a takeover cannot delete the new holder's claim.
+    func claim(messageID: UUID, now: Date = Date()) -> String? {
+        try? FileManager.default.createDirectory(
+            at: claimsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let file = claimURL(for: messageID)
+        let token = UUID().uuidString
+        for _ in 0..<2 {
+            let fd = open(file.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
+            if fd >= 0 {
+                let written = token.withCString { write(fd, $0, token.utf8.count) }
+                close(fd)
+                if written == token.utf8.count { return token }
+                removeFile(file)
+                return nil
+            }
+            guard errno == EEXIST,
+                let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate,
+                now.timeIntervalSince(modified) > 600
+            else { return nil }
+            try? FileManager.default.removeItem(at: file)
+        }
+        return nil
+    }
+
+    /// Removes the claim only when it still holds this token.
+    func releaseClaim(messageID: UUID, token: String) {
+        let file = claimURL(for: messageID)
+        guard (try? String(contentsOf: file, encoding: .utf8)) == token else { return }
+        removeFile(file)
     }
 
     func url(for messageID: UUID) -> URL {
@@ -195,38 +274,91 @@ public struct NotificationReplyQueue: Sendable {
         abs(now.timeIntervalSince(reply.queuedAt)) > lifetime
     }
 
-    /// Replies still to send: expired and failed left out (task 930).
+    /// Replies still to send: expired left out, failed kept apart.
     public func pending(now: Date = Date()) -> [QueuedNotificationReply] {
-        store.load().filter { $0.failedAt == nil && !Self.isExpired($0, now: now) }
+        reconcile()
+        return store.load().filter { $0.failedAt == nil && !Self.isExpired($0, now: now) }
     }
 
-    /// Failed replies (task 930): kept until retried or dismissed.
+    /// Failed replies: kept until retried or dismissed (task 936).
     public func failed() -> [QueuedNotificationReply] {
-        store.load().filter { $0.failedAt != nil }
+        reconcile()
+        return store.loadFailed()
     }
 
-    /// Marks one entry failed, keeping its words.
+    /// Reconcile (task 936): both copies on disk, newer stamp wins;
+    /// also moves 930 leftovers out of the queue folder. An entry in
+    /// `failed/` is failed even without `failedAt` (task 955: the
+    /// rename landed, the stamp did not), stamped no later than its
+    /// queueing for the comparison, so a later requeue still wins.
+    private func reconcile() {
+        let failed = store.loadFailed()
+        for entry in store.load() {
+            guard let copy = failed.first(where: { $0.messageID == entry.messageID }) else {
+                if entry.failedAt != nil, (try? store.save(entry)) != nil {
+                    store.removeQueued(messageID: entry.messageID)
+                }
+                continue
+            }
+            if entry.failedAt == nil, entry.queuedAt > (copy.failedAt ?? copy.queuedAt) {
+                store.removeFailed(messageID: entry.messageID)
+            } else { store.removeQueued(messageID: entry.messageID) }
+        }
+    }
+
+    /// Marks failed (task 955): rename into `failed/` first, the
+    /// single step that hides it from an old reader, then rewrite
+    /// it there with `failedAt`. A crash between the steps leaves a
+    /// failed entry without the stamp, which reconcile still keeps
+    /// failed; the next mark stamps it.
     @discardableResult
     public func markFailed(messageID: UUID, at now: Date = Date()) -> QueuedNotificationReply? {
-        update(messageID) { $0.failedAt = now }
-    }
-
-    /// Puts a failed entry back among the waiting, stamped now.
-    @discardableResult
-    public func requeue(messageID: UUID, at now: Date = Date()) -> QueuedNotificationReply? {
-        update(messageID) { $0.failedAt = nil; $0.queuedAt = now }
-    }
-
-    private func update(
-        _ messageID: UUID, _ change: (inout QueuedNotificationReply) -> Void
-    ) -> QueuedNotificationReply? {
-        guard var entry = store.load().first(where: { $0.messageID == messageID }) else { return nil }
-        change(&entry)
+        if var entry = store.loadFailed().first(where: { $0.messageID == messageID }) {
+            if entry.failedAt == nil { entry.failedAt = now; try? store.save(entry) }
+            return entry
+        }
+        guard var entry = store.load().first(where: { $0.messageID == messageID }),
+            store.moveToFailed(messageID: messageID)
+        else { return nil }
+        entry.failedAt = now
         do { try store.save(entry) } catch {
-            storeLogger.error("a notification reply could not be updated: \(error.localizedDescription, privacy: .public)")
-            return nil
+            // Already hidden in `failed/`; only the stamp is missing.
+            storeLogger.error("a notification reply could not be stamped failed: \(error.localizedDescription, privacy: .public)")
         }
         return entry
+    }
+
+    /// Back among the waiting, stamped now (task 955): the waiting
+    /// copy is written first, the failed one removed after; a
+    /// duplicate there only resends what the owner asked to retry.
+    @discardableResult
+    public func requeue(messageID: UUID, at now: Date = Date()) -> QueuedNotificationReply? {
+        guard var entry = store.loadFailed().first(where: { $0.messageID == messageID }) else { return nil }
+        entry.failedAt = nil; entry.queuedAt = now
+        do { try store.save(entry) } catch {
+            storeLogger.error("a notification reply could not be requeued: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        store.removeFailed(messageID: messageID)
+        return entry
+    }
+
+    public func claim(messageID: UUID) -> String? { store.claim(messageID: messageID) }
+    public func releaseClaim(messageID: UUID, token: String) {
+        store.releaseClaim(messageID: messageID, token: token)
+    }
+
+    /// Claim plus re-read (task 955): the snapshot a drain loaded
+    /// before claiming may be stale bytes by the time the claim
+    /// lands — the first sender sent and removed the entry, or it
+    /// changed. Gone or changed releases the claim and skips.
+    public func claimWaiting(_ reply: QueuedNotificationReply) -> String? {
+        guard let token = store.claim(messageID: reply.messageID) else { return nil }
+        guard store.load().first(where: { $0.messageID == reply.messageID }) == reply else {
+            store.releaseClaim(messageID: reply.messageID, token: token)
+            return nil
+        }
+        return token
     }
 
     /// Stores a reply and, past the cap, takes the oldest out. Returns the
@@ -243,6 +375,7 @@ public struct NotificationReplyQueue: Sendable {
     public func enqueue(
         _ reply: QueuedNotificationReply, protecting: Set<UUID> = []
     ) throws -> [QueuedNotificationReply] {
+        reconcile()
         try store.save(reply)
         // The cap bounds waiting entries; pushed-out ones turn failed.
         let waiting = store.load().filter { $0.failedAt == nil }
@@ -266,7 +399,8 @@ public struct NotificationReplyQueue: Sendable {
     public func expire(
         now: Date = Date(), protecting: Set<UUID> = []
     ) -> [QueuedNotificationReply] {
-        store.load()
+        reconcile()
+        return store.load()
             .filter { $0.failedAt == nil && Self.isExpired($0, now: now) && !protecting.contains($0.messageID) }
             .filter { markFailed(messageID: $0.messageID, at: now) != nil }
     }

@@ -23,7 +23,9 @@ _sink_in_use: DiagnosticsSink | None = None
 def set_sink(sink: DiagnosticsSink | None) -> None:
     """Make ``sink`` the process's sink; ``None`` turns writing off."""
     global _sink_in_use
-    _sink_in_use = sink
+    previous, _sink_in_use = _sink_in_use, sink
+    if previous is not None and previous is not sink:
+        previous.request_rollup.close()
 
 
 def sink() -> DiagnosticsSink | None:
@@ -36,6 +38,13 @@ def write_line(line: DiagnosticsLine) -> None:
     current = _sink_in_use
     if current is not None:
         current.write(line)
+
+
+def record_restart() -> None:
+    """Count this engine start in the daily rollup when a sink is set."""
+    current = _sink_in_use
+    if current is not None:
+        current.record_restart()
 
 
 def write_run_end(run_id: str, event: Done | Error, created_at: str, finished_at: str) -> None:

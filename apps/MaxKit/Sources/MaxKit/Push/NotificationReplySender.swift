@@ -58,6 +58,13 @@ public final class NotificationReplySender {
             conversationID: conversationID, text: trimmed, queuedAt: now, localOrigin: localOrigin
         )
         let queued = await store(entry, in: queue)
+        // Single claim (task 936): no drain dispatches beside this.
+        let claimToken = queued ? queue?.claim(messageID: entry.messageID) : nil
+        if queued, claimToken == nil {
+            await notices.post(NotificationReplyNotice(reason: waitingNotice, reply: entry))
+            return entry
+        }
+        defer { if let claimToken { queue?.releaseClaim(messageID: entry.messageID, token: claimToken) } }
         // The open chat shows it as waiting from the first moment.
         if queued { onChange?([]) }
         guard let send else {
@@ -110,6 +117,10 @@ public final class NotificationReplySender {
         beginDispatching(pending.map(\.messageID))
         defer { endDispatching(pending.map(\.messageID)) }
         for reply in pending {
+            // Single claim (task 936), re-read after it (task 955):
+            // a snapshot the first sender already sent is skipped.
+            guard let claimToken = queue.claimWaiting(reply) else { continue }
+            defer { queue.releaseClaim(messageID: reply.messageID, token: claimToken) }
             if let localOrigin, reply.localOrigin != localOrigin {
                 if heldNotices.insert(reply.messageID).inserted {
                     await notices.post(NotificationReplyNotice(reason: .needsReview, reply: reply))
