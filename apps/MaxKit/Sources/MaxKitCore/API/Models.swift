@@ -698,6 +698,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// `never_ask` field on `GET /v1/policy` (task 830). An engine
     /// before it has no route, so the switch never shows.
     case neverAsk = "never_ask"
+    /// Problem reports may carry typed MetricKit summaries (`app_metrics`)
+    /// and `timing` chat_open events (task 838). An engine before it
+    /// refuses both, so the app strips them until this is listed.
+    case reportMetrics = "report_metrics"
 }
 
 /// The engine health check.

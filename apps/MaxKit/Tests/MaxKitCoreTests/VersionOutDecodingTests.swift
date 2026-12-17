@@ -59,6 +59,54 @@ final class VersionOutDecodingTests: XCTestCase {
         }
     }
 
+    /// Task 838 slice 7a: the new reader against both engines. An engine
+    /// before `report_metrics` lists the stable names only, so the app must
+    /// not attach `app_metrics` or `timing` events (it would be refused);
+    /// the new engine lists the name next to one this build does not know.
+    func testReportMetricsIsReadFromTheNewEngineAndAbsentFromTheStableOne() throws {
+        let stable = #"{"api_version":3,"engine_version":"0.1.0","features":["library","never_ask"]}"#
+        let updated = #"{"api_version":3,"engine_version":"0.2.0","#
+            + #""features":["library","never_ask","report_metrics","a_future_feature"]}"#
+        let decoder = JSONDecoder()
+
+        let stableRow = try decoder.decode(VersionOut.self, from: Data(stable.utf8))
+        let updatedRow = try decoder.decode(VersionOut.self, from: Data(updated.utf8))
+
+        XCTAssertFalse(stableRow.supports(.reportMetrics))
+        XCTAssertTrue(stableRow.supports(.neverAsk))
+        XCTAssertTrue(updatedRow.supports(.reportMetrics))
+        XCTAssertTrue(updatedRow.supports(.neverAsk))
+        XCTAssertEqual(EngineFeature.reportMetrics.rawValue, "report_metrics")
+    }
+
+    /// The stable reader against the new engine: it reads `features` as plain
+    /// names, so the added `report_metrics` entry must not break the handshake.
+    func testStableReaderIgnoresTheReportMetricsFeatureName() throws {
+        let updated = #"{"api_version":3,"engine_version":"0.2.0","#
+            + #""features":["library","report_metrics"]}"#
+        let old = try JSONDecoder().decode(LegacyFeaturesVersion.self, from: Data(updated.utf8))
+        XCTAssertEqual(old.apiVersion, 3)
+        XCTAssertEqual(old.features, ["library", "report_metrics"])
+        XCTAssertEqual(old.features.compactMap(LegacyFeature.init(rawValue:)), [.library])
+    }
+
+    /// A stable build's feature enum, before `report_metrics` existed.
+    private enum LegacyFeature: String {
+        case library
+        case neverAsk = "never_ask"
+    }
+
+    /// The stable Swift reader's handshake: the version and the feature names.
+    private struct LegacyFeaturesVersion: Decodable {
+        let apiVersion: Int
+        let features: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case apiVersion = "api_version"
+            case features
+        }
+    }
+
     /// The stable Swift reader's legacy optional key; unknown fields are ignored.
     private struct LegacyPushVersion: Decodable {
         let pushAvailable: Bool?

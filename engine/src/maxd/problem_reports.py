@@ -96,10 +96,44 @@ class PollEvent(_Event):
     count: Annotated[int, Field(ge=1)]
 
 
+class TimingEvent(_Event):
+    kind: Literal["timing"]
+    name: Literal["chat_open"]
+    ms: Annotated[float, Field(ge=0)]
+    message_count: Annotated[int, Field(ge=0)]
+
+
 type ReportEvent = Annotated[
-    HttpEvent | StreamEvent | ConnectionEvent | DecodeEvent | ScreenEvent | PollEvent,
+    HttpEvent | StreamEvent | ConnectionEvent | DecodeEvent | ScreenEvent | PollEvent | TimingEvent,
     Field(discriminator="kind"),
 ]
+
+
+class MetricAppMetric(_Wire):
+    kind: Literal["metric"]
+    period_start: UTCStamp
+    period_end: UTCStamp
+    launch_ms_mean: Annotated[float, Field(ge=0)] | None = None
+    hang_ms_total: Annotated[float, Field(ge=0)] | None = None
+    cpu_s: Annotated[float, Field(ge=0)] | None = None
+    peak_memory_mb: Annotated[float, Field(ge=0)] | None = None
+    crash_count: Annotated[int, Field(ge=0)] | None = None
+    hang_count: Annotated[int, Field(ge=0)] | None = None
+    cpu_exception_count: Annotated[int, Field(ge=0)] | None = None
+    disk_write_exception_count: Annotated[int, Field(ge=0)] | None = None
+
+
+class DiagnosticAppMetric(_Wire):
+    kind: Literal["diagnostic"]
+    at: UTCStamp
+    diagnostic: Literal["crash", "hang", "cpu_exception", "disk_write_exception", "app_launch"]
+    exception_type: Annotated[str, Field(max_length=200)] | None = None
+    exception_code: Annotated[str, Field(max_length=200)] | None = None
+    signal: Annotated[str, Field(max_length=200)] | None = None
+    termination_reason: Annotated[str, Field(max_length=200)] | None = None
+
+
+type AppMetric = Annotated[MetricAppMetric | DiagnosticAppMetric, Field(discriminator="kind")]
 
 
 class ReportBody(_Wire):
@@ -118,6 +152,7 @@ class ReportBody(_Wire):
     events: Annotated[list[ReportEvent], Field(max_length=200)]
     previous_session_events: Annotated[list[ReportEvent], Field(max_length=200)]
     screenshot_jpeg: str | None = None
+    app_metrics: Annotated[list[AppMetric], Field(max_length=7)] | None = None
 
 
 class InvalidReport(ValueError):
