@@ -1,6 +1,8 @@
 """An image's dimensions and the metadata strip that keeps a location private.
 
-No image decoder runs in the engine. The strip is a whitelist: the file is
+No image decoder runs here (the only pixel decode in the engine is the
+library thumbnail, ``maxd.attachments.thumbnails``). The strip is a
+whitelist: the file is
 rewritten with only the segments that describe the pixels, and everything
 else goes, whatever it is called. For a JPEG that keeps JFIF, an ICC colour
 profile, Adobe's colour transform, the tables, the frame, the scans and the
