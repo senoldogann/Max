@@ -97,6 +97,22 @@
         }
       }
     },
+    "Max on your Mac cannot send notifications to this iPhone right now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max on your Mac cannot send notifications to this iPhone right now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’indeki Max şu anda bu iPhone’a bildirim gönderemiyor."
+          }
+        }
+      }
+    },
     "Notifications" : {
       "localizations" : {
         "en" : {
@@ -109,22 +125,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bildirimler"
-          }
-        }
-      }
-    },
-    "Notifications are off on your Mac, so Max cannot push to this iPhone." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notifications are off on your Mac, so Max cannot push to this iPhone."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bildirimler Mac’inde kapalı, bu yüzden Max bu iPhone’a bildirim gönderemiyor."
           }
         }
       }

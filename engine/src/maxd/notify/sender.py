@@ -5,6 +5,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol, cast
+from uuid import uuid4
 
 import httpx
 
@@ -37,6 +38,8 @@ LIVE_ACTIVITY_GONE_REASONS = (*GONE_REASONS, "DeviceTokenNotForTopic")
 #: ``background`` push is the silent wake-up of task 407.
 PushType = Literal["alert", "liveactivity", "background"]
 LIVE_ACTIVITY_TOPIC_SUFFIX = ".push-type.liveactivity"
+#: The payload key carrying the delivery's APNs id, echoed by the app on open.
+PUSH_ID_KEY = "push_id"
 
 
 def http2_available() -> bool:
@@ -138,6 +141,8 @@ class ApnsSender:
         """Deliver one payload, retrying 429 and 5xx, and report what happened."""
         client = self._client(environment)
         url = f"{base_url(environment)}/3/device/{device_token}"
+        push_id = None if options.push_type == "liveactivity" else str(uuid4())
+        body = _with_push_id(payload, push_id)
         refresh = False
         free_retry = False
         for attempt in range(MAX_ATTEMPTS):
@@ -145,7 +150,9 @@ class ApnsSender:
                 await self._sleep(BACKOFF_SECONDS[attempt - 1])
             free_retry = False
             try:
-                response = await client.post(url, json=payload, headers=self._headers(options))
+                response = await client.post(
+                    url, json=body, headers=self._headers(options, push_id)
+                )
             except TokenKeyError as error:
                 # A key that cannot sign never improves by trying again.
                 logger.error(
@@ -161,6 +168,7 @@ class ApnsSender:
                 )
                 continue
             if response.status_code == 200:
+                _log_sent(payload, options, response, push_id)
                 return "sent"
             reason = _reason(response)
             gone = (
@@ -198,17 +206,22 @@ class ApnsSender:
     ) -> tuple[Literal["accepted", "failed", "unknown"], int | None]:
         """Daily ideas never retry after an uncertain delivery."""
         url = f"{base_url(environment)}/3/device/{device_token}"
+        push_id = None if options.push_type == "liveactivity" else str(uuid4())
+        body = _with_push_id(payload, push_id)
         try:
             response = await self._client(environment).post(
-                url, json=payload, headers=self._headers(options)
+                url, json=body, headers=self._headers(options, push_id)
             )
         except TokenKeyError:
             return "failed", None
         except httpx.HTTPError:
             return "unknown", None
-        return ("accepted" if response.status_code == 200 else "failed"), response.status_code
+        if response.status_code == 200:
+            _log_sent(payload, options, response, push_id)
+            return "accepted", response.status_code
+        return "failed", response.status_code
 
-    def _headers(self, options: PushOptions) -> dict[str, str]:
+    def _headers(self, options: PushOptions, push_id: str | None = None) -> dict[str, str]:
         topic = self._config.topic
         if options.push_type == "liveactivity":
             topic += LIVE_ACTIVITY_TOPIC_SUFFIX
@@ -222,7 +235,31 @@ class ApnsSender:
             headers["apns-expiration"] = str(options.expiration)
         if options.collapse_id is not None:
             headers["apns-collapse-id"] = options.collapse_id
+        if push_id is not None:
+            headers["apns-id"] = push_id
         return headers
+
+
+def _with_push_id(payload: JsonObject, push_id: str | None) -> JsonObject:
+    """Add the delivery id to the payload so the app can echo it on open."""
+    if push_id is None:
+        return payload
+    return {**payload, PUSH_ID_KEY: push_id}
+
+
+def _log_sent(
+    payload: JsonObject, options: PushOptions, response: httpx.Response, push_id: str | None
+) -> None:
+    """Log one accepted delivery by its APNs id and kind, never by device or content."""
+    apns_id = response.headers.get("apns-id") or push_id
+    logger.info(
+        "push_sent",
+        extra={
+            "apns_id": apns_id,
+            "kind": payload.get("kind"),
+            "push_type": options.push_type,
+        },
+    )
 
 
 def _reason(response: httpx.Response) -> str:

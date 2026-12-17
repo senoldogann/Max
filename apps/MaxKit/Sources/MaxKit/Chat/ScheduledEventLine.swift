@@ -217,6 +217,43 @@ public func scheduledRunMessageID(in messages: [ChatMessage], runID: String?) ->
     return messages.first { $0.runID == runID }?.id
 }
 
+/// One explicit ask to move the open chat: to one message, or to
+/// its end. A library "Go to chat" always makes this ask (task
+/// 951), so a target that resolves to no message still moves an
+/// already-open chat to the bottom instead of leaving it where it
+/// was scrolled; a plain open or a refresh makes no ask at all.
+/// The screen consumes the ask once.
+public enum ChatScrollIntent: Equatable, Sendable {
+    case message(UUID)
+    case end
+}
+
+/// The scroll ask one chat open makes: a feed row's run resolves
+/// to its turn or makes no ask, a library target always asks —
+/// its carrying message when the transcript holds it, else the
+/// end — and an open naming neither asks for nothing, so a
+/// refresh never jumps (tasks 567, 914, 951).
+public func chatOpenScrollIntent(
+    runID: String?, libraryTarget: LibraryChatTarget?, in messages: [ChatMessage]
+) -> ChatScrollIntent? {
+    if let runID {
+        return scheduledRunMessageID(in: messages, runID: runID).map(ChatScrollIntent.message)
+    }
+    guard let libraryTarget else { return nil }
+    return libraryMessageID(in: messages, hexID: libraryTarget.messageID)
+        .map(ChatScrollIntent.message) ?? .end
+}
+
+/// The message a library item's "Go to chat" scrolls to (task 914):
+/// the carrying message the listing names, when the transcript holds
+/// it. Nil for no id, an id that is not the engine's hex shape, or a
+/// message the transcript does not hold, and the chat lands at its
+/// end instead of stranding the owner mid-chat.
+public func libraryMessageID(in messages: [ChatMessage], hexID: String?) -> UUID? {
+    guard let hexID, let id = try? uuid(fromHex: hexID) else { return nil }
+    return messages.first { $0.id == id }?.id
+}
+
 /// The schedule glyph a schedule's home chat carries in the chat list
 /// (task 596): icon only, in a fixed trailing slot, so the chip's words no
 /// longer push one row's title out of line with the next. The hosting

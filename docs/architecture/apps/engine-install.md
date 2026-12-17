@@ -73,3 +73,12 @@ Part of [Max architecture: apps](../apps.md).
 
   The installer does not rewrite user data or roll back database migrations, except as described under
   Operations. A symlinked development engine and the existing Login Items approval are never overwritten.
+
+  **Prune rule:** after taking the install lock, the installer removes only installer-owned stale paths
+  directly under its Application Support root. A real directory named `engine.broken-*` (not a symlink)
+  is removed when its own modification date is older than 24 hours. The private `uv-cache` directory
+  (not a symlink) is removed when its modification date is older than 30 days; each successful
+  dependency sync refreshes that date, so a cache in regular use stays. Files, symlinks, recent
+  directories and all other paths are kept. Removed tree and byte counts are measured at these paths
+  and logged as one timestamped `Prune:` line in `engine-install.log` when something changed; a prune
+  failure is counted and never blocks an install.

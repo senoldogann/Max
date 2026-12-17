@@ -56,15 +56,26 @@ struct IOSPushHooks: ViewModifier {
 private let pushStartLogger = Logger(subsystem: "dev.senoldogan.max", category: "Push")
 
 extension IOSRootView {
+    var activePushAvailability: PushAvailability {
+        guard connection.client != nil, !isLeavingPairing else { return .unverified }
+        return chatSession?.pushAvailability ?? .unverified
+    }
+
+    func requestCurrentPushPermission() async {
+        guard let client = connection.client else { return }
+        await push.requestPermission(client: client, availability: activePushAvailability)
+    }
+
     /// Hands a usable connection to the push registrar, on launch and on
     /// every reconnect, so a token iOS issued while maxd was away is sent
     /// once it is back. Whether this iPhone is paired comes from the
     /// Keychain; a Keychain error is not "unpaired": it is logged and this
     /// connection starts no push, and the next usable connection tries again.
     /// What the engine reported about this Mac's pushes rides along, so the
-    /// row can say they are off instead of asking for a permission Max
+    /// row can say they are unavailable instead of asking for a permission Max
     /// cannot use.
     func startPush(client: MaxClient) async {
+        guard connection.client === client, !isLeavingPairing else { return }
         let isPaired: Bool
         do {
             isPaired = try PairedDeviceStore.load() != nil
@@ -80,10 +91,11 @@ extension IOSRootView {
         push.replies.onChange = { [weak session] delivered in
             session?.showNotificationReplies(delivered: delivered)
         }
-        await push.start(
-            client: client,
-            isPaired: isPaired,
-            pushAvailable: chatSession?.enginePushAvailable
-        )
+        await push.start(client: client, isPaired: isPaired) { [weak session] in
+            guard let session, chatSession === session, connection.client === client else {
+                return .unverified
+            }
+            return activePushAvailability
+        }
     }
 }
