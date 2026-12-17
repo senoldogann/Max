@@ -21,6 +21,8 @@ public enum ReportConnection: String, Codable, Equatable, Sendable {
     }
 }
 
+public enum ReportTimingName: String, Codable, Equatable, Sendable { case chatOpen = "chat_open" }
+
 /// What happened to one run-event stream, matching the engine's enum.
 public enum ReportStreamEvent: String, Codable, Equatable, Sendable {
     case connect
@@ -47,6 +49,7 @@ public enum ReportEvent: Equatable, Sendable {
     case decode(at: Date, type: String, codingPath: String)
     case screen(at: Date, screen: String)
     case poll(at: Date, route: String, status: Int, count: Int)
+    case timing(at: Date, name: ReportTimingName, milliseconds: Double, messageCount: Int)
 
     /// When the event happened.
     public var at: Date {
@@ -57,6 +60,7 @@ public enum ReportEvent: Equatable, Sendable {
         case .decode(let at, _, _): return at
         case .screen(let at, _): return at
         case .poll(let at, _, _, _): return at
+        case .timing(let at, _, _, _): return at
         }
     }
 
@@ -90,6 +94,9 @@ public enum ReportEvent: Equatable, Sendable {
                 at: at, route: String(route.prefix(200)), status: status,
                 count: max(1, count)
             )
+        case .timing(let at, let name, let ms, let count):
+            return .timing(at: at, name: name, milliseconds: ms.isFinite ? max(0, ms) : 0,
+                messageCount: max(0, count))
         }
     }
 
@@ -179,7 +186,8 @@ public func reportRouteTemplate(path: String) -> String {
 extension ReportEvent: Codable {
     private enum CodingKeys: String, CodingKey {
         case kind, at, method, route, status, ms, event, detail, from, to
-        case reason, type, screen, count
+        case reason, type, screen, count, name
+        case messageCount = "message_count"
         case errorCode = "error_code"
         case requestID = "request_id"
         case codingPath = "coding_path"
@@ -223,6 +231,10 @@ extension ReportEvent: Codable {
             try container.encode(route, forKey: .route)
             try container.encode(status, forKey: .status)
             try container.encode(count, forKey: .count)
+        case .timing(let at, let name, let ms, let count):
+            try container.encode("timing", forKey: .kind); try container.encode(Self.stamp(at), forKey: .at)
+            try container.encode(name, forKey: .name); try container.encode(ms, forKey: .ms)
+            try container.encode(count, forKey: .messageCount)
         }
     }
 
@@ -272,6 +284,10 @@ extension ReportEvent: Codable {
                 status: try container.decode(Int.self, forKey: .status),
                 count: try container.decode(Int.self, forKey: .count)
             )
+        case "timing":
+            self = .timing(at: at, name: try container.decode(ReportTimingName.self, forKey: .name),
+                milliseconds: try container.decode(Double.self, forKey: .ms),
+                messageCount: try container.decode(Int.self, forKey: .messageCount))
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .kind, in: container, debugDescription: "unknown report event kind"

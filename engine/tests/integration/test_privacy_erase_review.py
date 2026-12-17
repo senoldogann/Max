@@ -204,6 +204,7 @@ def test_the_erase_removes_the_mac_app_files_in_the_data_dir(tmp_path: Path) -> 
         "PendingChat/scope-1/0F1E2D3C.json": '{"text": "owner"}',
         "ReportOutbox/1b2c3d4e.json": '{"description": "owner"}',
         "ReportOutbox/1b2c3d4e.jpg": "owner",
+        "ReportOutbox/app-metrics.json": "[]",
         "NotificationReplies/scope-1/5A6B7C8D.json": '{"text": "owner"}',
         ".diagnostic-downloads/00000000000000000000000000000001.zip": "owner",
         ".max-db-backup-0A1B2C3D/maxd-1.0.sqlite3": "owner",

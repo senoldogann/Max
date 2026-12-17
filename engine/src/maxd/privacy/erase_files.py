@@ -48,7 +48,7 @@ ERASE_PATHS: tuple[str, ...] = (
     # The Mac app's answers typed on notifications and not delivered yet
     # (NotificationReplyStore.swift, task 733).
     "NotificationReplies",
-    # Undelivered problem reports and their screenshots (ReportOutbox.swift).
+    # Undelivered reports, screenshots and MetricKit summaries (task 838).
     "ReportOutbox",
     # Whole store copies a crashed update or restore leaves until the
     # installer's next run (EngineDatabaseBackup.swift, EngineDatabaseRestore.swift).

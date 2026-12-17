@@ -487,6 +487,9 @@ public final class ChatSession {
     /// The conversation the transcript shows, or nil before the first start.
     public var openConversationID: String? { conversationID }
 
+    /// The engine lists `report_metrics`; off until a check says otherwise.
+    public var supportsReportMetrics: Bool { engineInfo?.supports(.reportMetrics) == true }
+
     /// Whether the chat has nothing to read: the empty prompt's place, and
     /// on the Mac the mascot's, so the two always agree. A chat saved from
     /// an older session keeps its history and shows the retry row instead.

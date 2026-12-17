@@ -47,8 +47,8 @@ struct MacReportHooks: ViewModifier {
             .onChange(of: connection.session?.openConversationID) { _, _ in updateContext() }
             .task(id: readyIdentity) {
                 updateContext()
-                if case .ready(_, _, _, _, let client) = connection {
-                    center.connectionUsable(client: client)
+                if case .ready(let session, _, _, _, let client) = connection {
+                    center.connectionUsable(client: client, reportMetricsSupported: session.supportsReportMetrics)
                     await center.flushQueued()
                 } else {
                     center.connectionLost()

@@ -90,6 +90,7 @@ final class IOSReportCenter {
     private let outbox: ReportOutbox?
     private let delivery: ReportDelivery?
     private let defaults: UserDefaults
+    private var reportMetricsSupported = false
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -118,13 +119,15 @@ final class IOSReportCenter {
     /// or unavailable. Reports sent from now on leave with this client.
     /// Not async, so a `connectionLost` that follows is never overtaken
     /// by it.
-    func connectionUsable(client: MaxClient) {
+    func connectionUsable(client: MaxClient, reportMetricsSupported: Bool = false) {
+        self.reportMetricsSupported = reportMetricsSupported
         delivery?.connectionUsable(client: client)
     }
 
     /// The root went offline, unavailable or unpaired: reports sent
     /// from now on queue until the connection is usable again.
     func connectionLost() {
+        reportMetricsSupported = false
         delivery?.connectionLost()
     }
 
@@ -155,6 +158,7 @@ final class IOSReportCenter {
     ) async throws {
         guard let delivery else { throw IOSReportError.noOutbox }
         let context = presentation.context
+        let metrics = reportMetricsSupported ? await MetricKitCollector.shared.metrics() : nil
         let report = try ProblemReport(
             id: UUID(),
             createdAt: .now,
@@ -170,8 +174,8 @@ final class IOSReportCenter {
             conversationID: context.conversationID,
             events: await DiagnosticsLog.shared.events(),
             previousSessionEvents: await DiagnosticsLog.shared.previousSessionEvents,
-            screenshotJPEG: screenshotJPEG
-        )
+            screenshotJPEG: screenshotJPEG, appMetrics: metrics
+        ).strippedUnlessReportMetrics(reportMetricsSupported)
         let result = try await delivery.send(report, now: .now)
         await refresh()
         showToast(for: result)

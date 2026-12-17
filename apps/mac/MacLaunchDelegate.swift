@@ -11,6 +11,7 @@ final class MacLaunchDelegate: NSObject, NSApplicationDelegate, ObservableObject
     @Published private(set) var didFinishLaunching = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        MetricKitCollector.shared.start()
         let event = NSAppleEventManager.shared().currentAppleEvent
         let launchOption = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
         if MacWindowLaunch.showsMainWindow(eventID: event?.eventID, launchOption: launchOption) {

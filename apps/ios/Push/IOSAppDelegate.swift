@@ -1,3 +1,4 @@
+import MaxKit
 import UIKit
 
 /// The app delegate SwiftUI cannot replace: it receives the APNs device
@@ -17,6 +18,7 @@ final class IOSAppDelegate: NSObject, UIApplicationDelegate {
         // BGTaskScheduler handlers register before launch finishes.
         background.register()
         background.schedule()
+        MetricKitCollector.shared.start()
         return true
     }
 
