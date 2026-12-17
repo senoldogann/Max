@@ -7,6 +7,7 @@
     "Idle" : {"localizations" : {"tr" : {"stringUnit" : {"state" : "translated", "value" : "Boşta"}}}},
     "Max status" : {"localizations" : {"tr" : {"stringUnit" : {"state" : "translated", "value" : "Max durumu"}}}},
     "Needs you" : {"localizations" : {"tr" : {"stringUnit" : {"state" : "translated", "value" : "Seni bekliyor"}}}},
+    "Open Max with the composer focused." : {"localizations" : {"tr" : {"stringUnit" : {"state" : "translated", "value" : "Max’i açar ve yazma alanına odaklanır."}}}},
     "Not running" : {"localizations" : {"tr" : {"stringUnit" : {"state" : "translated", "value" : "Çalışmıyor"}}}},
     "Out of date" : {"localizations" : {"tr" : {"stringUnit" : {"state" : "translated", "value" : "Güncel değil"}}}},
     "What Max is doing, and what needs you." : {"localizations" : {"tr" : {"stringUnit" : {"state" : "translated", "value" : "Max’in ne yaptığı ve seni neyin beklediği."}}}},

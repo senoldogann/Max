@@ -13,8 +13,29 @@ one row; the Lock Screen shows the count only. Tapping needs-you
 opens Approvals (the Mac inspector); Ask Max opens the composer.
 
 The apps write a `WidgetSnapshot` (counts only, by construction)
-into the App Group on status changes and background wake-ups; the
-timeline reloads once when the snapshot turns stale, never polls.
+into the App Group through `WidgetSnapshotWriter` in MaxKit, which
+dedupes: a write and a timeline reload happen only when a count or
+the engine state changed, plus one refresh half-way to stale so a
+live app never reads as out of date. The Mac publishes from its
+status poller (the runs in flight and the needs-you count behind
+the Dock badge; unreachable reads as not running). The iPhone
+publishes from its connection and needs-you refreshes — the same
+moments the icon badge moves, plus foregrounding and the open
+chat's run starting or ending — reading the runs in flight at
+those moments; nothing polls for the widget. The timeline reloads
+once when the snapshot turns stale, never polls. A missing App
+Group or a failed save logs instead of swallowing.
+
+Taps are deep links the apps read as `MaxDeepLink`: needs-you is
+`max://show/approvals` (the phone's profile segment, the Mac
+inspector panel) and Ask Max is `max://compose`, which opens the
+chat with the composer focused and waits for the chat session on a
+cold start. The Ask Max control (Control Center on the iPhone, the
+Mac control) is a `ControlWidget` in the same extension with the
+monochrome Lucide message-circle; its action is the system's
+`OpenURLIntent` on the compose link, because the extension links
+only MaxKitCore and an intent defined there would run outside the
+app. Screenshots of the surfaces stay pending a Mac release build.
 
 ## Owner step: the App Group capability
 

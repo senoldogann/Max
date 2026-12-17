@@ -51,6 +51,26 @@ final class WidgetSnapshotTests: XCTestCase {
         )
     }
 
+    /// The writer's dedupe (task 456 slice 2b): a change writes at
+    /// once, an unchanged snapshot only half-way to stale, so the
+    /// Mac poller's cadence does not reload the timeline every poll
+    /// and a live app never reads as out of date.
+    func testReplacesOnlyOnChangeOrHalfWayToStale() {
+        let first = snapshot(working: 1)
+        XCTAssertTrue(first.replaces(nil))
+        XCTAssertFalse(snapshot(working: 1).replaces(first))
+        XCTAssertTrue(snapshot(working: 2).replaces(first))
+        XCTAssertTrue(snapshot(working: 1, needsYou: 1).replaces(first))
+        XCTAssertTrue(
+            snapshot(working: 1, engineRunning: false).replaces(first))
+
+        let halfStale = WidgetSnapshot(
+            workingCount: 1, needsYouCount: 0, engineRunning: true,
+            updatedAt: written.addingTimeInterval(
+                WidgetSnapshot.staleAfter / 2))
+        XCTAssertTrue(halfStale.replaces(first))
+    }
+
     func testCountsNeverGoBelowZero() {
         let clamped = snapshot(working: -2, needsYou: -1)
 

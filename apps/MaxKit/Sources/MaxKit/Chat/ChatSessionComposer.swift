@@ -20,6 +20,12 @@ extension ChatSession {
         isComposerFocusRequested = true
     }
 
+    /// Asks the composer to take focus without touching the draft:
+    /// where a `max://compose` link lands (task 456).
+    public func requestComposerFocus() {
+        isComposerFocusRequested = true
+    }
+
     /// The composer took focus, so the request is done.
     public func composerFocusHandled() {
         isComposerFocusRequested = false

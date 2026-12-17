@@ -11,7 +11,10 @@ import WidgetKit
 /// both extensions; the Mac has no accessory families.
 @main
 struct MaxWidgetsBundle: WidgetBundle {
-    var body: some Widget { MaxStatusWidget() }
+    var body: some Widget {
+        MaxStatusWidget()
+        AskMaxControl()
+    }
 }
 
 struct MaxStatusEntry: TimelineEntry {
@@ -46,7 +49,7 @@ struct MaxStatusProvider: TimelineProvider {
     }
 
     /// One entry, reloaded once when the snapshot turns stale and
-    /// never polled; the apps write and reload in slice 2b.
+    /// never polled; the apps write and reload on status changes.
     nonisolated func getTimeline(
         in context: Context,
         completion: @escaping (Timeline<MaxStatusEntry>) -> Void
@@ -81,7 +84,7 @@ struct MaxStatusProvider: TimelineProvider {
 struct MaxStatusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(
-            kind: "dev.senoldogan.max.status",
+            kind: WidgetSnapshot.timelineKind,
             provider: MaxStatusProvider()
         ) { entry in
             MaxStatusView(entry: entry)
@@ -103,7 +106,8 @@ struct MaxStatusWidget: Widget {
 
 /// Where taps land, spelled here because the extension links only
 /// MaxKitCore: needs-you opens Approvals (the Mac inspector), Ask
-/// Max opens the composer. Both apps learn these links in slice 2b.
+/// Max opens the composer. The apps read them as `MaxDeepLink`
+/// `.show(.approvals)` and `.compose` (task 456 slice 2b).
 enum MaxWidgetLink {
     static let approvals = URL(string: "max://show/approvals")
     static let ask = URL(string: "max://compose")
