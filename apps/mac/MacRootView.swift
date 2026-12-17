@@ -130,6 +130,7 @@ struct MacRootView: View {
                 sendQuickAskQuestion()
             }
             .onChange(of: connection.session.map { ObjectIdentifier($0) }) { _, _ in
+                approvalNotifier.showReplies(in: connection.session)
                 sendQuickAskQuestion()
                 flushPendingSessionLinks()
             }

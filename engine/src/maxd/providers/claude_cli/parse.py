@@ -52,7 +52,7 @@ from maxd.providers.claude_cli.lines import (
     JsonObject,
     content_blocks,
     json_object,
-    model_usage_tokens,
+    model_usage,
     rate_limit,
     result_events,
     tool_results,
@@ -260,7 +260,7 @@ class ReplyStream:
                     *self._agents.finish(line),
                 ]
             case "result":
-                reported = model_usage_tokens(line)
+                reported = model_usage(line)
                 events = [
                     self._agents.with_subagents(event, reported)
                     if isinstance(event, Usage)

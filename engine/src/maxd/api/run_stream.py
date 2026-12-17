@@ -275,8 +275,8 @@ async def _keep_event(
     if isinstance(event, ToolCall):
         # Before anything awaits: the MCP call this names may
         # already be running, and its step reads the agent here.
-        run.activity.note_call_agent(event.id, event.agent, event.depth, event.agent_type)
         run.activity.note_call_timing(event.id, event.model_gap_ms, event.ttft_ms)
+        run.activity.note_call_agent(event.id, event.agent, event.depth, event.agent_type)
     kept = plan.keep(event)
     if isinstance(kept, ToolCall):
         # The digest records the kept call, so a redacted
@@ -370,7 +370,7 @@ async def stream_run(
                 if stopped is not None:
                     code = "no_progress"
                     return stopped
-                if isinstance(event, Usage):
+                if isinstance(event, Usage) and event.agent is None:
                     usage = event
                 if isinstance(event, Done):
                     ttft_ms = event.ttft_ms
@@ -401,7 +401,7 @@ async def stream_run(
                     # first fetch ask as a send, though its address was chosen
                     # before any outside text entered.
                     await mark_tainted(ConversationTaintStore(settings.database_path), run)
-                if isinstance(event, ToolCall):
+                if isinstance(event, ToolCall) and event.model_gap_ms is not None:
                     model_gap_ms = event.model_gap_ms
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)
@@ -448,11 +448,7 @@ async def stream_run(
                 prompt_chars=prompt_chars,
                 history_chars=history_chars,
                 prompt_version=prompt_version,
-                tokens_in=(
-                    usage.fresh_input_tokens
-                    if usage is not None and usage.fresh_input_tokens is not None
-                    else (usage.input_tokens if usage is not None else None)
-                ),
+                tokens_in=usage.fresh_input_tokens if usage is not None else None,
                 tokens_out=usage.output_tokens if usage is not None else None,
                 cache_read=usage.cache_read_tokens if usage is not None else None,
                 cache_creation=usage.cache_creation_tokens if usage is not None else None,

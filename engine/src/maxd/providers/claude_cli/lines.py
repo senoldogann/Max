@@ -52,36 +52,32 @@ def usage_tokens(usage: JsonObject) -> tuple[int, int]:
     return input_tokens, json_int(usage.get("output_tokens"))
 
 
-def usage_breakdown(usage: JsonObject) -> tuple[int, int, int, int]:
-    """Fresh input, cache creation, cache read and output tokens, kept apart."""
-    return (
-        json_int(usage.get("input_tokens")),
-        json_int(usage.get("cache_creation_input_tokens")),
-        json_int(usage.get("cache_read_input_tokens")),
-        json_int(usage.get("output_tokens")),
-    )
+def _known_count(value: object) -> int | None:
+    """A measured count, not an absent or invalid value turned into zero."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
-def model_usage_tokens(line: JsonObject) -> tuple[int, int] | None:
-    """The run's tokens from a ``result`` line's ``modelUsage``, every model summed, or
-    ``None`` when the line has none. The CLI counts it from each message's final usage,
-    so it is exact where the ``assistant`` lines' snapshots undercount output (found in
-    review 529 r1)."""
+def model_usage(line: JsonObject) -> Usage | None:
+    """Whole-run totals from the CLI's modelUsage, including every sub-agent.
+
+    Keep the legacy aggregate even when a row lacks a counter. A split is
+    reliable only when every model supplies its own complete counts.
+    """
     models = json_object(line.get("modelUsage"))
-    # An empty dict is as good as none: returning (0, 0) would make a run with
-    # sub-agents report zero usage instead of its stream totals (review 529 r2).
+    # An empty dict falls back to stream counts, not a reported run of zero.
     if not models:
         return None
-    input_tokens = output_tokens = 0
-    for value in models.values():
-        model = json_object(value) or {}
-        input_tokens += (
-            json_int(model.get("inputTokens"))
-            + json_int(model.get("cacheReadInputTokens"))
-            + json_int(model.get("cacheCreationInputTokens"))
-        )
-        output_tokens += json_int(model.get("outputTokens"))
-    return input_tokens, output_tokens
+    keys = ("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens", "outputTokens")
+    rows = [json_object(value) or {} for value in models.values()]
+    complete = all(_known_count(row.get(key)) is not None for row in rows for key in keys)
+    fresh, created, read, output = (sum(json_int(row.get(key)) for row in rows) for key in keys)
+    return Usage(
+        input_tokens=fresh + created + read,
+        output_tokens=output,
+        fresh_input_tokens=fresh if complete else None,
+        cache_creation_tokens=created if complete else None,
+        cache_read_tokens=read if complete else None,
+    )
 
 
 def _result_text(content: object) -> str:
@@ -170,19 +166,16 @@ def result_events(line: JsonObject) -> list[ProviderEvent]:
                 message=message if isinstance(message, str) and message else "claude failed",
             )
         ]
-    fresh, cache_creation, cache_read, output_tokens = usage_breakdown(
-        json_object(line.get("usage")) or {}
-    )
-    turns = line.get("num_turns")
-    num_turns = turns if isinstance(turns, int) and not isinstance(turns, bool) else None
+    usage = json_object(line.get("usage")) or {}
+    input_tokens, output_tokens = usage_tokens(usage)
     return [
         Usage(
-            input_tokens=fresh + cache_creation + cache_read,
+            input_tokens=input_tokens,
             output_tokens=output_tokens,
-            fresh_input_tokens=fresh,
-            cache_read_tokens=cache_read,
-            cache_creation_tokens=cache_creation,
-            num_turns=num_turns,
+            fresh_input_tokens=_known_count(usage.get("input_tokens")),
+            cache_read_tokens=_known_count(usage.get("cache_read_input_tokens")),
+            cache_creation_tokens=_known_count(usage.get("cache_creation_input_tokens")),
+            num_turns=_known_count(line.get("num_turns")),
         ),
         Done(),
     ]

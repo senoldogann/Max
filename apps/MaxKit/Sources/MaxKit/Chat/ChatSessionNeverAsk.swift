@@ -12,12 +12,14 @@ extension ChatSession {
     /// version answer the pill stays checking. Failure records
     /// checking; cancellation records nothing.
     func refreshNeverAsk(force: Bool = false, now: Date = .now) async {
-        guard !isDiscarded, let engineInfo else { return }
+        guard !isDiscarded, let engineInfo, let engineInfoFetchedAt
+        else { return }
         guard engineInfo.supports(.neverAsk) else {
-            neverAskStore.recordSupport(false, client: client)
+            neverAskStore.recordSupport(
+                false, client: client, at: engineInfoFetchedAt)
             return
         }
-        neverAskStore.recordSupport(true, client: client)
+        neverAskStore.recordSupport(true, client: client, at: engineInfoFetchedAt)
         guard force || neverAskRefreshDue(
             lastAttempt: neverAskLastAttempt, now: now,
             interval: neverAskPillRefreshInterval

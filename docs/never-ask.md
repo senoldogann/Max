@@ -255,6 +255,15 @@ discover it in the diff.
   resolution above is the only mode-decided row.
 - Strings in English and Turkish in the existing permission catalogs;
   UI tests assert on identifiers and state, never visible words.
+- Release acceptance for the pill ordering (task 943), asserted on
+  identifiers on iPhone and Mac: with the mode on, a fresh policy
+  read shows `composer-never-ask-pill`; a foreground refresh
+  replaying cached engine info that lists no `never_ask` (fetched
+  before that read) leaves `composer-never-ask-pill` showing; only
+  a newly authenticated engine version that still lists no
+  `never_ask` removes it. A capability reading from cached engine
+  info never overrides newer successful policy evidence within one
+  pairing.
 
 ## Slices
 

@@ -58,6 +58,12 @@ public final class NotificationReplySender {
             conversationID: conversationID, text: trimmed, queuedAt: now, localOrigin: localOrigin
         )
         let queued = await store(entry, in: queue)
+        // Single claim (task 936): no drain dispatches beside this.
+        if queued, queue?.claim(messageID: entry.messageID) != true {
+            await notices.post(NotificationReplyNotice(reason: waitingNotice, reply: entry))
+            return entry
+        }
+        defer { if queued { queue?.releaseClaim(messageID: entry.messageID) } }
         // The open chat shows it as waiting from the first moment.
         if queued { onChange?([]) }
         guard let send else {
@@ -110,6 +116,9 @@ public final class NotificationReplySender {
         beginDispatching(pending.map(\.messageID))
         defer { endDispatching(pending.map(\.messageID)) }
         for reply in pending {
+            // Single claim (task 936): retry/fresh reply may hold it.
+            guard queue.claim(messageID: reply.messageID) else { continue }
+            defer { queue.releaseClaim(messageID: reply.messageID) }
             if let localOrigin, reply.localOrigin != localOrigin {
                 if heldNotices.insert(reply.messageID).inserted {
                     await notices.post(NotificationReplyNotice(reason: .needsReview, reply: reply))
