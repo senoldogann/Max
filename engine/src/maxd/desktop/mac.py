@@ -31,7 +31,6 @@ from maxd.desktop.protected import PROTECTED_INPUT_DENIED, app_refused
 from maxd.desktop.restoring import restore_owner_focus
 from maxd.desktop.screen import DisplayAPI, require_ready
 from maxd.desktop.service import (
-    ACTION_STOPPED,
     MAX_BUNDLE_IDS,
     SELF_CONTROL_DENIED,
     DesktopError,
@@ -40,15 +39,16 @@ from maxd.desktop.service import (
     ResolvedApp,
     Snapshot,
     hard_denied,
-    whole_app_identity,
 )
 from maxd.desktop.sight import Picture
 from maxd.desktop.types import (
+    ACTION_STOPPED,
     bundle_of,
     config_readiness_error,
     input_paths_from_env,
     live_front,
     step_input,
+    whole_app_identity,
 )
 from maxd.desktop.view import AxNode, label_of
 from maxd.desktop.window_root import focused_window_key

@@ -11,7 +11,7 @@ from maxd.desktop.ax import AX, attribute, read_node
 from maxd.desktop.focus import max_pids, targets_max
 from maxd.desktop.opening import checked_sleep
 from maxd.desktop.protected import PROTECTED_INPUT_DENIED, input_refused, system_refused
-from maxd.desktop.service import (
+from maxd.desktop.types import (
     ACTION_STOPPED,
     MAX_BUNDLE_IDS,
     SELF_CONTROL_DENIED,

@@ -6,7 +6,10 @@ import MaxKit
 /// Schedules are not tabs here, so they open the profile sheet on their
 /// segment, which is where those screens live on the phone. A
 /// conversation opens that chat, as a tapped Live Activity asks
-/// (task 617), the same landing as a finished run's push.
+/// (task 617), the same landing as a finished run's push. A compose
+/// opens the chat with the composer focused, and Approvals is the
+/// profile sheet's segment, as a tapped approval push lands
+/// (task 456).
 extension IOSRootView {
     /// A link that needs the chat session waits for it instead of
     /// dropping while the first connect is still answering (task 751);
@@ -29,6 +32,10 @@ extension IOSRootView {
         switch link {
         case .ask(let question):
             askInChat(question)
+        case .compose:
+            closeDrawer()
+            selection = .chat
+            chatSession?.requestComposerFocus()
         case .show(let screen):
             show(screen)
         case .conversation(let id, let runID):
@@ -58,6 +65,8 @@ extension IOSRootView {
             presentProfile(segment: .activity)
         case .schedules:
             presentProfile(segment: .schedules)
+        case .approvals:
+            presentProfile(segment: .approvals)
         }
     }
 

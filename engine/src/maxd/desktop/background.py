@@ -23,7 +23,7 @@ from maxd.desktop.front import control_window_frame, same_frame, system_focus
 from maxd.desktop.input import Step
 from maxd.desktop.launch import Front
 from maxd.desktop.presence import DEFAULT_AWAY_AFTER_SECONDS, OwnerPresence
-from maxd.desktop.service import ACTION_STOPPED, MAX_BUNDLE_IDS, DesktopError
+from maxd.desktop.types import ACTION_STOPPED, MAX_BUNDLE_IDS, DesktopError
 from maxd.desktop.view import AxNode
 
 AX_NOTE = "Path: ax (accessibility; owner keeps pointer and focus)"

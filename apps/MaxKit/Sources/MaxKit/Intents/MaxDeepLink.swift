@@ -2,9 +2,12 @@ import Foundation
 
 /// A link into Max, from a browser, a Shortcut or another app.
 ///
-/// Three kinds, each naming exactly one thing:
+/// Four kinds, each naming exactly one thing:
 ///
 /// - `max://ask?q=<question>` asks Max a question.
+/// - `max://compose` opens the chat with the composer focused: where
+///   the widget's Ask Max button and the Control Center control land
+///   (task 456). It carries no text; the owner types.
 /// - `max://show/<screen>` opens a screen.
 /// - `max://conversation/<id>?run=<run id>` opens a chat, scrolled to
 ///   that run when the link names one: where a tapped Live Activity
@@ -16,6 +19,7 @@ import Foundation
 /// at.
 public enum MaxDeepLink: Equatable, Sendable {
     case ask(MaxQuestion)
+    case compose
     case show(MaxScreen)
     case conversation(String, runID: String?)
 
@@ -24,6 +28,9 @@ public enum MaxDeepLink: Equatable, Sendable {
 
     /// The host of the ask link.
     public static let askHost = "ask"
+
+    /// The host of the compose link.
+    public static let composeHost = "compose"
 
     /// The host of the show link.
     public static let showHost = "show"
@@ -38,11 +45,11 @@ public enum MaxDeepLink: Equatable, Sendable {
     public static let questionItem = "q"
 
     /// Whether handling this link needs the chat session: an ask is sent
-    /// by the session and a conversation is opened in it, while a show
-    /// only switches the screen.
+    /// by the session, a conversation is opened in it and a compose
+    /// focuses its composer, while a show only switches the screen.
     public var needsChatSession: Bool {
         switch self {
-        case .ask, .conversation: return true
+        case .ask, .compose, .conversation: return true
         case .show: return false
         }
     }
@@ -67,6 +74,14 @@ public enum MaxDeepLink: Equatable, Sendable {
                 let question = MaxQuestion(raw)
             else { return nil }
             self = .ask(question)
+        case Self.composeHost:
+            // A compose carries nothing: no path, no query, so there
+            // is no second spelling and no text smuggled past the
+            // ask link's rules.
+            guard components.path.isEmpty || components.path == "/",
+                components.queryItems?.isEmpty ?? true
+            else { return nil }
+            self = .compose
         case Self.showHost:
             guard let screen = Self.screen(in: components.path) else { return nil }
             self = .show(screen)
@@ -106,6 +121,8 @@ public enum MaxDeepLink: Equatable, Sendable {
         switch self {
         case .ask(let question):
             return Self.compose("\(Self.askHost)?\(Self.questionItem)=\(Self.percentEncoded(question.text))")
+        case .compose:
+            return Self.compose(Self.composeHost)
         case .show(let screen):
             return Self.compose("\(Self.showHost)/\(screen.rawValue)")
         case .conversation(let id, let runID):

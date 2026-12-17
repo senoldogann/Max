@@ -8,7 +8,7 @@ final class MaxScreenTests: XCTestCase {
     func testRawValuesAreTheWordsALinkUses() {
         XCTAssertEqual(
             MaxScreen.allCases.map(\.rawValue),
-            ["chat", "activity", "feed", "ideas", "goals", "schedules"]
+            ["chat", "activity", "feed", "ideas", "goals", "schedules", "approvals"]
         )
     }
 

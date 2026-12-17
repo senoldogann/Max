@@ -6,6 +6,8 @@ import MaxKit
 /// at once when nothing was there. A show switches the sidebar row, so the
 /// link opens the same screen a click does. A conversation opens that
 /// chat, so a link copied from the phone lands where it landed there.
+/// A compose opens the chat with the composer focused, and Approvals
+/// is the inspector panel, not a sidebar row (task 456).
 extension MacRootView {
     /// A link that needs the chat session waits for it instead of
     /// dropping while the first connect is still answering (task 751);
@@ -28,6 +30,11 @@ extension MacRootView {
         switch link {
         case .ask(let question):
             askInChat(question)
+        case .compose:
+            selection = .chat
+            connection.session?.requestComposerFocus()
+        case .show(.approvals):
+            openApprovalsPanel(approvalID: nil)
         case .show(let screen):
             selection = Destination(screen)
         case .conversation(let id, let runID):
@@ -43,11 +50,12 @@ extension MacRootView {
 }
 
 extension Destination {
-    /// The sidebar row for a screen a link names. The Mac has every screen a
-    /// link can carry.
+    /// The sidebar row for a screen a link names. Approvals has no
+    /// row — it is the inspector panel, routed before this — so it
+    /// lands on the chat the panel opens over.
     init(_ screen: MaxScreen) {
         switch screen {
-        case .chat: self = .chat
+        case .chat, .approvals: self = .chat
         case .activity: self = .activity
         case .feed: self = .feed
         case .ideas: self = .ideas

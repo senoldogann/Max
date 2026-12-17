@@ -218,6 +218,13 @@ final class MaxStatusPoller {
             needsYou: waiting
         )
         NSApp.dockTile.badgeLabel = dockBadgeLabel(needsYou: polled.waitingCount)
+        // The widget snapshot rides the same poll (task 456); the
+        // writer dedupes, so this writes only on a change.
+        WidgetSnapshotWriter.shared.publish(
+            workingCount: polled.runs.count,
+            needsYouCount: polled.waitingCount,
+            engineRunning: true
+        )
         scheduleNotifierWork(polled)
     }
 
@@ -250,6 +257,9 @@ final class MaxStatusPoller {
             hasPolled: true, isConnected: false, activeRuns: [], needsYou: 0
         )
         NSApp.dockTile.badgeLabel = nil
+        WidgetSnapshotWriter.shared.publish(
+            workingCount: 0, needsYouCount: 0, engineRunning: false
+        )
     }
 
     /// The reads one poll makes, together: one round trip each, all needed for

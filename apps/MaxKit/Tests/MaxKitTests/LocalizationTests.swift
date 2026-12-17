@@ -240,7 +240,7 @@ final class LocalizationTests: XCTestCase {
     private func shippedCatalogURLs() throws -> [URL] {
         let folders = [
             "Sources/MaxKit/Resources", "Sources/MaxKitShare/Resources",
-            "../ios", "../mac", "../agent",
+            "../ios", "../mac", "../agent", "../widgets",
         ]
         let urls = try folders.flatMap { folder in
             try FileManager.default.contentsOfDirectory(

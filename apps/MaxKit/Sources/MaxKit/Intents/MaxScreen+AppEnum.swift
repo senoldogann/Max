@@ -14,6 +14,7 @@ extension MaxScreen: AppEnum {
             .ideas: DisplayRepresentation(title: LocalizedStringResource("Ideas", table: "Intents", bundle: .module)),
             .goals: DisplayRepresentation(title: LocalizedStringResource("Goals", table: "Shared", bundle: .module)),
             .schedules: DisplayRepresentation(title: LocalizedStringResource("Schedules", table: "Shared", bundle: .module)),
+            .approvals: DisplayRepresentation(title: LocalizedStringResource("Approvals", table: "Navigation", bundle: .module)),
         ]
     }
 }

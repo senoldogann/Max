@@ -13,6 +13,9 @@ public enum MaxScreen: String, CaseIterable, Sendable {
     case ideas
     case goals
     case schedules
+    /// Not a tab or a sidebar row: the phone's profile segment and
+    /// the Mac inspector panel (task 456, the widget's needs-you tap).
+    case approvals
 
     /// The screen's name in the owner's language.
     public var title: String {
@@ -23,6 +26,7 @@ public enum MaxScreen: String, CaseIterable, Sendable {
         case .ideas: return String(localized: "Ideas", table: "Intents", bundle: .module)
         case .goals: return String(localized: "Goals", table: "Shared", bundle: .module)
         case .schedules: return String(localized: "Schedules", table: "Shared", bundle: .module)
+        case .approvals: return String(localized: "Approvals", table: "Navigation", bundle: .module)
         }
     }
 }
