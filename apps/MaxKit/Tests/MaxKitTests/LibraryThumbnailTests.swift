@@ -27,7 +27,8 @@ final class LibraryThumbnailTests: XCTestCase {
                 id: Self.id, maxPixelSize: 512, preferEngineThumbnail: true
             )
         }
-        let held = try XCTUnwrap(await requests.next(Self.thumbnailKey))
+        let heldRequest = await requests.next(Self.thumbnailKey)
+        let held = try XCTUnwrap(heldRequest)
         XCTAssertEqual(held.query, "size=medium")
         held.answer(status: 200, data: try Self.pngData())
         let picture = await load.value
@@ -48,7 +49,8 @@ final class LibraryThumbnailTests: XCTestCase {
                 id: Self.id, maxPixelSize: 512, preferEngineThumbnail: true
             )
         }
-        let held = try XCTUnwrap(await requests.next(Self.originalKey))
+        let heldRequest = await requests.next(Self.originalKey)
+        let held = try XCTUnwrap(heldRequest)
         held.answer(status: 200, data: try Self.pngData())
         let picture = await load.value
         XCTAssertNotNil(picture)
@@ -70,9 +72,11 @@ final class LibraryThumbnailTests: XCTestCase {
                 id: Self.id, maxPixelSize: 512, preferEngineThumbnail: true
             )
         }
-        let refused = try XCTUnwrap(await requests.next(Self.thumbnailKey))
+        let refusedRequest = await requests.next(Self.thumbnailKey)
+        let refused = try XCTUnwrap(refusedRequest)
         refused.answer(status: 415, body: #"{"detail":"no thumbnail"}"#)
-        let held = try XCTUnwrap(await requests.next(Self.originalKey))
+        let heldRequest = await requests.next(Self.originalKey)
+        let held = try XCTUnwrap(heldRequest)
         held.answer(status: 200, data: try Self.pngData())
         let picture = await load.value
         XCTAssertNotNil(picture)
