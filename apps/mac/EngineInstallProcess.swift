@@ -30,39 +30,49 @@ actor EngineInstallProcess {
         let deadline = ContinuousClock.now.advanced(by: timeout)
         do {
             while process.isRunning, ContinuousClock.now < deadline {
-                drainInstallOutput(descriptor, into: &stream)
+                _ = drainInstallOutput(
+                    descriptor, into: &stream, deadline: deadline, isCancelled: Task.isCancelled)
+                try Task.checkCancellation()
                 try await Task.sleep(for: .milliseconds(50))
             }
         } catch {
-            drainInstallOutput(descriptor, into: &stream)
+            let tail = ContinuousClock.now.advanced(by: .seconds(1))
+            _ = drainInstallOutput(descriptor, into: &stream, deadline: tail, isCancelled: false)
             if process.isRunning { process.terminate() }
             throw error
         }
+        let finalDeadline = ContinuousClock.now.advanced(by: .seconds(1))
         guard !process.isRunning else {
-            drainInstallOutput(descriptor, into: &stream)
+            _ = drainInstallOutput(descriptor, into: &stream, deadline: finalDeadline, isCancelled: false)
             process.terminate()
             throw EngineInstallFailure.timedOut
         }
-        drainInstallOutput(descriptor, into: &stream)
+        while drainInstallOutput(descriptor, into: &stream, deadline: finalDeadline, isCancelled: false)
+            == .budgetReached {}
         return process.terminationStatus
     }
 
     private nonisolated func drainInstallOutput(
-        _ descriptor: Int32, into stream: inout EngineInstallLogStream
-    ) {
+        _ descriptor: Int32, into stream: inout EngineInstallLogStream,
+        deadline: ContinuousClock.Instant, isCancelled: Bool
+    ) -> EngineInstallDrainOutcome {
         var bytes = [UInt8](repeating: 0, count: 4096)
-        while true {
-            let count = read(descriptor, &bytes, bytes.count)
-            if count > 0 {
-                stream.consume(Data(bytes[0..<count]))
-            } else if count == 0 {
-                return
-            } else if errno == EINTR {
-                continue
-            } else {
-                return
+        let result = drainEngineInstallOutput(
+            isCancelled: { isCancelled },
+            isPastDeadline: { ContinuousClock.now >= deadline },
+            read: { size in
+                while true {
+                    let count = Darwin.read(descriptor, &bytes, min(size, bytes.count))
+                    if count > 0 { return .bytes(Data(bytes[0..<count])) }
+                    if count == 0 { return .eof }
+                    if errno == EINTR { continue }
+                    if errno == EAGAIN || errno == EWOULDBLOCK { return .wouldBlock }
+                    return .failure
+                }
             }
-        }
+        )
+        for chunk in result.chunks { stream.consume(chunk) }
+        return result.outcome
     }
 }
 
