@@ -2,11 +2,13 @@
 
 The sink keeps every request line in its rotated file. This rollup keeps one
 small bucket per minute, method, route, status and code, so request counts and
-latency stay available for 30 days without keeping every request line.
+latency stay available for 30 days without keeping every request line. Daily
+rows keep exactly 30 UTC days, today included, with separate failure state.
 """
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
@@ -28,7 +30,7 @@ from maxd.providers.base import ErrorCode
 
 REQUEST_ROLLUP_FILE_NAME = "request-rollup.jsonl"
 DAILY_ROLLUP_FILE_NAME = "daily-rollup.jsonl"
-RETENTION_DAYS = 30
+RETENTION_DAYS = 30  # daily: exactly 30 UTC days, today included (task 957)
 FILE_MODE = 0o600
 _MAX_FILE = 64 * 1024 * 1024
 _MAX_ROW = 1024
@@ -87,6 +89,22 @@ def _daily_row(raw: bytes) -> DailyCount:
     return row
 
 
+def _merged_daily(
+    day: str, disk: DailyCount | None, base: DailyCount | None, current: DailyCount
+) -> DailyCount:
+    """On-disk count plus this writer's delta since its last snapshot."""
+    return DailyCount(
+        day,
+        max(
+            0,
+            (disk.responses_5xx if disk else 0)
+            + current.responses_5xx
+            - (base.responses_5xx if base else 0),
+        ),
+        max(0, (disk.restarts if disk else 0) + current.restarts - (base.restarts if base else 0)),
+    )
+
+
 def _daily_encode(row: DailyCount) -> bytes:
     return (json.dumps(asdict(row), separators=(",", ":"), allow_nan=False) + "\n").encode()
 
@@ -127,6 +145,8 @@ class RequestRollup:
         self._clock = clock or (lambda: datetime.now(UTC))
         self._buckets: dict[tuple[str, str, str, int, str | None], RequestMinute] = {}
         self._daily: dict[str, DailyCount] = {}
+        self._daily_written: dict[str, DailyCount] = {}
+        self._daily_dirty = False
         self._loaded = False
         self._daily_loaded = False
         self._bytes = 0
@@ -188,14 +208,14 @@ class RequestRollup:
                     self._queue_lock.release()
                     try:
                         with self._data_lock:
-                            try:
-                                if line is None:
-                                    self._record_daily(at, restart=True)
-                                else:
-                                    self._record(line, at)
-                            except Exception:
-                                self._compact = True
-                                self._failed("write")
+                            if line is None:
+                                self._count_daily_safely(at, restart=True)
+                            else:
+                                self._record(line, at)
+                            with self._queue_lock:
+                                drained = not self._pending
+                            if drained:
+                                self._flush_daily()
                     finally:
                         self._queue_lock.acquire()
             finally:
@@ -214,6 +234,15 @@ class RequestRollup:
                     self._pending.clear()
 
     def _record(self, line: RequestAnswered, at: datetime) -> None:
+        try:
+            self._record_minute(line, at)
+        except Exception:
+            self._compact = True
+            self._failed("write")
+        if 500 <= line.status < 600:
+            self._count_daily_safely(at, restart=False)
+
+    def _record_minute(self, line: RequestAnswered, at: datetime) -> None:
         self._load_once(at)
         minute = _minute_of(at)
         hour = minute[:13]
@@ -242,8 +271,6 @@ class RequestRollup:
         else:
             self._append(bucket)
         self._hour = hour
-        if 500 <= line.status < 600:
-            self._record_daily(at, restart=False)
 
     def buckets(self) -> tuple[RequestMinute, ...]:
         with self._data_lock:
@@ -277,15 +304,22 @@ class RequestRollup:
             try:
                 now = self._clock()
                 self._load_daily(now)
-                if self._prune_daily(now) or self._daily_compact:
-                    self._rewrite_daily()
+                self._daily_dirty = self._prune_daily(now) or self._daily_dirty
+                self._flush_daily()
             except (OSError, ValueError):
                 self._failed("daily_read")
             return tuple(sorted(self._daily.values(), key=lambda row: row.day))
 
-    def _record_daily(self, at: datetime, *, restart: bool) -> None:
+    def _count_daily_safely(self, at: datetime, *, restart: bool) -> None:
+        try:
+            self._count_daily(at, restart=restart)
+        except Exception:
+            self._daily_compact = True
+            self._failed("daily_write")
+
+    def _count_daily(self, at: datetime, *, restart: bool) -> None:
         self._load_daily(at)
-        self._prune_daily(at)
+        self._daily_dirty = self._prune_daily(at) or self._daily_dirty
         day = _day_of(at)
         previous = self._daily.get(day)
         responses_5xx = 0 if previous is None else previous.responses_5xx
@@ -295,65 +329,105 @@ class RequestRollup:
         else:
             responses_5xx += 1
         self._daily[day] = DailyCount(day, responses_5xx, restarts)
-        self._rewrite_daily()
+        self._daily_dirty = True
+
+    def _flush_daily(self) -> None:
+        if not (self._daily_dirty or self._daily_compact):
+            return
+        try:
+            self._rewrite_daily()
+        except Exception:
+            self._failed("daily_write")
+
+    def _read_daily_rows(self, *, report: bool = False) -> dict[str, DailyCount]:
+        descriptor = os.open(self._daily_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > _MAX_DAILY_FILE:
+                raise OSError("daily rollup is not a bounded single-link regular file")
+            data = stream.read(_MAX_DAILY_FILE + 1)
+        if len(data) > _MAX_DAILY_FILE:
+            raise OSError("daily rollup file exceeds its size limit")
+        rows: dict[str, DailyCount] = {}
+        for raw in data.splitlines():
+            try:
+                row = _daily_row(raw)
+            except (TypeError, ValueError, OverflowError, RecursionError):
+                if report:
+                    self._daily_compact = True
+                    self._failed("daily_row")
+                continue
+            if report and row.day in rows:
+                self._daily_compact = True
+            rows[row.day] = row
+        return rows
 
     def _load_daily(self, at: datetime) -> None:
         if self._daily_loaded:
             return
         try:
-            descriptor = os.open(self._daily_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            rows = self._read_daily_rows(report=True)
         except FileNotFoundError:
             self._daily_loaded = True
             return
-        with os.fdopen(descriptor, "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if not S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise OSError("daily rollup is not a single-link regular file")
-            if info.st_size > _MAX_DAILY_FILE:
-                raise OSError("daily rollup file exceeds its size limit")
-            data = stream.read(_MAX_DAILY_FILE + 1)
-        if len(data) > _MAX_DAILY_FILE:
-            raise OSError("daily rollup file exceeds its size limit")
-        cutoff = _day_of(at - timedelta(days=RETENTION_DAYS))
-        for raw in data.splitlines():
-            try:
-                row = _daily_row(raw)
-            except (TypeError, ValueError, OverflowError, RecursionError):
+        cutoff = _day_of(at - timedelta(days=RETENTION_DAYS - 1))
+        for day, row in rows.items():
+            if day < cutoff:
                 self._daily_compact = True
-                self._failed("daily_row")
-                continue
-            if row.day < cutoff:
-                self._daily_compact = True
-                continue
-            if row.day in self._daily:
-                self._daily_compact = True
-            self._daily[row.day] = row
+            else:
+                self._daily[day] = row
+        self._daily_written = dict(self._daily)
         self._daily_loaded = True
 
     def _prune_daily(self, at: datetime) -> bool:
-        cutoff = _day_of(at - timedelta(days=RETENTION_DAYS))
+        cutoff = _day_of(at - timedelta(days=RETENTION_DAYS - 1))
         expired = [day for day in self._daily if day < cutoff]
         for day in expired:
             del self._daily[day]
         return bool(expired)
 
     def _rewrite_daily(self) -> None:
+        """Re-read under a sidecar flock and merge deltas (task 957)."""
         self._directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with NamedTemporaryFile(
-            dir=self._directory, prefix=".daily-rollup-", delete=False
-        ) as stream:
-            temporary = Path(stream.name)
+        lock_path = self._directory / (DAILY_ROLLUP_FILE_NAME + ".lock")
+        descriptor = os.open(lock_path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, FILE_MODE)
+        with os.fdopen(descriptor, "wb") as lock:
+            os.fchmod(lock.fileno(), FILE_MODE)
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             try:
-                stream.writelines(
-                    _daily_encode(row)
-                    for row in sorted(self._daily.values(), key=lambda item: item.day)
-                )
-                os.fchmod(stream.fileno(), FILE_MODE)
-                stream.close()
-                os.replace(temporary, self._daily_path)
+                try:
+                    on_disk = self._read_daily_rows()
+                except FileNotFoundError:
+                    on_disk = {}
+                cutoff = _day_of(self._clock() - timedelta(days=RETENTION_DAYS - 1))
+                merged: dict[str, DailyCount] = {}
+                for day in sorted(set(on_disk) | set(self._daily)):
+                    if day < cutoff:
+                        continue
+                    current = self._daily.get(day)
+                    if current is None:
+                        merged[day] = on_disk[day]
+                        continue
+                    merged[day] = _merged_daily(
+                        day, on_disk.get(day), self._daily_written.get(day), current
+                    )
+                with NamedTemporaryFile(
+                    dir=self._directory, prefix=".daily-rollup-", delete=False
+                ) as stream:
+                    temporary = Path(stream.name)
+                    try:
+                        stream.writelines(_daily_encode(merged[day]) for day in sorted(merged))
+                        os.fchmod(stream.fileno(), FILE_MODE)
+                        stream.close()
+                        os.replace(temporary, self._daily_path)
+                    finally:
+                        temporary.unlink(missing_ok=True)
+                self._daily = merged
+                self._daily_written = dict(merged)
+                self._daily_dirty = False
+                self._daily_compact = False
             finally:
-                temporary.unlink(missing_ok=True)
-        self._daily_compact = False
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
     def _load_once(self, at: datetime) -> None:
         if self._loaded:

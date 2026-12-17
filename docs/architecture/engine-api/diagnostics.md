@@ -32,5 +32,6 @@ Part of [Max architecture: engine and API](../engine-api.md).
   `day`, `responses_5xx` and `restarts` only; it keeps no request id, method, route, status,
   code or duration. A 5xx is one `request_answered` line with status 500-599. Each maxd start
   after taking the data-directory lock counts one restart, including a first start or a start
-  that then fails. Daily rows keep 30 days and follow the request rollup's failure accounting;
-  the request rollup worker updates them, never the HTTP response path.
+  that then fails. Daily rows keep exactly 30 UTC days, today included, with failure state
+  separate from the minute rollup; rewrites coalesce per drained queue and re-read under a sidecar
+  lock, so shared-log-dir writers keep both increments. An abrupt exit can lose a queued restart.
