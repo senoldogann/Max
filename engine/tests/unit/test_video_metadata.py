@@ -3,8 +3,11 @@
 Malformed or missing is no metadata, never a failed listing.
 """
 
+import logging
 import struct
 from pathlib import Path
+
+import pytest
 
 from maxd.attachments.video import VideoMetadata, probe_video
 
@@ -33,3 +36,12 @@ def test_probe_of_a_missing_or_malformed_file_is_no_metadata(tmp_path: Path) -> 
         path = tmp_path / name
         path.write_bytes(data)
         assert probe_video(path) == VideoMetadata(None, None, None)
+
+
+def test_an_unreadable_video_is_logged_not_dropped_silently(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Lead review of patch 2002: a missing file read as no metadata with no trace."""
+    with caplog.at_level(logging.WARNING, logger="maxd.attachments.video"):
+        assert probe_video(tmp_path / "gone.mp4") == VideoMetadata(None, None, None)
+    assert [record.message for record in caplog.records] == ["library_video_probe_failed"]

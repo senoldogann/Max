@@ -2,13 +2,18 @@
 
 Headers are walked by seeking (task 871), so an ``mdat`` of any size
 is skipped and only ``mvhd``/``tkhd`` payloads are read. Malformed,
-truncated or missing reads as no metadata, never a failed listing.
+truncated or missing reads as no metadata, never a failed listing; a
+file that cannot be read is logged as a warning, never dropped silently.
 """
 
+import logging
 import struct
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
+
+logger = logging.getLogger(__name__)
 
 _MAX_PAYLOAD = 1 << 20
 
@@ -25,7 +30,7 @@ class VideoMetadata:
 _NONE = VideoMetadata(None, None, None)
 
 
-def _boxes(handle: BinaryIO, start: int, end: int):
+def _boxes(handle: BinaryIO, start: int, end: int) -> Iterator[tuple[bytes, int, int]]:
     """Yield ``(kind, payload_start, payload_end)`` for boxes in a span."""
     offset = start
     while offset + 8 <= end:
@@ -83,8 +88,11 @@ def probe_video(path: Path) -> VideoMetadata:
             for kind, start, stop in _boxes(handle, 0, handle.seek(0, 2)):
                 if kind == b"moov":
                     return _moov(handle, start, stop)
-    except OSError:
-        pass
+    except OSError as error:
+        logger.warning(
+            "library_video_probe_failed",
+            extra={"attachment": path.name, "error": str(error)},
+        )
     return _NONE
 
 
