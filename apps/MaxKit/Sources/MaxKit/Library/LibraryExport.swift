@@ -149,6 +149,12 @@ var libraryExportUnavailableText: String {
 /// detail's preparer rechecks instead of acting on kept bytes.
 /// Refusal clears and closes the viewer and tells the detail;
 /// unavailable captions and stays. Chat viewers get nil.
+///
+/// Every presentation carries its own identity, and every action
+/// captures it at the tap and rechecks it after authorization and
+/// the fetch, before any effect or UI: an action started in a
+/// presentation that closed (and perhaps reopened) does nothing
+/// in the new one — no share sheet, no caption, no refusal close.
 @MainActor
 @Observable
 final class LibraryViewerExport {
@@ -161,7 +167,20 @@ final class LibraryViewerExport {
     #else
         @ObservationIgnored var shareAnchor: NSView?
     #endif
-    @ObservationIgnored private(set) var isGone = false
+    /// The live presentation's identity; nil while closed. The
+    /// first stands until the first disappear (task 923).
+    @ObservationIgnored private(set) var presentation: UUID? = UUID()
+    /// Disappeared behind its share sheet; next event tells.
+    @ObservationIgnored private var closedBehindShareSheet = false
+    /// Sheet dismissed first: a later disappear is real.
+    @ObservationIgnored private var sheetDismissedFirst = false
+
+    var isGone: Bool { presentation == nil }
+
+    /// True only for the presentation that is live now.
+    func isCurrent(_ action: UUID?) -> Bool {
+        action != nil && action == presentation
+    }
 
     init(exporter: LibraryExportPreparer, onRefused: @escaping () -> Void) {
         self.exporter = exporter
@@ -170,51 +189,111 @@ final class LibraryViewerExport {
 
     var isPreparing: Bool { exporter.isPreparing }
 
-    /// The viewer really closed (not a share presentation).
-    func viewerDisappeared() { isGone = true }
+    /// The viewer disappeared: no sheet up, or the sheet already
+    /// dismissed, is a real close and the identity dies.
+    func viewerDisappeared(shareSheetUp: Bool) {
+        if shareSheetUp, !sheetDismissedFirst {
+            closedBehindShareSheet = true
+        } else {
+            closedBehindShareSheet = false
+            sheetDismissedFirst = false
+            presentation = nil
+        }
+    }
 
-    /// The viewer (re)opened: exports live again, caption fresh.
-    func viewerAppeared() { isGone = false; caption = nil }
-
-    func clearCaption() { caption = nil }
-
-    /// Share tap: recheck, then present the staged file.
-    func share(clear: () -> Void, dismiss: () -> Void) async {
-        guard !isGone else { return }
+    /// The viewer (re)opened: returning from behind its sheet
+    /// keeps identity and caption; any other open is fresh.
+    func viewerAppeared() {
+        sheetDismissedFirst = false
+        if closedBehindShareSheet {
+            closedBehindShareSheet = false
+            return
+        }
+        presentation = UUID()
         caption = nil
-        guard case .staged(let url) = await recheck(clear: clear, dismiss: dismiss) else { return }
         #if os(iOS)
-            shareItem = LibraryShareItem(url: url)
-        #else
-            guard let shareAnchor else { return showCaption(libraryExportUnavailableText) }
-            NSSharingServicePicker(items: [url]).show(
-                relativeTo: shareAnchor.bounds, of: shareAnchor, preferredEdge: .minY)
+            shareItem = nil
         #endif
     }
 
-    /// Save's recheck: staged URL, or nil (already said so).
-    func prepareForSave(clear: () -> Void, dismiss: () -> Void) async -> URL? {
-        if case .staged(let url) = await recheck(clear: clear, dismiss: dismiss) {
+    /// The share sheet dismissed: if the viewer never came back
+    /// from behind it, that was a real close.
+    func shareSheetDismissed() {
+        if closedBehindShareSheet {
+            closedBehindShareSheet = false
+            presentation = nil
+        } else {
+            sheetDismissedFirst = true
+        }
+        #if os(iOS)
+            shareItem = nil
+        #endif
+    }
+
+    func clearCaption() { caption = nil }
+
+    /// Share tap with the identity captured at the tap (954);
+    /// video releases playback first, reloads after.
+    func share(presentation action: UUID?,
+               releasePlayback: () -> Void = {}, reload: () -> Void = {},
+               clear: () -> Void, dismiss: () -> Void) async {
+        guard isCurrent(action), !isPreparing else { return }
+        caption = nil
+        releasePlayback()
+        switch await recheck(action: action, clear: clear, dismiss: dismiss) {
+        case .staged(let url) where isCurrent(action):
+            sheetDismissedFirst = false
+            #if os(iOS)
+                shareItem = LibraryShareItem(url: url)
+            #else
+                guard let shareAnchor else {
+                    showCaption(libraryExportUnavailableText)
+                    return reload()
+                }
+                NSSharingServicePicker(items: [url]).show(
+                    relativeTo: shareAnchor.bounds, of: shareAnchor, preferredEdge: .minY)
+            #endif
+            if isCurrent(action) { reload() }
+        case .unavailable:
+            if isCurrent(action) { reload() }
+        case .staged, .refused:
+            break // Stale action, or the viewer is closing; no reload.
+        }
+    }
+
+    /// Save's recheck for the presentation that tapped Save:
+    /// staged URL, or nil (already said so, or no longer current).
+    func prepareForSave(
+        presentation action: UUID?, clear: () -> Void, dismiss: () -> Void
+    ) async -> URL? {
+        guard isCurrent(action) else { return nil }
+        if case .staged(let url) = await recheck(
+            action: action, clear: clear, dismiss: dismiss
+        ), isCurrent(action) {
             return url
         }
         return nil
     }
 
-    /// The recheck with its refusal/unavailable side effects.
-    private func recheck(clear: () -> Void, dismiss: () -> Void) async -> LibraryExportOutcome {
+    /// The recheck with its refusal/unavailable side effects,
+    /// applied only while the action's presentation is live.
+    private func recheck(
+        action: UUID?, clear: () -> Void, dismiss: () -> Void
+    ) async -> LibraryExportOutcome {
         let outcome = await exporter.prepare()
-        switch outcome {
-        case .staged(let url) where isGone:
-            discardStage(url)
+        guard isCurrent(action) else {
+            if case .staged(let url) = outcome { discardStage(url) }
             return .unavailable
+        }
+        switch outcome {
         case .refused:
             caption = nil
             clear()
             onRefused()
             dismiss()
-        case .unavailable where !isGone:
+        case .unavailable:
             showCaption(libraryExportUnavailableText)
-        default:
+        case .staged:
             break
         }
         return outcome

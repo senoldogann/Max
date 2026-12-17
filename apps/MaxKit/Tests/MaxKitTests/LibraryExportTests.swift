@@ -152,8 +152,9 @@ final class LibraryExportTests: XCTestCase {
         // Live Save: authorize first (no fetch yet), then save fresh.
         var order: [String] = []
         var saved: Data?
+        let saveTap = viewerExport.presentation
         let save = Task {
-            await self.photosSave(viewerExport, clear: clear, dismiss: dismiss, authorize: {
+            await self.photosSave(viewerExport, presentation: saveTap, clear: clear, dismiss: dismiss, authorize: {
                 order.append("authorize")
                 XCTAssertFalse(requests.hasArrived("GET /v1/attachments/\(Self.item.id)"),
                                "Save fetched before Photos authorization")
@@ -175,7 +176,8 @@ final class LibraryExportTests: XCTestCase {
         let staged = try XCTUnwrap(exporter.stagedURL)
         // Deleted while open, preview cached again: Share refuses.
         loader.storeThumbnail(try Self.preview(), key: "\(Self.item.id)@1024")
-        let share = Task { await viewerExport.share(clear: clear, dismiss: dismiss) }
+        let tap = viewerExport.presentation
+        let share = Task { await viewerExport.share(presentation: tap, clear: clear, dismiss: dismiss) }
         try await answer(requests, status: 404, body: #"{"detail":"not found"}"#)
         await share.value
         XCTAssertNil(viewerBytes, "refused Share kept the viewer's bytes")
@@ -185,7 +187,8 @@ final class LibraryExportTests: XCTestCase {
         XCTAssertTrue(loader.thumbnails.isEmpty, "the cached preview survived")
         XCTAssertEqual([refusals, dismissals], [1, 1])
         viewerBytes = Data("kept".utf8)
-        let resave = Task { await self.photosSave(viewerExport, clear: clear, dismiss: dismiss,
+        let resaveTap = viewerExport.presentation
+        let resave = Task { await self.photosSave(viewerExport, presentation: resaveTap, clear: clear, dismiss: dismiss,
             authorize: { true }, save: { _ in XCTFail("deleted item saved"); return false }) }
         try await answer(requests, status: 404, body: #"{"detail":"not found"}"#)
         let refusedOutcome = await resave.value
@@ -201,14 +204,179 @@ final class LibraryExportTests: XCTestCase {
     }
     /// MediaViewer's iOS library Save wiring (task 923).
     private func photosSave(
-        _ viewerExport: LibraryViewerExport, clear: @escaping () -> Void,
+        _ viewerExport: LibraryViewerExport, presentation: UUID?, clear: @escaping () -> Void,
         dismiss: @escaping () -> Void, authorize: @escaping () async -> Bool,
         save: @escaping (URL) async -> Bool
     ) async -> LibraryPhotosSaveOutcome {
-        await runLibraryPhotosSave(
-            authorize: authorize, isCurrent: { !viewerExport.isGone },
-            prepare: { await viewerExport.prepareForSave(clear: clear, dismiss: dismiss) },
+        return await runLibraryPhotosSave(
+            authorize: authorize,
+            isCurrent: { viewerExport.isCurrent(presentation) },
+            prepare: {
+                await viewerExport.prepareForSave(
+                    presentation: presentation, clear: clear, dismiss: dismiss)
+            },
             save: save)
+    }
+    /// Task 923: a viewer video shares through the recheck —
+    /// lease released first, live clip stages fresh, deleted
+    /// clip is refused and clears kept clip and poster.
+    func testAViewerVideoSharesFreshThenRefusesOnceDeleted() async throws {
+        let (loader, requests, host) = try makeLoader()
+        defer { HeldEngine.release(host: host) }
+        let lease = try await seedPlayingVideo(loader)
+        let exporter = LibraryExportPreparer(item: Self.videoItem, loader: loader)
+        guard case .unavailable = await exporter.prepare() else {
+            return XCTFail("an in-use clip exported without releasing playback")
+        }
+        let viewerExport = LibraryViewerExport(exporter: exporter) {}
+        let share = Task {
+            await viewerExport.share(
+                presentation: viewerExport.presentation,
+                releasePlayback: { lease.release() }, clear: {}, dismiss: {})
+        }
+        try await answer(requests, id: Self.videoItem.id, status: 200, body: "fresh-video")
+        await share.value
+        let staged = try XCTUnwrap(exporter.stagedURL)
+        XCTAssertEqual(try String(contentsOf: staged, encoding: .utf8), "fresh-video")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: lease.url.path),
+                       "the playing clip's file survived the recheck")
+        // The viewer reloads on the fresh clip; then it is deleted.
+        let reloaded = await loader.videoFile(id: Self.videoItem.id, name: Self.videoItem.name)
+        let playing = try XCTUnwrap(reloaded)
+        loader.storeThumbnail(try Self.preview(), key: "\(Self.videoItem.id)@poster")
+        var refused = false
+        let reshared = Task {
+            await viewerExport.share(
+                presentation: viewerExport.presentation,
+                releasePlayback: { playing.release() }, clear: {}, dismiss: { refused = true })
+        }
+        try await answer(
+            requests, id: Self.videoItem.id, status: 404, body: #"{"detail":"not found"}"#)
+        await reshared.value
+        XCTAssertTrue(refused, "a deleted video exported from the viewer")
+        XCTAssertNil(exporter.stagedURL)
+        XCTAssertNil(loader.videoCache[Self.videoItem.id], "the kept clip survived")
+        XCTAssertTrue(loader.thumbnails.isEmpty, "the poster survived")
+    }
+    /// Task 923 part 3 (dot's review of #1110): an action from a
+    /// presentation that closed and reopened does nothing in the
+    /// new one — a late refusal neither clears nor closes it, and
+    /// a late staged file is discarded, never presented or saved.
+    func testAStalePresentationsActionDoesNothingAfterReopen() async throws {
+        let (loader, requests, host) = try makeLoader()
+        defer { HeldEngine.release(host: host) }
+        let exporter = LibraryExportPreparer(item: Self.item, loader: loader)
+        var refusals = 0, dismissals = 0, clears = 0
+        let viewerExport = LibraryViewerExport(exporter: exporter) { refusals += 1 }
+        let clear = { clears += 1 }
+        let dismiss = { dismissals += 1 }
+        // Share in presentation A; close and reopen as B mid-fetch.
+        viewerExport.viewerAppeared()
+        let tap = viewerExport.presentation
+        let share = Task { await viewerExport.share(presentation: tap, clear: clear, dismiss: dismiss) }
+        let arrived = await requests.next("GET /v1/attachments/\(Self.item.id)")
+        let held = try XCTUnwrap(arrived)
+        viewerExport.viewerDisappeared(shareSheetUp: false)
+        viewerExport.viewerAppeared()
+        held.answer(status: 404, body: #"{"detail":"not found"}"#)
+        await share.value
+        XCTAssertEqual([refusals, dismissals, clears], [0, 0, 0],
+                       "a stale refusal acted on the reopened viewer")
+        XCTAssertNil(viewerExport.caption)
+        // Save in presentation B; close and reopen as C mid-fetch.
+        let presentation = viewerExport.presentation
+        let save = Task {
+            await viewerExport.prepareForSave(
+                presentation: presentation, clear: clear, dismiss: dismiss)
+        }
+        let arrivedAgain = await requests.next("GET /v1/attachments/\(Self.item.id)")
+        let heldAgain = try XCTUnwrap(arrivedAgain)
+        viewerExport.viewerDisappeared(shareSheetUp: false)
+        viewerExport.viewerAppeared()
+        heldAgain.answer(status: 200, body: "fresh")
+        let staged = await save.value
+        XCTAssertNil(staged, "a stale save staged into the reopened viewer")
+        XCTAssertNil(exporter.stagedURL, "the stale stage was kept")
+        XCTAssertEqual([refusals, dismissals, clears], [0, 0, 0])
+        XCTAssertNil(viewerExport.caption)
+    }
+    /// Task 954: tap identity survives close/reopen timing; a
+    /// momentary cover keeps it, a real close behind the sheet
+    /// kills it, Share works again, old callbacks stay inert.
+    func testTapIdentityAndShareSheetDismissal() async throws {
+        let (loader, requests, host) = try makeLoader()
+        defer { HeldEngine.release(host: host) }
+        let exporter = LibraryExportPreparer(item: Self.item, loader: loader)
+        var refusals = 0, dismissals = 0, reloads = 0
+        let viewerExport = LibraryViewerExport(exporter: exporter) { refusals += 1 }
+        let clear = {}
+        let dismiss = { dismissals += 1 }
+        // Tap, then close and reopen before the task starts.
+        viewerExport.viewerAppeared()
+        let staleTap = viewerExport.presentation
+        viewerExport.viewerDisappeared(shareSheetUp: false)
+        viewerExport.viewerAppeared()
+        await viewerExport.share(
+            presentation: staleTap, reload: { reloads += 1 }, clear: clear, dismiss: dismiss)
+        XCTAssertFalse(requests.hasArrived("GET /v1/attachments/\(Self.item.id)"),
+                       "a tap from a closed presentation fetched")
+        XCTAssertEqual([refusals, dismissals, reloads], [0, 0, 0])
+        // Live share; sheet covers it a moment, viewer returns.
+        let live = viewerExport.presentation
+        let share = Task {
+            await viewerExport.share(presentation: live, clear: clear, dismiss: dismiss)
+        }
+        try await answer(requests, status: 200, body: "one")
+        await share.value
+        XCTAssertNotNil(exporter.stagedURL)
+        viewerExport.viewerDisappeared(shareSheetUp: true)
+        viewerExport.viewerAppeared()
+        XCTAssertEqual(viewerExport.presentation, live, "momentary cover minted a new identity")
+        viewerExport.shareSheetDismissed()
+        XCTAssertEqual(viewerExport.presentation, live)
+        // Really closed behind the sheet: identity dies.
+        viewerExport.viewerDisappeared(shareSheetUp: true)
+        viewerExport.shareSheetDismissed()
+        XCTAssertNil(viewerExport.presentation, "real close behind sheet kept identity")
+        viewerExport.viewerAppeared()
+        let reopened = viewerExport.presentation
+        XCTAssertNotNil(reopened)
+        XCTAssertNotEqual(reopened, live)
+        // Old callback inert; Share again stages fresh bytes.
+        await viewerExport.share(
+            presentation: live, reload: { reloads += 1 }, clear: clear, dismiss: dismiss)
+        XCTAssertFalse(requests.hasArrived("GET /v1/attachments/\(Self.item.id)"),
+                       "an old callback fetched in the reopened viewer")
+        XCTAssertEqual([refusals, dismissals, reloads], [0, 0, 0])
+        let reshared = Task {
+            await viewerExport.share(presentation: reopened, clear: clear, dismiss: dismiss)
+        }
+        try await answer(requests, status: 200, body: "two")
+        await reshared.value
+        let staged = try XCTUnwrap(exporter.stagedURL)
+        XCTAssertEqual(try String(contentsOf: staged, encoding: .utf8), "two")
+        exporter.discard()
+        // Reverse order: dismissal before disappear is still a
+        // real close; no stuck flag on reopen.
+        viewerExport.viewerDisappeared(shareSheetUp: true)
+        viewerExport.viewerAppeared()
+        let beforeReverse = viewerExport.presentation
+        viewerExport.shareSheetDismissed()
+        viewerExport.viewerDisappeared(shareSheetUp: true)
+        XCTAssertNil(viewerExport.presentation, "reverse-order dismissal kept identity")
+        viewerExport.viewerAppeared()
+        XCTAssertNotEqual(viewerExport.presentation, beforeReverse)
+    }
+    /// A kept clip leased to a playing viewer.
+    private func seedPlayingVideo(_ loader: AttachmentLoader) async throws -> VideoFileLease {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + ".mp4")
+        try Data("kept-video".utf8).write(to: url)
+        loader.videoCache[Self.videoItem.id] = CachedVideoFile(url: url, byteSize: 10)
+        loader.videoCacheOrder.append(Self.videoItem.id)
+        loader.videoCacheByteCount += 10
+        let leased = await loader.videoFile(id: Self.videoItem.id, name: Self.videoItem.name)
+        return try XCTUnwrap(leased)
     }
     private func makeLoader() throws
         -> (loader: AttachmentLoader, requests: HeldRequests, host: String) {
@@ -228,7 +396,11 @@ final class LibraryExportTests: XCTestCase {
     }
     private func answer(_ requests: HeldRequests,
                         status: Int, body: String) async throws {
-        let key = "GET /v1/attachments/\(Self.item.id)"
+        try await answer(requests, id: Self.item.id, status: status, body: body)
+    }
+    private func answer(_ requests: HeldRequests, id: String,
+                        status: Int, body: String) async throws {
+        let key = "GET /v1/attachments/\(id)"
         guard let request = await requests.next(key) else {
             XCTFail("no \(key) arrived")
             throw ExportTestFailure.missingRequest
@@ -243,6 +415,13 @@ final class LibraryExportTests: XCTestCase {
             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         return try XCTUnwrap(context.makeImage())
     }
+    /// A UUID, as the engine issues: the video download refuses any
+    /// other id before it sends a request.
+    private static let videoItem = LibraryEntry(
+        id: "6f1c2d3e-0000-4000-8000-000000000001", kind: .media, source: .you, name: "clip.mp4",
+        contentType: "video/mp4", size: 10,
+        createdAt: Date(timeIntervalSince1970: 0), conversationID: "chat-1"
+    )
     private static let item = LibraryEntry(
         id: "att-1", kind: .file, source: .you, name: "one.txt",
         contentType: "text/plain", size: 4,

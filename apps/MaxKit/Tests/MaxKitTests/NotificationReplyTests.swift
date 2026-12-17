@@ -354,6 +354,129 @@ final class NotificationReplyTests: XCTestCase {
         XCTAssertEqual(again, failed)
     }
 
+    /// Task 936: failed entries live outside the dispatch folder, so
+    /// the pre-930 reader (fixture below, stable-20261216), which
+    /// ignores `failedAt`, never auto-sends or expires them; a waiting
+    /// control entry still goes out through it (fake delivery).
+    func testAFailedReplyIsNeverDispatchedByTheOldReader() throws {
+        let now = Date()
+        let fresh = QueuedNotificationReply(conversationID: "c1", text: "refused", queuedAt: now)
+        let stale = QueuedNotificationReply(conversationID: "c1", text: "expired",
+            queuedAt: now.addingTimeInterval(-NotificationReplyQueue.lifetime - 60))
+        let waiting = QueuedNotificationReply(conversationID: "c1", text: "waiting", queuedAt: now)
+        for entry in [fresh, stale, waiting] { try queue.enqueue(entry) }
+        queue.markFailed(messageID: fresh.messageID, at: now)
+        queue.markFailed(messageID: stale.messageID, at: now)
+        // A 930 build's leftover: failed entry still in the queue folder.
+        let leftover = QueuedNotificationReply(conversationID: "gone", text: "leftover",
+            queuedAt: now, failedAt: now)
+        try JSONEncoder().encode(leftover).write(to: queue.store.url(for: leftover.messageID))
+        XCTAssertEqual(Set(queue.failed().map(\.text)), ["refused", "expired", "leftover"])
+        var sent: [String] = []
+        OldReplyDispatcher(directory: directory).dispatch(now: now) { sent.append($0.text) }
+        XCTAssertEqual(sent, ["waiting"])
+        XCTAssertEqual(Set(queue.failed().map(\.text)), ["refused", "expired", "leftover"])
+    }
+
+    /// Task 936: crash mid-move; reconcile keeps the newer stamp.
+    func testReconcileKeepsTheNewerCopy() throws {
+        let now = Date()
+        let entry = QueuedNotificationReply(conversationID: "c1", text: "both", queuedAt: now)
+        try queue.enqueue(entry)
+        queue.markFailed(messageID: entry.messageID, at: now.addingTimeInterval(10))
+        try queue.store.save(entry)  // crash before the queue copy went
+        XCTAssertEqual(queue.pending(now: now), [])
+        XCTAssertEqual(queue.failed().map(\.messageID), [entry.messageID])
+        var retried = entry
+        retried.queuedAt = now.addingTimeInterval(20)
+        try queue.store.save(retried)  // crash before the failed copy went
+        XCTAssertEqual(queue.pending(now: now).map(\.messageID), [entry.messageID])
+        XCTAssertEqual(queue.failed(), [])
+    }
+
+    /// Task 936: one claim; a racing drain sends nothing.
+    func testOneClaimStopsARacingDrain() async throws {
+        let entry = QueuedNotificationReply(conversationID: "c1", text: "once")
+        try queue.enqueue(entry)
+        let token = try XCTUnwrap(queue.claim(messageID: entry.messageID))
+        XCTAssertNil(queue.claim(messageID: entry.messageID))
+        let sends = SendRecorder()
+        await sender.drain(queue: queue) { sends.ids.append($0.messageID) }
+        XCTAssertEqual(sends.ids, [])
+        queue.releaseClaim(messageID: entry.messageID, token: token)
+        await sender.drain(queue: queue) { sends.ids.append($0.messageID) }
+        XCTAssertEqual(sends.ids, [entry.messageID])
+    }
+
+    /// Task 955: markFailed hides by rename first, stamps after.
+    /// Interrupted after the rename, the old reader (fixture below)
+    /// sends only the waiting control; the unstamped entry in
+    /// `failed/` still reads failed, and the stamp step that
+    /// follows changes nothing for the old reader either.
+    func testAnInterruptedMarkFailedIsInvisibleToTheOldReader() throws {
+        let now = Date()
+        let refused = QueuedNotificationReply(conversationID: "c1", text: "refused", queuedAt: now)
+        let waiting = QueuedNotificationReply(conversationID: "c1", text: "waiting", queuedAt: now)
+        for entry in [refused, waiting] { try queue.enqueue(entry) }
+        // Step 1 alone, as a crash between the steps leaves it.
+        XCTAssertTrue(queue.store.moveToFailed(messageID: refused.messageID))
+        XCTAssertEqual(queue.failed().map(\.text), ["refused"])
+        XCTAssertNil(queue.failed().first?.failedAt)
+        XCTAssertEqual(queue.pending(now: now).map(\.text), ["waiting"])
+        var sent: [String] = []
+        OldReplyDispatcher(directory: directory).dispatch(now: now) { sent.append($0.text) }
+        XCTAssertEqual(sent, ["waiting"])
+        // Step 2: the rewrite stamps failedAt inside `failed/`.
+        var stamped = refused
+        stamped.failedAt = now
+        try queue.store.save(stamped)
+        OldReplyDispatcher(directory: directory).dispatch(now: now) { sent.append($0.text) }
+        XCTAssertEqual(sent, ["waiting"])
+        XCTAssertEqual(queue.failed(), [stamped])
+    }
+
+    /// Task 955: two drains race on one entry and the first finishes
+    /// between the second's load and its claim. The second's claim
+    /// re-reads, finds the entry gone (or changed), and skips:
+    /// exactly one send, and no claim left behind.
+    func testAClaimOnStaleBytesSendsNothing() async throws {
+        let entry = QueuedNotificationReply(conversationID: "c1", text: "once")
+        try queue.enqueue(entry)
+        let snapshot = try XCTUnwrap(queue.pending().first)
+        let sends = SendRecorder()
+        await sender.drain(queue: queue) { sends.ids.append($0.messageID) }
+        XCTAssertEqual(sends.ids, [entry.messageID])
+        XCTAssertNil(queue.claimWaiting(snapshot))
+        XCTAssertNotNil(queue.claim(messageID: entry.messageID))
+        // Changed under the snapshot: also skipped, entry kept.
+        let changed = QueuedNotificationReply(conversationID: "c1", text: "before")
+        try queue.enqueue(changed)
+        let stale = try XCTUnwrap(queue.pending().first)
+        try queue.store.save(QueuedNotificationReply(
+            conversationID: "c1", text: "after", messageID: changed.messageID,
+            queuedAt: changed.queuedAt))
+        XCTAssertNil(queue.claimWaiting(stale))
+        XCTAssertEqual(queue.pending().map(\.text), ["after"])
+    }
+
+    /// Task 955: release removes only its own claim. After a
+    /// takeover past ten minutes, the old holder's release leaves
+    /// the new claim standing; the new holder's release frees it.
+    func testReleaseRemovesOnlyItsOwnClaim() throws {
+        let entry = QueuedNotificationReply(conversationID: "c1", text: "once")
+        try queue.enqueue(entry)
+        let first = try XCTUnwrap(queue.claim(messageID: entry.messageID))
+        let claimFile = directory.appendingPathComponent("claims/\(entry.messageID.uuidString).claim")
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-601)], ofItemAtPath: claimFile.path)
+        let second = try XCTUnwrap(queue.claim(messageID: entry.messageID))
+        XCTAssertNotEqual(first, second)
+        queue.releaseClaim(messageID: entry.messageID, token: first)
+        XCTAssertNil(queue.claim(messageID: entry.messageID))
+        queue.releaseClaim(messageID: entry.messageID, token: second)
+        XCTAssertNotNil(queue.claim(messageID: entry.messageID))
+    }
+
     /// A reply is idempotent on its message id, so only an answer that says
     /// maxd refused it drops the owner's words.
     func testOnlyARefusalDropsTheAnswer() {
@@ -410,4 +533,38 @@ final class SendRecorder {
     var ids: [UUID] = []
     var texts: [String] = []
     var entries: [QueuedNotificationReply?] = []
+}
+
+/// Pre-930 reader/dispatcher from stable-20261216 (fab58a95): no
+/// `failedAt`, expiry-only filter, expired removed, rest sent; fake.
+private struct OldReplyDispatcher {
+    struct Entry: Codable {
+        let conversationID: String
+        let text: String
+        let messageID: UUID
+        let queuedAt: Date
+        let localOrigin: String?
+    }
+    let directory: URL
+    func load() -> [Entry] {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil)) ?? []
+        return files.compactMap { file in
+            guard file.pathExtension == "json",
+                let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
+                let data = try? Data(contentsOf: file),
+                let entry = try? JSONDecoder().decode(Entry.self, from: data),
+                entry.messageID == id
+            else { return nil }
+            return entry
+        }.sorted { ($0.queuedAt, $0.messageID.uuidString) < ($1.queuedAt, $1.messageID.uuidString) }
+    }
+    func dispatch(now: Date, send: (Entry) -> Void) {
+        for entry in load() {
+            let file = directory.appendingPathComponent(entry.messageID.uuidString)
+                .appendingPathExtension("json")
+            if abs(now.timeIntervalSince(entry.queuedAt)) <= 24 * 60 * 60 { send(entry) }
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
 }

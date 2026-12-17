@@ -24,7 +24,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from maxd.diagnostics.lines import LINES, DiagnosticsLine
+from maxd.diagnostics.lines import LINES, DiagnosticsLine, RequestAnswered
+from maxd.diagnostics.request_rollup import RequestRollup
 
 if TYPE_CHECKING:
     from maxd.diagnostics.sources import SourceFile
@@ -70,11 +71,17 @@ class DiagnosticsSink:
         # terminal writes run under ``asyncio.to_thread``), so one write at a
         # time: two writers must not both rotate a full file.
         self._lock = threading.Lock()
+        self._requests = RequestRollup(directory, clock)
+
+    @property
+    def request_rollup(self) -> RequestRollup:
+        """The per-minute rollup of ``request_answered`` lines."""
+        return self._requests
 
     @property
     def failures(self) -> int:
-        """How many lines never reached the file: failed writes and lines never built."""
-        return self._failed_writes + self._unbuilt_lines
+        """Raw sink failures and missed rollup observations."""
+        return self._failed_writes + self._unbuilt_lines + self._requests.failures
 
     @property
     def failed_writes(self) -> int:
@@ -91,6 +98,10 @@ class DiagnosticsSink:
         """
         return self._unbuilt_lines
 
+    def record_restart(self) -> None:
+        """Queue one engine restart for the daily rollup; never raises."""
+        self._requests.record_restart(self._clock())
+
     @contextmanager
     def open_snapshot(self) -> Generator[tuple[SourceFile, ...]]:
         """Pin the source prefix under the write lock; never hold it while reading."""
@@ -105,7 +116,8 @@ class DiagnosticsSink:
         """Append ``line`` with its ``at`` and ``kind``; a failure is counted, never raised."""
         if not is_sink_line(line):
             raise TypeError("The sink writes its own line kinds only.")
-        data = self._render(line)
+        now = self._clock()
+        data = self._render(line, now)
         with self._lock:
             try:
                 self._append(data)
@@ -113,16 +125,18 @@ class DiagnosticsSink:
                 self._count(error)
                 return
             self._recover()
+        if isinstance(line, RequestAnswered):
+            self._requests.offer(line, now)
 
     def count_unwritten(self) -> None:
         """Count one line its caller could not build, so there is nothing to write."""
         with self._lock:
             self._unbuilt_lines += 1
 
-    def _render(self, line: DiagnosticsLine) -> bytes:
+    def _render(self, line: DiagnosticsLine, now: datetime) -> bytes:
         """One line: ``at``, ``kind``, then the line's own fields."""
         payload: dict[str, object] = {
-            "at": self._clock().astimezone(UTC).isoformat(),
+            "at": now.astimezone(UTC).isoformat(),
             "kind": line_kind(line),
             **asdict(line),
         }

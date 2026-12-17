@@ -88,6 +88,22 @@ extension ChatScreen {
                     .offset(y: -(ComposerMascotCompanion.height - 6))
                 }
             }
+            // Failed replies whose chat is not open (task 936), e.g.
+            // deleted (terminal 404): copy or dismiss here, never sent
+            // into this or another chat.
+            ForEach(session.orphanedFailedReplies, id: \.messageID) { reply in
+                HStack(spacing: 8) {
+                    Text(localized("Not sent", table: "Chat")).lineLimit(1)
+                    Text(reply.text).lineLimit(1).truncationMode(.tail)
+                    Spacer()
+                    MaxStateButton(action: MaxStateAction(
+                        title: localized("Copy text", table: "Chat"), isRunning: false,
+                        perform: { copyToClipboard(reply.text) }))
+                    MaxStateButton(action: MaxStateAction(
+                        title: localized("Dismiss", table: "ShareMessages"), isRunning: false,
+                        perform: { session.dismissNotificationReply(reply.messageID) }))
+                }
+            }
             dictationStatus
             readOnlyStatus
         }
