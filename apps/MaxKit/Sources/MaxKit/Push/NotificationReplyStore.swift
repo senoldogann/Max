@@ -180,26 +180,54 @@ public struct NotificationReplyStore: Sendable {
         claimsDirectory.appendingPathComponent(messageID.uuidString).appendingPathExtension("claim")
     }
 
-    /// Single claim every dispatch takes first (task 936): one
-    /// `O_EXCL` file across processes; >10 min old means crashed.
-    func claim(messageID: UUID, now: Date = Date()) -> Bool {
+    /// Hiding step of `markFailed` (task 955): one `rename(2)` takes
+    /// the entry out of the old reader's folder, so no crash point
+    /// leaves a waiting copy beside the failed one. The rewrite that
+    /// stamps `failedAt` happens after, inside `failed/`.
+    func moveToFailed(messageID: UUID) -> Bool {
         try? FileManager.default.createDirectory(
-            at: claimsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let file = claimURL(for: messageID)
-        for _ in 0..<2 {
-            let fd = open(file.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
-            if fd >= 0 { close(fd); return true }
-            guard errno == EEXIST,
-                let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?
-                    .contentModificationDate,
-                now.timeIntervalSince(modified) > 600
-            else { return false }
-            try? FileManager.default.removeItem(at: file)
+            at: failedDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        if rename(url(for: messageID).path, failedURL(for: messageID).path) == 0 { return true }
+        if errno != ENOENT {
+            storeLogger.error("a notification reply could not be moved to failed: errno \(errno, privacy: .public)")
         }
         return false
     }
 
-    func releaseClaim(messageID: UUID) { removeFile(claimURL(for: messageID)) }
+    /// Single claim every dispatch takes first (task 936): one
+    /// `O_EXCL` file across processes; >10 min old means crashed.
+    /// The file holds a per-claim token (task 955), so a release
+    /// after a takeover cannot delete the new holder's claim.
+    func claim(messageID: UUID, now: Date = Date()) -> String? {
+        try? FileManager.default.createDirectory(
+            at: claimsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let file = claimURL(for: messageID)
+        let token = UUID().uuidString
+        for _ in 0..<2 {
+            let fd = open(file.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
+            if fd >= 0 {
+                let written = token.withCString { write(fd, $0, token.utf8.count) }
+                close(fd)
+                if written == token.utf8.count { return token }
+                removeFile(file)
+                return nil
+            }
+            guard errno == EEXIST,
+                let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate,
+                now.timeIntervalSince(modified) > 600
+            else { return nil }
+            try? FileManager.default.removeItem(at: file)
+        }
+        return nil
+    }
+
+    /// Removes the claim only when it still holds this token.
+    func releaseClaim(messageID: UUID, token: String) {
+        let file = claimURL(for: messageID)
+        guard (try? String(contentsOf: file, encoding: .utf8)) == token else { return }
+        removeFile(file)
+    }
 
     func url(for messageID: UUID) -> URL {
         directory.appendingPathComponent(messageID.uuidString).appendingPathExtension("json")
@@ -258,8 +286,11 @@ public struct NotificationReplyQueue: Sendable {
         return store.loadFailed()
     }
 
-    /// Reconcile (task 936): crash mid-move leaves both copies, newer
-    /// stamp wins; also moves 930 leftovers out of the queue folder.
+    /// Reconcile (task 936): both copies on disk, newer stamp wins;
+    /// also moves 930 leftovers out of the queue folder. An entry in
+    /// `failed/` is failed even without `failedAt` (task 955: the
+    /// rename landed, the stamp did not), stamped no later than its
+    /// queueing for the comparison, so a later requeue still wins.
     private func reconcile() {
         let failed = store.loadFailed()
         for entry in store.load() {
@@ -269,27 +300,37 @@ public struct NotificationReplyQueue: Sendable {
                 }
                 continue
             }
-            if entry.failedAt == nil, let failedAt = copy.failedAt, entry.queuedAt > failedAt {
+            if entry.failedAt == nil, entry.queuedAt > (copy.failedAt ?? copy.queuedAt) {
                 store.removeFailed(messageID: entry.messageID)
             } else { store.removeQueued(messageID: entry.messageID) }
         }
     }
 
-    /// Marks failed, crash-safe (task 936): copy first, remove after.
+    /// Marks failed (task 955): rename into `failed/` first, the
+    /// single step that hides it from an old reader, then rewrite
+    /// it there with `failedAt`. A crash between the steps leaves a
+    /// failed entry without the stamp, which reconcile still keeps
+    /// failed; the next mark stamps it.
     @discardableResult
     public func markFailed(messageID: UUID, at now: Date = Date()) -> QueuedNotificationReply? {
-        if let entry = store.loadFailed().first(where: { $0.messageID == messageID }) { return entry }
-        guard var entry = store.load().first(where: { $0.messageID == messageID }) else { return nil }
+        if var entry = store.loadFailed().first(where: { $0.messageID == messageID }) {
+            if entry.failedAt == nil { entry.failedAt = now; try? store.save(entry) }
+            return entry
+        }
+        guard var entry = store.load().first(where: { $0.messageID == messageID }),
+            store.moveToFailed(messageID: messageID)
+        else { return nil }
         entry.failedAt = now
         do { try store.save(entry) } catch {
-            storeLogger.error("a notification reply could not be marked failed: \(error.localizedDescription, privacy: .public)")
-            return nil
+            // Already hidden in `failed/`; only the stamp is missing.
+            storeLogger.error("a notification reply could not be stamped failed: \(error.localizedDescription, privacy: .public)")
         }
-        store.removeQueued(messageID: messageID)
         return entry
     }
 
-    /// Back among the waiting, stamped now; same crash-safe move.
+    /// Back among the waiting, stamped now (task 955): the waiting
+    /// copy is written first, the failed one removed after; a
+    /// duplicate there only resends what the owner asked to retry.
     @discardableResult
     public func requeue(messageID: UUID, at now: Date = Date()) -> QueuedNotificationReply? {
         guard var entry = store.loadFailed().first(where: { $0.messageID == messageID }) else { return nil }
@@ -302,8 +343,23 @@ public struct NotificationReplyQueue: Sendable {
         return entry
     }
 
-    public func claim(messageID: UUID) -> Bool { store.claim(messageID: messageID) }
-    public func releaseClaim(messageID: UUID) { store.releaseClaim(messageID: messageID) }
+    public func claim(messageID: UUID) -> String? { store.claim(messageID: messageID) }
+    public func releaseClaim(messageID: UUID, token: String) {
+        store.releaseClaim(messageID: messageID, token: token)
+    }
+
+    /// Claim plus re-read (task 955): the snapshot a drain loaded
+    /// before claiming may be stale bytes by the time the claim
+    /// lands — the first sender sent and removed the entry, or it
+    /// changed. Gone or changed releases the claim and skips.
+    public func claimWaiting(_ reply: QueuedNotificationReply) -> String? {
+        guard let token = store.claim(messageID: reply.messageID) else { return nil }
+        guard store.load().first(where: { $0.messageID == reply.messageID }) == reply else {
+            store.releaseClaim(messageID: reply.messageID, token: token)
+            return nil
+        }
+        return token
+    }
 
     /// Stores a reply and, past the cap, takes the oldest out. Returns the
     /// entries the cap pushed out, so the caller tells the owner.
