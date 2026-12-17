@@ -20,7 +20,7 @@ import SwiftUI
 struct LibraryDetail: View {
     let item: LibraryEntry
     let loader: AttachmentLoader
-    let onOpenConversation: (String) -> Void
+    let onOpenConversation: (LibraryChatTarget) -> Void
     let onExportRefused: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -46,7 +46,7 @@ struct LibraryDetail: View {
 
     init(
         item: LibraryEntry, loader: AttachmentLoader,
-        onOpenConversation: @escaping (String) -> Void,
+        onOpenConversation: @escaping (LibraryChatTarget) -> Void,
         onExportRefused: @escaping () -> Void
     ) {
         self.item = item
@@ -172,15 +172,15 @@ struct LibraryDetail: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            if let conversationID = item.conversationID {
+            if let target = item.chatTarget {
                 Button {
-                    onOpenConversation(conversationID)
+                    onOpenConversation(target)
                     dismiss()
                 } label: {
                     actionLabel(icon: .chat, title: localized("Go to chat", table: "Library"))
                 }
                 .buttonStyle(MaxPrimaryCapsuleStyle())
-                .accessibilityIdentifier("library-detail-go-chat")
+                .accessibilityIdentifier("library-detail-open-chat")
             }
             HStack(spacing: 10) {
                 shareButton

@@ -55,7 +55,7 @@ private struct DrawerViewPreview: View {
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
         segment: .constant(.activity),
-        onOpenConversation: { _ in },
+        onOpenConversation: { _, _ in },
         unavailableButton: nil,
         onVisibleSegment: { _ in }
     )
@@ -66,7 +66,7 @@ private struct DrawerViewPreview: View {
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         chatSession: nil,
         segment: .constant(.activity),
-        onOpenConversation: { _ in },
+        onOpenConversation: { _, _ in },
         unavailableButton: nil,
         onVisibleSegment: { _ in }
     )

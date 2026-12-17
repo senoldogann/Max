@@ -78,6 +78,7 @@ enum E2EHarness {
         static let libraryDetailSave = "library-detail-save-photos"
         static let libraryDetailShowFinder = "library-detail-show-finder"
         static let libraryDetailClose = "library-detail-close"
+        static let libraryDetailOpenChat = "library-detail-open-chat"
         /// Replying to a message (MaxKit `ReplyChip`, `ReplyQuoteView`,
         /// `ChatScreen`): the chip and its clear button, the quote
         /// inset in the sent bubble, the menu's Reply item, and the

@@ -44,7 +44,9 @@ struct MacInspector: View {
     let highlightedApprovalID: String?
     let onClose: () -> Void
     let onOpenApproval: (String) -> Void
-    let onOpenConversation: (String) -> Void
+    /// Conversation id, and the library target when a library
+    /// item named it (tasks 914, 951); nil for any other open.
+    let onOpenConversation: (String, LibraryChatTarget?) -> Void
     let onOpenSchedules: () -> Void
     /// Where "Expand" hands the streams for the separate viewer window.
     let viewerState: LiveViewerWindowState
@@ -149,7 +151,7 @@ struct MacInspector: View {
                 activitySession: activitySession,
                 schedulesSession: schedulesSession,
                 onOpenApproval: onOpenApproval,
-                onOpenConversation: onOpenConversation,
+                onOpenConversation: { onOpenConversation($0, nil) },
                 onOpenSchedules: onOpenSchedules
             )
         case .approvals:
@@ -170,7 +172,9 @@ struct MacInspector: View {
             }
         case .library:
             if let librarySession {
-                LibraryScreen(session: librarySession, onOpenConversation: onOpenConversation)
+                LibraryScreen(session: librarySession) { target in
+                    onOpenConversation(target.conversationID, target)
+                }
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

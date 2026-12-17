@@ -170,7 +170,11 @@ enum AttachmentFlow {
         #else
             let secondAction = E2EHarness.ID.libraryDetailSave
         #endif
-        for identifier in [E2EHarness.ID.libraryDetailShare, secondAction] {
+        // The seeded photo came from a chat, so "Go to chat"
+        // (task 914) stands in the same bar.
+        for identifier in [
+            E2EHarness.ID.libraryDetailOpenChat, E2EHarness.ID.libraryDetailShare, secondAction,
+        ] {
             let action = E2EHarness.element(identifier, in: app)
             // Wait out the sheet's presentation, then the action
             // must be hittable as it stands: no second tap, no
