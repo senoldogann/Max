@@ -83,7 +83,7 @@ class DesktopService:
         self._base: LookBase | None = None
         self._epoch = 0
         self._closed = False
-        self._runner = StepRunner(self._call, driver, self.invalidate, self._expandable.clear)
+        self._runner = StepRunner(self._call, driver, self.invalidate, self._clear_expandable)
 
     @property
     def epoch(self) -> int:
@@ -125,6 +125,11 @@ class DesktopService:
         # Copy the caller's context so step timing reaches the worker's settle wait.
         context = copy_context()
         return await asyncio.get_running_loop().run_in_executor(self._worker, context.run, call)
+
+    def _clear_expandable(self) -> None:
+        # Looked up on each call: a look replaces the set, so a bound
+        # ``self._expandable.clear`` taken at construction would clear a stale one.
+        self._expandable.clear()
 
     def invalidate(self) -> None:
         self._epoch += 1
