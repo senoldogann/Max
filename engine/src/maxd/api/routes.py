@@ -145,6 +145,8 @@ VERSION_FEATURES: tuple[str, ...] = (
     # the Mac app asks for the other kinds only when this is listed.
     "permission_request_all",
     "library",
+    # ``library_metadata``: items carry title/size/duration (871).
+    "library_metadata",
     # ``library_thumbnails``: ``GET /v1/attachments/{id}/thumbnail``
     # serves a downscaled JPEG; the library grid asks only when this
     # name is listed and reads the original otherwise (task 871).
@@ -404,7 +406,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     _hooks,
     _activity,
     lambda w: register_feed(w.protected, w.parts.launcher),
-    lambda w: register_library(w.protected, w.settings.database_path),
+    lambda w: register_library(w.protected, w.settings.database_path, w.settings.attachments_dir),
     lambda w: register_needs_you(w.protected, w.settings.database_path),
     lambda w: register_ideas(
         w.protected, w.parts.ideas, w.parts.schedules, w.parts.schedules_changed

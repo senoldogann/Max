@@ -36,6 +36,18 @@ extension LibraryEntry {
         return [type, size, whoText, time].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    /// The detail's metadata row (task 871); empty, no row shows.
+    var metadataText: String {
+        var parts: [String] = []
+        if let width, let height { parts.append("\(width) × \(height)") }
+        if let durationSeconds {
+            let total = Int(durationSeconds.rounded())
+            parts.append(String(format: "%d:%02d", total / 60, total % 60))
+        }
+        if let chatTitle, !chatTitle.isEmpty { parts.append(chatTitle) }
+        return parts.joined(separator: " · ")
+    }
+
     /// Who sent it, as the row caption and the grid pill name it;
     /// empty for a source this build does not know.
     var whoText: String {

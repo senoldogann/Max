@@ -658,6 +658,8 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// The library listing: `GET /v1/library`, the files the owner sent
     /// and Max wrote, behind the Library tab (task 572).
     case library = "library"
+    /// Library items carry title/size/duration (task 871).
+    case libraryMetadata = "library_metadata"
     /// A library picture's downscaled thumbnail:
     /// `GET /v1/attachments/{id}/thumbnail`. The grid asks only when
     /// this name is listed and reads the original otherwise, so an
