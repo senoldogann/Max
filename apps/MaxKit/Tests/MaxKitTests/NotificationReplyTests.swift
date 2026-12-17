@@ -106,6 +106,66 @@ final class NotificationReplyTests: XCTestCase {
         XCTAssertEqual(dropped.map(\.text), ["answer 0", "answer 1"])
     }
 
+    /// Task 963, dot's review of #1140: the cap moved a waiting entry
+    /// to failed while another process held its claim, so a send ending
+    /// retryLater stranded it where no drain would retry it. The cap
+    /// now skips a held entry, and it is retried after retryLater.
+    func testTheCapSkipsAnEntryAnotherStoreHolds() async throws {
+        let start = Date()
+        let held = QueuedNotificationReply(
+            conversationID: "c1", text: "held", queuedAt: start)
+        try queue.enqueue(held)
+        for index in 1..<NotificationReplyQueue.maxCount {
+            try queue.enqueue(QueuedNotificationReply(
+                conversationID: "c1", text: "answer \(index)",
+                queuedAt: start.addingTimeInterval(Double(index))))
+        }
+        // A second store over the same folder is the other process.
+        let other = NotificationReplyQueue(
+            store: NotificationReplyStore(directory: directory))
+        let claim = try XCTUnwrap(other.claimWaiting(held))
+
+        let dropped = try queue.enqueue(QueuedNotificationReply(
+            conversationID: "c1", text: "newest",
+            queuedAt: start.addingTimeInterval(Double(NotificationReplyQueue.maxCount))))
+
+        XCTAssertFalse(dropped.contains { $0.messageID == held.messageID })
+        XCTAssertTrue(queue.pending(now: start).contains { $0.messageID == held.messageID })
+        XCTAssertFalse(queue.failed().contains { $0.messageID == held.messageID })
+        claim.release()
+
+        // The held send ends retryLater; the next drain retries it.
+        let sends = SendRecorder()
+        await sender.drain(queue: queue, now: start) { reply in
+            sends.ids.append(reply.messageID)
+            if reply.messageID == held.messageID { throw MaxClientError.tailnetUnreachable }
+        }
+        XCTAssertTrue(queue.pending(now: start).contains { $0.messageID == held.messageID })
+        await sender.drain(queue: queue, now: start) { sends.ids.append($0.messageID) }
+        XCTAssertEqual(sends.ids.filter { $0 == held.messageID }.count, 2)
+        XCTAssertFalse(queue.pending(now: start).contains { $0.messageID == held.messageID })
+    }
+
+    /// Task 963: expiry likewise leaves a held entry waiting and
+    /// re-checks it on the next pass, once the holder lets go.
+    func testExpirySkipsAnEntryAnotherStoreHolds() throws {
+        let start = Date()
+        let stale = QueuedNotificationReply(
+            conversationID: "c1", text: "stale", queuedAt: start)
+        try queue.enqueue(stale)
+        let other = NotificationReplyQueue(
+            store: NotificationReplyStore(directory: directory))
+        let claim = try XCTUnwrap(other.claimWaiting(stale))
+        let later = start.addingTimeInterval(NotificationReplyQueue.lifetime + 1)
+
+        XCTAssertEqual(queue.expire(now: later), [])
+        XCTAssertEqual(queue.failed(), [])
+
+        claim.release()
+        XCTAssertEqual(queue.expire(now: later).map(\.messageID), [stale.messageID])
+        XCTAssertEqual(queue.failed().map(\.messageID), [stale.messageID])
+    }
+
     /// Review of PR 552, finding 3: an answer waited a week. It now lives
     /// a day, and one dated far ahead (a clock set back) expires too.
     func testAnAnswerLivesOneDay() {
