@@ -6,6 +6,8 @@ import pytest
 
 from maxd.live.browser import LiveSubscriptionClosed
 from maxd.live.desktop import DesktopSubscription
+from maxd.live.desktop_capture import DesktopLiveError
+from maxd.live.desktop_window import DESKTOP_STALL_SECONDS
 from support.waits import HANG_GUARD_SECONDS
 
 _ALREADY_QUEUED_SECONDS = 1.0
@@ -47,6 +49,43 @@ def test_an_ack_on_a_closed_subscription_leaves_the_close_for_the_sender() -> No
         # the short bound makes an emptied queue fail at once.
         with pytest.raises(LiveSubscriptionClosed):
             _ = await asyncio.wait_for(viewer.get_packet(), _ALREADY_QUEUED_SECONDS)
+
+    asyncio.run(verify())
+
+
+def test_late_ack_cannot_reopen_a_closed_viewer_after_a_stall() -> None:
+    """Task 732: a late ACK drained the stalled window and dropped the queued end."""
+    now = [50.0]
+    viewer = DesktopSubscription(clock=lambda: now[0])
+
+    async def verify() -> None:
+        await _send(viewer, 1, True)
+        viewer.close(None)
+        now[0] += DESKTOP_STALL_SECONDS
+        assert viewer.acknowledge(1) == (True, False)
+        assert not viewer.needs_fresh_key()
+        assert not viewer.offer(_wire(2), True)
+        with pytest.raises(LiveSubscriptionClosed):
+            _ = await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
+
+    asyncio.run(verify())
+
+
+def test_late_feedback_preserves_the_original_desktop_error() -> None:
+    """Task 732: a closed viewer still requested a key or reported an invalid ACK."""
+    viewer = DesktopSubscription(clock=lambda: 50.0)
+    error = DesktopLiveError("display_asleep", "Display asleep.")
+
+    async def verify() -> None:
+        await _send(viewer, 1, True)
+        assert viewer.acknowledge(2) == (False, False)
+        viewer.close(error)
+        assert not viewer.resync()
+        assert viewer.acknowledge(2) == (True, False)
+        viewer.close(None)
+        with pytest.raises(DesktopLiveError) as raised:
+            _ = await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
+        assert raised.value is error
 
     asyncio.run(verify())
 

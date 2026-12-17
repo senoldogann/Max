@@ -72,6 +72,8 @@ class DesktopSubscription:
         asking after every frame would force a key from the shared
         encoder every time. The call that applies the remembered
         resync asks for its key."""
+        if self._phase is DesktopFeed.CLOSED:
+            return False
         applied = self._window.resync(self._clock())
         self._phase = next_phase(resyncing(self._phase, applied=applied))
         return applied
@@ -141,6 +143,10 @@ class DesktopSubscription:
         return asks_key(value)
 
     def acknowledge(self, value: object) -> tuple[bool, bool]:
+        if self._phase is DesktopFeed.CLOSED:
+            # The sender already has its end. Rejecting late feedback would
+            # replace that end with a protocol error; resuming would erase it.
+            return True, False
         now = self._clock()
         applied = self._window.apply_due_resync(now)
         valid, resumed = self._window.acknowledge(value, now)
