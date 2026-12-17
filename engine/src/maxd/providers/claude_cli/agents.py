@@ -188,7 +188,7 @@ class AgentTracker:
             output_tokens += used[1]
         return input_tokens, output_tokens
 
-    def with_subagents(self, usage: Usage, reported: tuple[int, int] | None = None) -> Usage:
+    def with_subagents(self, usage: Usage, reported: Usage | None = None) -> Usage:
         """The run's usage from the result line, with every sub-agent's tokens added.
 
         A run that started a sub-agent takes ``reported``, the result line's
@@ -196,8 +196,12 @@ class AgentTracker:
         partial output counts, so the sum of the per-agent estimates undercounts (found in
         review 529 r1). A run without sub-agents keeps the result line's own usage.
         """
-        if self._spend and reported is not None:
-            return Usage(reported[0], reported[1])
+        if not self._spend:
+            return usage
+        if reported is not None:
+            return reported
+        # The fallback counts every agent, but only the parent supplied a split
+        # and turns, so neither describes these totals.
         extra_in, extra_out = self.total()
         return Usage(
             (usage.input_tokens or 0) + extra_in,

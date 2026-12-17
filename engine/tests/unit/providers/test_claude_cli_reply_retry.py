@@ -12,6 +12,8 @@ from collections.abc import Mapping, Sequence
 from maxd.providers.base import Done, ProviderEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli.parse import ReplyStream
 
+_RESULT_USAGE = Usage(input_tokens=2, output_tokens=3, fresh_input_tokens=2)
+
 
 def _line(payload: Mapping[str, object]) -> str:
     return json.dumps(payload) + "\n"
@@ -81,7 +83,7 @@ def test_a_repeating_retry_stays_one_turn() -> None:
     events += stream.parse(_result("The weekly notes are ready."))
     assert _reply_text(events) == "The weekly notes are ready."
     assert not any(event.starts_turn for event in events if isinstance(event, TextDelta))
-    assert events[-2:] == [Usage(input_tokens=2, output_tokens=3), Done()]
+    assert events[-2:] == [_RESULT_USAGE, Done()]
 
 
 def test_a_retry_that_diverges_at_the_first_character_starts_a_new_turn() -> None:
@@ -132,7 +134,7 @@ def test_a_final_answer_shorter_than_the_retried_partial_starts_a_new_turn() -> 
     assert events == [TextDelta("Count: 120")]
     assert stream.parse(_result("Count: 12")) == [
         TextDelta("\n\nCount: 12", starts_turn=True),
-        Usage(input_tokens=2, output_tokens=3),
+        _RESULT_USAGE,
         Done(),
     ]
 
@@ -141,7 +143,7 @@ def test_a_final_answer_trimming_only_trailing_whitespace_adds_nothing() -> None
     stream = ReplyStream()
     assert stream.parse(_message_start("m1")) == []
     assert stream.parse(_delta("Count: 12\n\n")) == [TextDelta("Count: 12\n\n")]
-    assert stream.parse(_result("Count: 12")) == [Usage(input_tokens=2, output_tokens=3), Done()]
+    assert stream.parse(_result("Count: 12")) == [_RESULT_USAGE, Done()]
 
 
 def test_a_shorter_final_answer_never_takes_the_partials_leading_whitespace() -> None:
@@ -152,7 +154,7 @@ def test_a_shorter_final_answer_never_takes_the_partials_leading_whitespace() ->
     stream.parse(_delta("\n\nCount: 120"))
     assert stream.parse(_result("Count: 12")) == [
         TextDelta("\n\nCount: 12", starts_turn=True),
-        Usage(input_tokens=2, output_tokens=3),
+        _RESULT_USAGE,
         Done(),
     ]
 
@@ -163,7 +165,7 @@ def test_a_blank_final_answer_adds_nothing() -> None:
     stream = ReplyStream()
     stream.parse(_message_start("m1"))
     stream.parse(_delta("  Count: 120"))
-    assert stream.parse(_result("   ")) == [Usage(input_tokens=2, output_tokens=3), Done()]
+    assert stream.parse(_result("   ")) == [_RESULT_USAGE, Done()]
 
 
 def test_a_final_answer_differing_only_in_trailing_whitespace_adds_nothing() -> None:
@@ -172,7 +174,7 @@ def test_a_final_answer_differing_only_in_trailing_whitespace_adds_nothing() -> 
     stream = ReplyStream()
     stream.parse(_message_start("m1"))
     stream.parse(_delta("Count: 12\n"))
-    assert stream.parse(_result("Count: 12 ")) == [Usage(input_tokens=2, output_tokens=3), Done()]
+    assert stream.parse(_result("Count: 12 ")) == [_RESULT_USAGE, Done()]
 
 
 def test_a_diverging_assistant_line_starts_a_new_turn_with_its_whole_text() -> None:
@@ -192,7 +194,7 @@ def test_a_diverging_result_line_starts_a_new_turn_with_its_whole_text() -> None
     assert stream.parse(_message_start("message-2")) == []
     assert stream.parse(_result("Hello there, answer.")) == [
         TextDelta("\n\nHello there, answer.", starts_turn=True),
-        Usage(input_tokens=2, output_tokens=3),
+        _RESULT_USAGE,
         Done(),
     ]
 
@@ -273,20 +275,20 @@ def test_text_tool_call_text_on_one_line_marks_only_the_later_text() -> None:
         ToolCall("tool-1", "example"),
         TextDelta("\n\nDone.", starts_turn=True),
     ]
-    assert stream.parse(_result("Done.")) == [Usage(input_tokens=2, output_tokens=3), Done()]
+    assert stream.parse(_result("Done.")) == [_RESULT_USAGE, Done()]
 
 
 def test_a_result_differing_only_in_leading_whitespace_adds_nothing() -> None:
     stream = ReplyStream()
     assert stream.parse(_message_start("m1")) == []
     assert stream.parse(_delta("\n\nHello")) == [TextDelta("\n\nHello")]
-    assert stream.parse(_result("Hello")) == [Usage(input_tokens=2, output_tokens=3), Done()]
+    assert stream.parse(_result("Hello")) == [_RESULT_USAGE, Done()]
 
     extending = ReplyStream()
     assert extending.parse(_message_start("m1")) == []
     assert extending.parse(_delta("\n\nHel")) == [TextDelta("\n\nHel")]
     assert extending.parse(_result("Hello")) == [
         TextDelta("lo"),
-        Usage(input_tokens=2, output_tokens=3),
+        _RESULT_USAGE,
         Done(),
     ]

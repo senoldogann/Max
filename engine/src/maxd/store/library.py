@@ -16,12 +16,12 @@ from maxd.library import LibraryItem, LibraryRow, items
 from maxd.store.db import connect
 
 #: One row's columns, in the order ``_Row`` reads them.
-_FIELDS = "id, conversation_id, kind, name, media_type, byte_size, created_at, run_id"
+_FIELDS = "id, conversation_id, kind, name, media_type, byte_size, created_at, run_id, message_id"
 
 #: The newest ``limit`` rows; the id breaks a tie on the created time.
 _PAGE = f"SELECT {_FIELDS} FROM attachments ORDER BY created_at DESC, id DESC LIMIT ?"
 
-type _Row = tuple[str, str, AttachmentKind, str, str, int, str, str | None]
+type _Row = tuple[str, str, AttachmentKind, str, str, int, str, str | None, str | None]
 
 
 def list_library(database_path: Path, limit: int) -> list[LibraryItem]:

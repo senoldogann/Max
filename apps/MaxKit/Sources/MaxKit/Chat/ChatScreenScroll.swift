@@ -106,24 +106,34 @@ extension ChatScreen {
         scrollToEnd(proxy, animated: !reduceMotion)
     }
 
-    /// A chat opened or came back: at the run a feed row or a push
-    /// named, when one is waiting, else at its end.
+    /// A chat opened or came back: where its waiting ask names,
+    /// else at its end.
     func land(_ proxy: ScrollViewProxy) {
-        if session.scrollToMessageID != nil {
-            scrollToRun(proxy)
+        if session.scrollIntent != nil {
+            applyScrollIntent(proxy)
         } else {
             landAtEnd(proxy)
         }
     }
 
-    /// Scrolls to the run the last open named (task 567) and consumes
-    /// the ask, so coming back to the chat later lands at its end
-    /// again. The owner reads there, not at the bottom: the jump
-    /// circle and the size-change anchor follow that, so rows
-    /// measuring afterwards never yank the transcript to its end.
-    func scrollToRun(_ proxy: ScrollViewProxy) {
-        guard let id = session.scrollToMessageID else { return }
-        session.scrollToMessageID = nil
+    /// Carries out the last open's one-shot ask (tasks 567, 951)
+    /// and consumes it, so coming back to the chat later lands at
+    /// its end again and a refresh never replays it: a named
+    /// message, or the end a library target resolved to.
+    func applyScrollIntent(_ proxy: ScrollViewProxy) {
+        guard let intent = session.scrollIntent else { return }
+        session.scrollIntent = nil
+        switch intent {
+        case .message(let id): scrollToMessage(id, proxy)
+        case .end: landAtEnd(proxy)
+        }
+    }
+
+    /// Scrolls to one named message. The owner reads there, not
+    /// at the bottom: the jump circle and the size-change anchor
+    /// follow that, so rows measuring afterwards never yank the
+    /// transcript to its end.
+    func scrollToMessage(_ id: UUID, _ proxy: ScrollViewProxy) {
         tracker.state.atBottom = false
         tracker.scrollPending = false
         if showsJumpToEnd {

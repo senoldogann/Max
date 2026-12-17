@@ -375,7 +375,17 @@ def test_a_recorded_cli_web_search_is_never_taken_for_max_web_search() -> None:
     text = "".join(delta.text for delta in deltas)
     assert text.startswith("I couldn't find a reliable forecast for Ankara")
     assert "[timeanddate.com Ankara](https://www.timeanddate.com/weather/turkey/ankara)" in text
-    assert events[-2:] == [Usage(input_tokens=5005, output_tokens=300), Done(ttft_ms=1404)]
+    assert events[-2:] == [
+        Usage(
+            input_tokens=5005,
+            output_tokens=300,
+            fresh_input_tokens=4,
+            cache_read_tokens=1912,
+            cache_creation_tokens=3089,
+            num_turns=2,
+        ),
+        Done(ttft_ms=1404),
+    ]
 
 
 def _fixture_events(name: str) -> list[object]:
@@ -393,9 +403,9 @@ def _reply_text(events: list[object]) -> str:
 @pytest.mark.parametrize(
     ("name", "usage"),
     [
-        ("claude_broken_stream_retry.jsonl", Usage(input_tokens=8, output_tokens=5)),
-        ("claude_broken_stream_repeat.jsonl", Usage(input_tokens=9, output_tokens=6)),
-        ("claude_broken_stream_no_deltas.jsonl", Usage(input_tokens=10, output_tokens=7)),
+        ("claude_broken_stream_retry.jsonl", Usage(8, 5, fresh_input_tokens=8)),
+        ("claude_broken_stream_repeat.jsonl", Usage(9, 6, fresh_input_tokens=9)),
+        ("claude_broken_stream_no_deltas.jsonl", Usage(10, 7, fresh_input_tokens=10)),
     ],
 )
 def test_a_broken_stream_yields_exactly_one_complete_reply(name: str, usage: Usage) -> None:

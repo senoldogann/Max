@@ -32,6 +32,8 @@ class LibraryItemOut(ResponseModel):
     created_at: str
     #: The chat the file belongs to; null when a later source has none.
     conversation_id: str | None
+    #: The message that carried the file (task 914); null until claimed.
+    message_id: str | None
 
 
 def register_library(router: APIRouter, database_path: Path) -> None:

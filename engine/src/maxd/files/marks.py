@@ -37,6 +37,16 @@ class CallMarks:
         return found
 
     def stamp(self, status: os.stat_result, carried: bool) -> None:
-        """Mark the file about to take the name when this call's text is tainted. Blocking."""
-        if self._workspace and (self._tainted or carried):
+        """Settle the mark of the file about to take the name. Blocking.
+
+        Tainted or carried text marks the new inode. Clean text clears
+        any row for it: the temp file may have reused a freed marked
+        inode, and that stale row must not taint the clean file
+        (task 948).
+        """
+        if not self._workspace:
+            return
+        if self._tainted or carried:
             self._store.mark(identity_of(status), self._path)
+        else:
+            self._store.clear(identity_of(status))

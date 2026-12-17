@@ -55,9 +55,10 @@ def test_a_crash_loop_marker_sends_one_push_and_clears(
     presence.report(phone, foreground=True)
 
     async def scenario() -> tuple[bool, bool]:
-        first = await consume_crash_loop(logs, notifier)
-        assert sender.sent
-        return first, await consume_crash_loop(logs, notifier)
+        first = consume_crash_loop(logs, notifier)
+        second = consume_crash_loop(logs, notifier)
+        await notifier.wait_idle()
+        return first, second
 
     with caplog.at_level(logging.WARNING):
         first, second = asyncio.run(scenario())
@@ -89,3 +90,45 @@ def test_only_a_regular_trigger_marker_is_read(tmp_path: Path) -> None:
         assert read_crash_loop(tmp_path) is None
     marker.write_text("4\n")
     assert read_crash_loop(tmp_path) == 4
+
+
+class _HeldNotifier:
+    """Records the queued push; it never sends, like a stuck APNs answer."""
+
+    def __init__(self) -> None:
+        self.queued: list[int] = []
+
+    def engine_crash_loop(self, starts: int) -> None:
+        self.queued.append(starts)
+
+
+def test_a_crash_loop_notice_never_holds_or_fails_startup(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """#1120 post-merge review (dot msgs 8511/8513): startup awaited the whole
+    notifier drain and let any marker I/O error escape before maxd listened."""
+    notifier = _HeldNotifier()
+    marker = tmp_path / CRASH_LOOP_MARKER
+    marker.write_text("5\n")
+    # Queued, not awaited: a push that never goes out cannot hold startup.
+    assert consume_crash_loop(tmp_path, notifier) is True
+    assert notifier.queued == [5] and not marker.exists()
+    # A marker that cannot be removed is logged; startup goes on.
+    marker.write_text("6\n")
+    tmp_path.chmod(0o500)
+    try:
+        with caplog.at_level(logging.WARNING):
+            assert consume_crash_loop(tmp_path, notifier) is True
+    finally:
+        tmp_path.chmod(0o700)
+    assert notifier.queued == [5, 6]
+    assert "engine_crash_loop_not_cleared" in caplog.messages
+    # A folder that cannot be read is logged and sends nothing.
+    tmp_path.chmod(0o000)
+    try:
+        with caplog.at_level(logging.WARNING):
+            assert consume_crash_loop(tmp_path, notifier) is False
+    finally:
+        tmp_path.chmod(0o700)
+    assert notifier.queued == [5, 6]
+    assert "engine_crash_loop_unreadable" in caplog.messages

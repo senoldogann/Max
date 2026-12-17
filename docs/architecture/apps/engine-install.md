@@ -18,6 +18,8 @@ Part of [Max architecture: apps](../apps.md).
   through a read-only SQLite connection; an engine that knows fewer migrations than the database is refused
   (`Install refused: engine schema N is older than database schema M` in `engine-install.log`), the running
   engine is left alone, and later launches of the same app re-check that receipt without preparing again.
+  Every `engine-install.log` line starts with a UTC ISO 8601 timestamp, including installer command output,
+  and each install attempt ends with one `Install summary: from=<build|none> to=<build|none> ms=<elapsed> outcome=<ready|refused|rolled_back|awaiting_approval|failed>` line.
   Just before the switch it writes `.engine-install-verifying` in the data directory (the build and the
   database version with the old engine stopped, and the backup's name) and removes it once the health verdict
   is in. After a failed verdict, the installer stops MaxAgent and takes the data lease before recording
@@ -71,3 +73,12 @@ Part of [Max architecture: apps](../apps.md).
 
   The installer does not rewrite user data or roll back database migrations, except as described under
   Operations. A symlinked development engine and the existing Login Items approval are never overwritten.
+
+  **Prune rule:** after taking the install lock, the installer removes only installer-owned stale paths
+  directly under its Application Support root. A real directory named `engine.broken-*` (not a symlink)
+  is removed when its own modification date is older than 24 hours. The private `uv-cache` directory
+  (not a symlink) is removed when its modification date is older than 30 days; each successful
+  dependency sync refreshes that date, so a cache in regular use stays. Files, symlinks, recent
+  directories and all other paths are kept. Removed tree and byte counts are measured at these paths
+  and logged as one timestamped `Prune:` line in `engine-install.log` when something changed; a prune
+  failure is counted and never blocks an install.
