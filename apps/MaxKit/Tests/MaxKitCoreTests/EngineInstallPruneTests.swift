@@ -101,7 +101,7 @@ final class EngineInstallPruneTests: XCTestCase {
         let root = try makeRoot()
         let target = root.appendingPathComponent("recovery-cache")
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
-        try setModified(target, now: now.addingTimeInterval(-90 * 86_400))
+        try setModified(target, now.addingTimeInterval(-90 * 86_400))
         let cache = root.appendingPathComponent("uv-cache")
         try FileManager.default.createSymbolicLink(at: cache, withDestinationURL: target)
 
