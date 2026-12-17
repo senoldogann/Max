@@ -122,6 +122,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "live_activity",
                 "never_ask",
                 "schedule_run_now",
+                "report_metrics",
             ],
             # The limits the attachments feature enforces, from one place.
             "attachment_limits": attachment_limits().model_dump(),

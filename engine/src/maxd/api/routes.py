@@ -168,6 +168,9 @@ VERSION_FEATURES: tuple[str, ...] = (
     # ``schedule_run_now``: Run now and the per-schedule run history
     # (task 541).
     "schedule_run_now",
+    # ``report_metrics``: problem reports may carry ``app_metrics`` and
+    # ``timing`` chat_open events; an older engine refuses both (task 838).
+    "report_metrics",
 )
 
 
