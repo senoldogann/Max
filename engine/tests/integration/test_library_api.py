@@ -47,6 +47,10 @@ def test_the_library_lists_uploads_and_drawn_pictures_newest_first(tmp_path: Pat
         "created_at": "2026-12-15T12:00:00+00:00",
         "conversation_id": chat,
         "message_id": None,
+        "chat_title": None,
+        "width": 2,
+        "height": 2,
+        "duration_seconds": None,
     }
     assert items[1]["kind"] == "file"
     assert items[1]["source"] == "you"
@@ -68,7 +72,7 @@ def test_the_version_answer_lists_the_library_feature(tmp_path: Path) -> None:
     client = client_for(settings, RecordingProvider())
     answer = client.get("/v1/version")
     assert answer.status_code == 200
-    assert "library" in answer.json()["features"]
+    assert {"library", "library_metadata"} <= set(answer.json()["features"])
 
 
 def test_a_reply_picture_reaches_its_chat_but_not_the_next_prompt_as_pixels(

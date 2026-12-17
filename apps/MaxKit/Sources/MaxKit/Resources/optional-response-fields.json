@@ -254,5 +254,21 @@
   {
     "field": "GET /v1/library response 200[].message_id",
     "type": "LibraryEntry.messageID"
+  },
+  {
+    "field": "GET /v1/library response 200[].chat_title",
+    "type": "LibraryEntry.chatTitle"
+  },
+  {
+    "field": "GET /v1/library response 200[].width",
+    "type": "LibraryEntry.width"
+  },
+  {
+    "field": "GET /v1/library response 200[].height",
+    "type": "LibraryEntry.height"
+  },
+  {
+    "field": "GET /v1/library response 200[].duration_seconds",
+    "type": "LibraryEntry.durationSeconds"
   }
 ]
