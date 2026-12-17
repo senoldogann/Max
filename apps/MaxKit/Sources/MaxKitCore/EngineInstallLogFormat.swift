@@ -33,28 +33,78 @@ private func value(_ text: String?) -> String {
     return trimmed.isEmpty ? "none" : trimmed
 }
 
-/// Joins arbitrary process-output chunks into complete lines; each line is written with
-/// its own timestamp, and a trailing partial line is flushed when the process ends.
+/// Joins process-output chunks into complete lines. A pending line is capped at
+/// 8 KiB; past the cap the tail is dropped and the line ends with the fixed marker.
 public struct EngineInstallLogLineBuffer: Sendable {
+    public static let maxLineBytes = 8 * 1024
+    public static let truncatedMarker = " …[truncated]"
     private var pending = Data()
+    private var dropping = false
 
     public init() {}
 
     public mutating func consume(_ chunk: Data) -> [String] {
-        pending.append(chunk)
         var lines: [String] = []
-        while let end = pending.firstIndex(where: { $0 == 0x0A || $0 == 0x0D }) {
-            let line = pending.subdata(in: pending.startIndex..<end)
-            pending = pending.subdata(in: pending.index(after: end)..<pending.endIndex)
-            if !line.isEmpty { lines.append(String(decoding: line, as: UTF8.self)) }
+        for byte in chunk {
+            if byte == 0x0A || byte == 0x0D {
+                finish(&lines)
+            } else if !dropping {
+                if pending.count < Self.maxLineBytes {
+                    pending.append(byte)
+                } else {
+                    dropping = true
+                }
+            }
         }
         return lines
     }
 
     public mutating func flush() -> [String] {
-        guard !pending.isEmpty else { return [] }
-        let line = String(decoding: pending, as: UTF8.self)
-        pending.removeAll()
-        return [line]
+        var lines: [String] = []
+        finish(&lines)
+        return lines
     }
+
+    private mutating func finish(_ lines: inout [String]) {
+        if dropping {
+            lines.append(String(decoding: pending, as: UTF8.self) + Self.truncatedMarker)
+        } else if !pending.isEmpty {
+            lines.append(String(decoding: pending, as: UTF8.self))
+        }
+        pending.removeAll(keepingCapacity: false); dropping = false
+    }
+}
+
+/// One read's result from the process pipe, independent of POSIX so tests use a fake reader.
+public enum EngineInstallReadResult: Equatable, Sendable {
+    case bytes(Data), wouldBlock, eof, failure
+}
+
+/// Why one drain turn returned.
+public enum EngineInstallDrainOutcome: Equatable, Sendable {
+    case drained, budgetReached, stopped, failed
+}
+
+/// Reads at most `maxReads` chunks and `maxBytes` bytes in one turn, checking
+/// cancellation and the deadline before every read so an endless writer cannot hold it.
+public func drainEngineInstallOutput(
+    maxBytes: Int = 64 * 1024, maxReads: Int = 16, readSize: Int = 4096,
+    isCancelled: () -> Bool = { false }, isPastDeadline: () -> Bool = { false },
+    read: (Int) -> EngineInstallReadResult
+) -> (chunks: [Data], outcome: EngineInstallDrainOutcome) {
+    var chunks: [Data] = [], bytes = 0, reads = 0
+    while reads < maxReads, bytes < maxBytes {
+        if isCancelled() || isPastDeadline() { return (chunks, .stopped) }
+        switch read(readSize) {
+        case .bytes(let chunk):
+            chunks.append(chunk)
+            bytes += chunk.count
+            reads += 1
+        case .wouldBlock, .eof:
+            return (chunks, .drained)
+        case .failure:
+            return (chunks, .failed)
+        }
+    }
+    return (chunks, .budgetReached)
 }
