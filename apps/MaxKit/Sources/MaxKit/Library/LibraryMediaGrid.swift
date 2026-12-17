@@ -149,7 +149,9 @@ struct LibraryMediaCell: View {
         if item.isVideo {
             picture = await loader.cachedVideoPoster(id: item.id)
         } else {
-            picture = await loader.thumbnail(id: item.id, maxPixelSize: 512)
+            picture = await loader.thumbnail(
+                id: item.id, maxPixelSize: 512, preferEngineThumbnail: true
+            )
         }
         finishedLoading = true
     }

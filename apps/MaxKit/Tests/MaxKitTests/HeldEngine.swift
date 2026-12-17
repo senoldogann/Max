@@ -237,8 +237,27 @@ final class HeldRequest: @unchecked Sendable {
     /// The body as text, as the tests read the JSON the app sent.
     var bodyText: String { String(decoding: body, as: UTF8.self) }
 
+    /// The query string the request carried, if any (task 871).
+    var query: String? { loader.request.url?.query }
+
     func answer(_ body: String) {
         answer(status: 200, body: body)
+    }
+
+    /// Answers with raw bytes, for a picture answer (task 871).
+    func answer(status: Int, data: Data, headers: [String: String] = [:]) {
+        let loader = self.loader
+        let fields = ["Content-Type": "application/octet-stream"]
+            .merging(headers) { _, rhs in rhs }
+        deliver {
+            let response = HTTPURLResponse(
+                url: loader.request.url!, statusCode: status, httpVersion: nil,
+                headerFields: fields
+            )!
+            loader.client?.urlProtocol(loader, didReceive: response, cacheStoragePolicy: .notAllowed)
+            loader.client?.urlProtocol(loader, didLoad: data)
+            loader.client?.urlProtocolDidFinishLoading(loader)
+        }
     }
 
     func answer(status: Int, body: String, headers: [String: String] = [:]) {

@@ -336,6 +336,15 @@ ROUTES: tuple[Route, ...] = (
     # status only. The read is the "attachment-read" bytes row above.
     _route("attachment-upload", "PUT", "/v1/attachments/{attachment_id}", "Void", "void"),
     _route("attachment-delete", "DELETE", "/v1/attachments/{attachment_id}", "Void", "void"),
+    # A library thumbnail's JPEG bytes: no JSON body to decode, so
+    # the fixture records the status only (task 871).
+    _route(
+        "attachment-thumbnail",
+        "GET",
+        "/v1/attachments/{attachment_id}/thumbnail",
+        "Data",
+        "void",
+    ),
 )
 
 #: Routes in the schema MaxKit does not call. Each needs its reason;
@@ -370,9 +379,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ),
     ("DELETE", "/v1/browser/profiles/{name}"): (
         "no MaxKit call site deletes a browser profile yet"
-    ),
-    ("GET", "/v1/attachments/{attachment_id}/thumbnail"): (
-        "no MaxKit call site reads a library thumbnail yet (task 871, engine slice)"
     ),
 }
 
