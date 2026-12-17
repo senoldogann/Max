@@ -107,6 +107,11 @@ public struct LibraryEntry: Identifiable, Equatable, Sendable {
     public var createdAt: Date
     public var conversationID: String?
     public var messageID: String?
+    /// Optional metadata (task 871), absent from an older engine.
+    public var chatTitle: String?
+    public var width: Int?
+    public var height: Int?
+    public var durationSeconds: Double?
 
     public init(
         id: String,
@@ -117,7 +122,11 @@ public struct LibraryEntry: Identifiable, Equatable, Sendable {
         size: Int,
         createdAt: Date,
         conversationID: String?,
-        messageID: String? = nil
+        messageID: String? = nil,
+        chatTitle: String? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        durationSeconds: Double? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -128,6 +137,10 @@ public struct LibraryEntry: Identifiable, Equatable, Sendable {
         self.createdAt = createdAt
         self.conversationID = conversationID
         self.messageID = messageID
+        self.chatTitle = chatTitle
+        self.width = width
+        self.height = height
+        self.durationSeconds = durationSeconds
     }
 
     enum CodingKeys: String, CodingKey {
@@ -140,6 +153,10 @@ public struct LibraryEntry: Identifiable, Equatable, Sendable {
         case createdAt = "created_at"
         case conversationID = "conversation_id"
         case messageID = "message_id"
+        case chatTitle = "chat_title"
+        case width
+        case height
+        case durationSeconds = "duration_seconds"
     }
 }
 
@@ -162,7 +179,11 @@ extension LibraryEntry: Decodable {
             size: try container.decode(Int.self, forKey: .size),
             createdAt: createdAt,
             conversationID: try container.decodeIfPresent(String.self, forKey: .conversationID),
-            messageID: try container.decodeIfPresent(String.self, forKey: .messageID)
+            messageID: try container.decodeIfPresent(String.self, forKey: .messageID),
+            chatTitle: try container.decodeIfPresent(String.self, forKey: .chatTitle),
+            width: try container.decodeIfPresent(Int.self, forKey: .width),
+            height: try container.decodeIfPresent(Int.self, forKey: .height),
+            durationSeconds: try container.decodeIfPresent(Double.self, forKey: .durationSeconds)
         )
     }
 }

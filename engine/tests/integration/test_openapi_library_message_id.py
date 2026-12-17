@@ -1,4 +1,4 @@
-"""The library listing's ``message_id`` is readable both ways (task 914, PR #1119).
+"""The library listing's optional fields are readable both ways (tasks 914, 871).
 
 The stable side is the newest ``stable-*`` tag's own committed
 ``engine/openapi.json`` and the optional-response table at that tag, not a
@@ -25,7 +25,9 @@ from support.attachments import png
 from support.attachments_api import RecordingProvider, client_for, conversation, upload
 
 _NEW_FIELD = "message_id"
-_OPTIONAL_ENTRY = "GET /v1/library response 200[].message_id"
+#: Every optional listing field an older engine may leave out (task 871 adds four).
+_OPTIONAL_FIELDS = ("message_id", "chat_title", "width", "height", "duration_seconds")
+_OPTIONAL_ENTRIES = {f"GET /v1/library response 200[].{name}" for name in _OPTIONAL_FIELDS}
 
 
 def _item_schema(schema: JsonObject) -> JsonObject:
@@ -70,6 +72,7 @@ def test_the_stable_app_still_reads_every_field_the_new_engine_sends(tmp_path: P
         assert _required(stable) <= set(item), "a key the stable app requires is missing"
         assert set(item) == _required(head)
         assert item[_NEW_FIELD] is None or isinstance(item[_NEW_FIELD], str)
+        assert item["width"] == 2 and item["height"] == 2
 
 
 def test_this_build_reads_the_listing_the_stable_engine_wrote() -> None:
@@ -83,4 +86,4 @@ def test_this_build_reads_the_listing_the_stable_engine_wrote() -> None:
     table_path = _b.REPO / _b.OPTIONAL_FIELDS_PATH
     table = cast(list[JsonValue], json.loads(table_path.read_text(encoding="utf-8")))
     listed = {str(cast(JsonObject, row)["field"]) for row in table}
-    assert _OPTIONAL_ENTRY in listed
+    assert listed >= _OPTIONAL_ENTRIES
