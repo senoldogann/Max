@@ -3,9 +3,13 @@
 A row names a file by device and inode, the identity a rename keeps and a
 whole-file replace changes. A conversation that reads a marked file is
 tainted. Lookups go by inode alone: a volume's device number can change
-across restarts, and a false match only taints more. Rows are never
-deleted: a whole-file write by an untainted conversation gives the file a
-new inode with no row, which is what clears it.
+across restarts, and a false match only taints more. A whole-file
+write by an untainted conversation clears the file:
+its temp file may reuse the freed inode of an earlier marked file
+(task 948), so the clean stamp deletes any row for the new file's own
+device and inode instead of assuming the number is fresh. A row on
+another device is kept: that file may still be live, and losing its
+mark would untaint marked text, while keeping it only taints more.
 """
 
 from contextlib import closing
@@ -38,6 +42,15 @@ class FileTaintStore:
                 "INSERT OR REPLACE INTO tainted_files (device, inode, path, marked_at)"
                 " VALUES (?, ?, ?, ?)",
                 (identity.device, identity.inode, str(path), datetime.now(UTC).isoformat()),
+            )
+
+    def clear(self, identity: FileIdentity) -> None:
+        """Drop the row for ``identity``; a clean write took that inode over."""
+        initialize_database(self.database_path)
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute(
+                "DELETE FROM tainted_files WHERE device = ? AND inode = ?",
+                (identity.device, identity.inode),
             )
 
     def any_marked(self, identities: tuple[FileIdentity, ...]) -> bool:
