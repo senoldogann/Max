@@ -56,7 +56,7 @@ extension IOSRootView {
         // offline or unavailable takes the client back. The client is
         // handed over here and not inside the task, so a reconnect that
         // loses the connection before the task runs still takes it back.
-        reportCenter.connectionUsable(client: client)
+        reportCenter.connectionUsable(client: client, reportMetricsSupported: chatSession?.supportsReportMetrics ?? false)
         Task { await reportCenter.flushQueued() }
         // Shares drain on every usable connection (task 444): the
         // current-chat target reads the open chat at drain time.

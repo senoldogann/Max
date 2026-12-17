@@ -118,6 +118,8 @@ public struct ProblemReport: Equatable, Sendable {
     public let previousSessionEvents: [ReportEvent]
     /// The screenshot as JPEG bytes; base64 on the wire.
     public let screenshotJPEG: Data?
+    /// Typed MetricKit summaries, newest first, at most 7.
+    public let appMetrics: [AppMetric]?
 
     public init(
         id: UUID,
@@ -134,7 +136,8 @@ public struct ProblemReport: Equatable, Sendable {
         conversationID: String?,
         events: [ReportEvent],
         previousSessionEvents: [ReportEvent],
-        screenshotJPEG: Data?
+        screenshotJPEG: Data?,
+        appMetrics: [AppMetric]? = nil
     ) throws {
         try Self.validate(
             id: id, note: note, appVersion: appVersion, appBuild: appBuild,
@@ -142,7 +145,7 @@ public struct ProblemReport: Equatable, Sendable {
             apiVersion: apiVersion, screen: screen,
             conversationID: conversationID, events: events,
             previousSessionEvents: previousSessionEvents,
-            screenshotJPEG: screenshotJPEG
+            screenshotJPEG: screenshotJPEG, appMetrics: appMetrics
         )
         self.id = id
         self.createdAt = createdAt
@@ -159,6 +162,7 @@ public struct ProblemReport: Equatable, Sendable {
         self.events = events
         self.previousSessionEvents = previousSessionEvents
         self.screenshotJPEG = screenshotJPEG
+        self.appMetrics = appMetrics
     }
 
     /// The same report with another screenshot, or none: the outbox
@@ -171,8 +175,25 @@ public struct ProblemReport: Equatable, Sendable {
             connection: connection, screen: screen,
             conversationID: conversationID, events: events,
             previousSessionEvents: previousSessionEvents,
-            screenshotJPEG: screenshotJPEG
+            screenshotJPEG: screenshotJPEG, appMetrics: appMetrics
         )
+    }
+
+    /// Drops `app_metrics` and `timing` events when the engine lacks `report_metrics`.
+    public func strippedUnlessReportMetrics(_ supported: Bool) -> ProblemReport {
+        guard !supported else { return self }
+        func withoutTiming(_ events: [ReportEvent]) -> [ReportEvent] {
+            events.filter { if case .timing = $0 { return false } else { return true } }
+        }
+        return (try? ProblemReport(
+            id: id, createdAt: createdAt, note: note, platform: platform,
+            appVersion: appVersion, appBuild: appBuild, osVersion: osVersion,
+            deviceModel: deviceModel, apiVersion: apiVersion,
+            connection: connection, screen: screen,
+            conversationID: conversationID, events: withoutTiming(events),
+            previousSessionEvents: withoutTiming(previousSessionEvents),
+            screenshotJPEG: screenshotJPEG, appMetrics: nil
+        )) ?? self
     }
 
     private static func validate(
@@ -187,7 +208,8 @@ public struct ProblemReport: Equatable, Sendable {
         conversationID: String?,
         events: [ReportEvent],
         previousSessionEvents: [ReportEvent],
-        screenshotJPEG: Data?
+        screenshotJPEG: Data?,
+        appMetrics: [AppMetric]?
     ) throws {
         guard isUUIDv4(id) else { throw ProblemReportError.invalidField("id") }
         // Lengths are Unicode code points, as the engine counts them,
@@ -222,6 +244,11 @@ public struct ProblemReport: Equatable, Sendable {
                 screenshotJPEG.starts(with: [0xFF, 0xD8, 0xFF])
             else {
                 throw ProblemReportError.invalidField("screenshot_jpeg")
+            }
+        }
+        if let appMetrics {
+            guard appMetrics.count <= 7, appMetrics.allSatisfy(\.isWireValid) else {
+                throw ProblemReportError.invalidField("app_metrics")
             }
         }
     }

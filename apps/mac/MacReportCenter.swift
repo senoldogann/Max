@@ -71,6 +71,7 @@ final class MacReportCenter {
 
     private let outbox: ReportOutbox?
     private let delivery: ReportDelivery?
+    private var reportMetricsSupported = false
     /// The root's latest context, snapshotted when a report opens.
     /// Before the root first connects, a report is `unavailable` and
     /// simply queues.
@@ -119,13 +120,15 @@ final class MacReportCenter {
     /// version check passes, and again whenever it becomes usable after
     /// being offline or unavailable. Reports sent from now on leave with
     /// this client.
-    func connectionUsable(client: MaxClient) {
+    func connectionUsable(client: MaxClient, reportMetricsSupported: Bool = false) {
+        self.reportMetricsSupported = reportMetricsSupported
         delivery?.connectionUsable(client: client)
     }
 
     /// The root is no longer ready: reports sent from now on queue
     /// until the connection is usable again.
     func connectionLost() {
+        reportMetricsSupported = false
         delivery?.connectionLost()
     }
 
@@ -156,6 +159,7 @@ final class MacReportCenter {
     ) async throws {
         guard let delivery else { throw MacReportError.noOutbox }
         let context = presentation.context
+        let metrics = reportMetricsSupported ? await MetricKitCollector.shared.metrics() : nil
         let report = try ProblemReport(
             id: UUID(),
             createdAt: .now,
@@ -173,8 +177,8 @@ final class MacReportCenter {
             conversationID: context.conversationID,
             events: await DiagnosticsLog.shared.events(),
             previousSessionEvents: await DiagnosticsLog.shared.previousSessionEvents,
-            screenshotJPEG: screenshotJPEG
-        )
+            screenshotJPEG: screenshotJPEG, appMetrics: metrics
+        ).strippedUnlessReportMetrics(reportMetricsSupported)
         _ = try await delivery.send(report, now: .now)
         await refresh()
     }

@@ -1,4 +1,5 @@
 import Combine
+import os
 import SwiftUI
 #if canImport(UIKit)
     import UIKit
@@ -63,6 +64,11 @@ public struct ChatScreen: View {
     /// The reply part that just showed during a live arrival; the
     /// transcript scrolls its top to the top of the visible area.
     @State private var revealedPart: ChatReplyPartID?
+    /// The running `chat-open` interval: from a conversation's selection
+    /// until its first page is on screen.
+    @State private var chatOpenInterval: (state: OSSignpostIntervalState, startedAt: Date)?
+    private static let chatOpenSignposter = OSSignposter(
+        logger: Logger(subsystem: "dev.senoldogan.max", category: "ChatOpen"))
     /// One body line at the owner's text size, for the reply budget.
     @ScaledMetric(relativeTo: .body) private var bodyLineHeight: CGFloat = 22
     /// The full live viewer, on the same shared models as the live card.
@@ -259,6 +265,27 @@ public struct ChatScreen: View {
             // Opening a chat, switching to another one or coming back to it
             // lands at its end, cached or fresh, short or long.
             .onAppear { land(proxy) }
+            .onChange(of: session.isLoading, initial: true) { _, loading in
+                if loading {
+                    if let old = chatOpenInterval {
+                        Self.chatOpenSignposter.endInterval("chat-open", old.state)
+                    }
+                    let id = Self.chatOpenSignposter.makeSignpostID()
+                    chatOpenInterval = (
+                        Self.chatOpenSignposter.beginInterval("chat-open", id: id), .now
+                    )
+                } else if let interval = chatOpenInterval {
+                    Self.chatOpenSignposter.endInterval("chat-open", interval.state)
+                    chatOpenInterval = nil
+                    let at = Date.now
+                    let ms = max(0, at.timeIntervalSince(interval.startedAt) * 1000)
+                    let count = max(0, session.transcript.messages.count)
+                    Task {
+                        await DiagnosticsLog.shared.record(
+                            .timing(at: at, name: .chatOpen, milliseconds: ms, messageCount: count))
+                    }
+                }
+            }
             .onChange(of: session.openConversationID) {
                 // A different chat's completions are history until
                 // one completes while this screen watches it.

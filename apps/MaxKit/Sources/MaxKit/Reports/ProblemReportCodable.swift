@@ -22,6 +22,7 @@ extension ProblemReport: Codable {
         case events
         case previousSessionEvents
         case screenshotJPEG
+        case appMetrics
         case unknown(String)
 
         init?(stringValue: String) {
@@ -41,6 +42,7 @@ extension ProblemReport: Codable {
             case "events": self = .events
             case "previous_session_events": self = .previousSessionEvents
             case "screenshot_jpeg": self = .screenshotJPEG
+            case "app_metrics": self = .appMetrics
             default: self = .unknown(stringValue)
             }
         }
@@ -62,6 +64,7 @@ extension ProblemReport: Codable {
             case .events: return "events"
             case .previousSessionEvents: return "previous_session_events"
             case .screenshotJPEG: return "screenshot_jpeg"
+            case .appMetrics: return "app_metrics"
             case .unknown(let name): return name
             }
         }
@@ -92,6 +95,7 @@ extension ProblemReport: Codable {
         try container.encode(events, forKey: .events)
         try container.encode(previousSessionEvents, forKey: .previousSessionEvents)
         try container.encode(screenshotJPEG?.base64EncodedString(), forKey: .screenshotJPEG)
+        try container.encodeIfPresent(appMetrics, forKey: .appMetrics)
     }
 
     public init(from decoder: Decoder) throws {
@@ -136,7 +140,10 @@ extension ProblemReport: Codable {
             previousSessionEvents: try container.decode(
                 [ReportEvent].self, forKey: .previousSessionEvents
             ),
-            screenshotJPEG: screenshot
+            screenshotJPEG: screenshot,
+            appMetrics: try container.decodeIfPresent(
+                [AppMetric].self, forKey: .appMetrics
+            )
         )
     }
 

@@ -132,8 +132,8 @@ the engine, in this order:
    those or of `ideas.json` left (`.IDENTITY.md.*.tmp`, `.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`),
    the optional idea emoji cache (also covered by `.ideas-*.tmp` on rollback), and any stale
    `.system-prompt-*.txt` a crashed run left. The Mac app is not sandboxed and shares the data dir, so
-   its files go too: `PendingChat/` (unsent messages), `ReportOutbox/` (undelivered problem reports and
-   their screenshots) and every `.max-db-backup-*/` and `.max-db-restore-*/` (store copies a crashed
+   its files go too: `PendingChat/` (unsent messages), `ReportOutbox/` (undelivered problem reports,
+   their screenshots and `app-metrics.json`, the newest 7 MetricKit summaries) and every `.max-db-backup-*/` and `.max-db-restore-*/` (store copies a crashed
    update or restore left). A symlink is unlinked, never followed, so nothing outside the data dir is
    touched,
 7. seeds IDENTITY.md, SOUL.md and MEMORY.md again from the shipped templates, so Max still starts,
