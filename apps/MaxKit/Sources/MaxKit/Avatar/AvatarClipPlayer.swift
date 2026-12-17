@@ -178,7 +178,8 @@ struct AvatarWindowVisibility: NSViewRepresentable {
 
     final class VisibilityView: NSView {
         var onChange: ((Bool) -> Void)?
-        private var observation: NSObjectProtocol?
+        // Read from the nonisolated deinit, which runs once with no other access.
+        private nonisolated(unsafe) var observation: NSObjectProtocol?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
