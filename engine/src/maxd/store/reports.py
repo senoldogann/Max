@@ -11,7 +11,12 @@ from typing import Literal, cast
 from uuid import UUID
 
 from maxd import __version__
-from maxd.problem_reports import Platform, ReportBody, ReportSubmission
+from maxd.problem_reports import (
+    Platform,
+    ReportBody,
+    ReportSubmission,
+    report_body_sha256,
+)
 from maxd.store.db import connect_existing
 from maxd.store.report_files import (
     publish_screenshot,
@@ -118,6 +123,16 @@ def _require_rate(db: sqlite3.Connection, device_id: int, now: datetime) -> None
         raise ReportRateLimited
 
 
+def _same_body(stored_sha256: str, report: ReportSubmission) -> bool:
+    if stored_sha256 == report.body_sha256:
+        return True
+    # #1153 briefly stored no-metrics bodies with "app_metrics":null. Accept
+    # that one alternate digest only for a body without metrics.
+    return report.body.app_metrics is None and stored_sha256 == report_body_sha256(
+        report.body, include_empty_metrics=True
+    )
+
+
 def _find(db: sqlite3.Connection, key: UUID) -> tuple[str, int] | None:
     return cast(
         "tuple[str, int] | None",
@@ -170,7 +185,7 @@ class ReportStore:
         target = self.screenshot_path(key)
         existing = _find(db, key)
         if existing is not None:
-            if existing[0] != report.body_sha256:
+            if not _same_body(existing[0], report):
                 return "conflict"
             # Closing clears the stored size and never permits a replay to
             # re-create the screenshot, including after a later reopen.
