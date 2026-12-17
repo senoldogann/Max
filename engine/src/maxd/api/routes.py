@@ -79,6 +79,7 @@ from maxd.api.settings import (
 )
 from maxd.api.skills import register_skills
 from maxd.api.turn_location_routes import register_turn_location_route
+from maxd.approvals.broker import ApprovalBroker
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.settings import Settings
 from maxd.store import RunStore
@@ -208,7 +209,9 @@ def _register_run_stop_routes(
         return Response(status_code=204)
 
 
-def _version_router(settings: Settings, *, teach_enabled: bool, skills_enabled: bool) -> APIRouter:
+def _version_router(
+    settings: Settings, approvals: ApprovalBroker, *, teach_enabled: bool, skills_enabled: bool
+) -> APIRouter:
     # Version discovery stays reachable for an older app (so it can be
     # told to update), but still device-authenticated as before.
     versioned = APIRouter(dependencies=[Depends(require_device_token)])
@@ -222,6 +225,8 @@ def _version_router(settings: Settings, *, teach_enabled: bool, skills_enabled: 
             engine_build=engine_build,
             chat_queue=True,
             push_available=settings.apns_configured,
+            # Startup attaches the notifier after the app and both routers exist.
+            push_notifier_running=approvals.notify is not None,
             identity_file=True,
             features=[
                 *VERSION_FEATURES,
@@ -462,6 +467,7 @@ def register_routes(
         APIRouter(dependencies=[Depends(require_device_token), Depends(require_api_version)]),
         _version_router(
             settings,
+            parts.approval_broker,
             teach_enabled=parts.teach_enabled,
             skills_enabled=parts.launcher.skills_enabled,
         ),
