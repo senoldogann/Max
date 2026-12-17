@@ -82,3 +82,10 @@ Part of [Max architecture: apps](../apps.md).
   directories and all other paths are kept. Removed tree and byte counts are measured at these paths
   and logged as one timestamped `Prune:` line in `engine-install.log` when something changed; a prune
   failure is counted and never blocks an install.
+
+  **Bounded output drain:** installer output is read in turns of at most 64 KiB or 16 reads,
+  whichever comes first; the drain checks cancellation and the install deadline before every
+  read, so a command that keeps writing cannot hold the install loop. A pending log line is
+  capped at 8 KiB; past that point the rest is dropped until the next newline and the line is
+  written once with the fixed ` …[truncated]` marker. Only output bytes are truncated; no other
+  data is logged.

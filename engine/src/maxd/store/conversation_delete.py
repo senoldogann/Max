@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Literal, cast
 
+from maxd.attachments.thumbnails import clear_thumbnails
 from maxd.store.db import connect, initialize_database
 from maxd.store.media import card_media_ids, delete_orphaned_media, feed_media_ids
 from maxd.store.run_wake import notify_run_changed
@@ -125,6 +126,7 @@ def delete_conversation(
         notify_run_changed(database_path, run_id)
     for attachment_id in attachment_ids:
         (attachments_root / attachment_id).unlink(missing_ok=True)
+        clear_thumbnails(attachments_root, attachment_id)
     if media_root is not None:
         for name in media_files:
             (media_root / name).unlink(missing_ok=True)

@@ -135,6 +135,7 @@ extension IOSRootView {
     func leavePairing() async {
         guard !isLeavingPairing else { return }
         isLeavingPairing = true
+        push.suspendPermissionPrompt()
         chatSceneForeground.detach()
         await chatSession?.shutDown()
         onUnpaired()
@@ -304,6 +305,7 @@ extension IOSRootView {
     }
 
     private func install(_ sessions: IOSSessions, client: MaxClient, token: String) {
+        push.suspendPermissionPrompt()
         rejectedPairing = nil
         currentToken = token
         self.sessions = sessions
@@ -320,6 +322,7 @@ extension IOSRootView {
     /// of on an object nothing shows any more. The drawer hides the rows
     /// itself while the Mac is out of reach.
     func switchToOffline(session: ChatSession, reason: String) {
+        push.suspendPermissionPrompt()
         clearNeedsYou()
         sessions = IOSSessions(
             chat: session, sideChats: sessions.sideChats,
@@ -337,6 +340,7 @@ extension IOSRootView {
     func becomeUnavailable(
         reason: String, transition: ConnectionAttemptTransition?
     ) {
+        push.suspendPermissionPrompt()
         chatSession?.stopWatching()
         clearNeedsYou()
         chatSceneForeground.detach()

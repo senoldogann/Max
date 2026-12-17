@@ -80,9 +80,9 @@ extension ChatSession {
             notificationReplyOrigin.map({ $0() == failed.localOrigin && failed.localOrigin != nil })
                 ?? (failed.localOrigin == nil),
             // The single claim (task 936), shared with drain.
-            let claimToken = queue.claim(messageID: id)
+            let claim = queue.claim(messageID: id)
         else { return }
-        defer { queue.releaseClaim(messageID: id, token: claimToken) }
+        defer { claim.release() }
         guard let entry = queue.requeue(messageID: id) else { return }
         retryingNotificationReplyIDs.insert(id)
         defer { retryingNotificationReplyIDs.remove(id) }
