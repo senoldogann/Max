@@ -168,9 +168,12 @@ final class LibraryViewerExport {
         @ObservationIgnored var shareAnchor: NSView?
     #endif
     /// The live presentation's identity; nil while closed. The
-    /// first identity stands until the first disappear, so an
-    /// action can only ever capture a real presentation.
+    /// first stands until the first disappear (task 923).
     @ObservationIgnored private(set) var presentation: UUID? = UUID()
+    /// Disappeared behind its share sheet; next event tells.
+    @ObservationIgnored private var closedBehindShareSheet = false
+    /// Sheet dismissed first: a later disappear is real.
+    @ObservationIgnored private var sheetDismissedFirst = false
 
     var isGone: Bool { presentation == nil }
 
@@ -186,13 +189,26 @@ final class LibraryViewerExport {
 
     var isPreparing: Bool { exporter.isPreparing }
 
-    /// The viewer really closed (not a share presentation): its
-    /// identity dies, so its in-flight actions land nowhere.
-    func viewerDisappeared() { presentation = nil }
+    /// The viewer disappeared: no sheet up, or the sheet already
+    /// dismissed, is a real close and the identity dies.
+    func viewerDisappeared(shareSheetUp: Bool) {
+        if shareSheetUp, !sheetDismissedFirst {
+            closedBehindShareSheet = true
+        } else {
+            closedBehindShareSheet = false
+            sheetDismissedFirst = false
+            presentation = nil
+        }
+    }
 
-    /// The viewer (re)opened under a fresh identity: exports live
-    /// again, caption and any stale share item fresh.
+    /// The viewer (re)opened: returning from behind its sheet
+    /// keeps identity and caption; any other open is fresh.
     func viewerAppeared() {
+        sheetDismissedFirst = false
+        if closedBehindShareSheet {
+            closedBehindShareSheet = false
+            return
+        }
         presentation = UUID()
         caption = nil
         #if os(iOS)
@@ -200,17 +216,33 @@ final class LibraryViewerExport {
         #endif
     }
 
+    /// The share sheet dismissed: if the viewer never came back
+    /// from behind it, that was a real close.
+    func shareSheetDismissed() {
+        if closedBehindShareSheet {
+            closedBehindShareSheet = false
+            presentation = nil
+        } else {
+            sheetDismissedFirst = true
+        }
+        #if os(iOS)
+            shareItem = nil
+        #endif
+    }
+
     func clearCaption() { caption = nil }
 
-    /// Share tap; video releases playback first, reloads after.
-    func share(releasePlayback: () -> Void = {}, reload: () -> Void = {},
+    /// Share tap with the identity captured at the tap (954);
+    /// video releases playback first, reloads after.
+    func share(presentation action: UUID?,
+               releasePlayback: () -> Void = {}, reload: () -> Void = {},
                clear: () -> Void, dismiss: () -> Void) async {
-        let action = presentation
         guard isCurrent(action), !isPreparing else { return }
         caption = nil
         releasePlayback()
         switch await recheck(action: action, clear: clear, dismiss: dismiss) {
         case .staged(let url) where isCurrent(action):
+            sheetDismissedFirst = false
             #if os(iOS)
                 shareItem = LibraryShareItem(url: url)
             #else
