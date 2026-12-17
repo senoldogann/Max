@@ -160,9 +160,50 @@ final class DeviceProofFlowTests: XCTestCase {
         XCTAssertEqual(sends[0]?.challengeID, "challenge-1")
     }
 
-    /// Secret saving still proves: no 403, no prompt, one bearer send.
-    func testSavingWithoutA403NeverPrompts() async throws {
+    /// Secret saving with a key sends the proof in the first request: no
+    /// wasted bearer-only 403 round trip, and one prompt.
+    func testSavingWithAKeySendsTheProofFirstWithoutABearerProbe() async throws {
         let stub = FlowStub()
+        let sent = try await stub.flow.saving(requestID: "s1", reason: "test") { proof in
+            try await stub.decideSend(proof)
+            return proof
+        }
+        XCTAssertEqual(sent?.challengeID, "challenge-1")
+        let challenges = await stub.challengeCount
+        let sends = await stub.decisionSends
+        XCTAssertEqual(challenges, 1)
+        XCTAssertEqual(sends.map { $0?.challengeID }, ["challenge-1"])
+    }
+
+    /// A keyed save still retries once with a fresh challenge when the
+    /// engine refuses the first proof; neither send is a bearer probe.
+    func testSavingSendsProofFirstAndRetriesOnceWhenRefused() async throws {
+        let stub = FlowStub()
+        await stub.refuseFirstSend()
+        let sent = try await stub.flow.saving(requestID: "s1", reason: "test") { proof in
+            try await stub.decideSend(proof)
+            return proof
+        }
+        XCTAssertEqual(sent?.challengeID, "challenge-2")
+        let signed = await stub.signedBytes
+        XCTAssertEqual(
+            signed.map { String(decoding: $0, as: UTF8.self) },
+            [
+                "device-proof/v1\n7\nsecret_request:s1\npending\nsaved\nnone\n"
+                    + "secret_save\nnonce-1\n",
+                "device-proof/v1\n7\nsecret_request:s1\npending\nsaved\nnone\n"
+                    + "secret_save\nnonce-2\n",
+            ]
+        )
+        let sends = await stub.decisionSends
+        XCTAssertEqual(sends.count, 2)
+        XCTAssertEqual(sends.map { $0?.challengeID }, ["challenge-1", "challenge-2"])
+    }
+
+    /// A device with no proof key has nothing to sign, so it still saves
+    /// by bearer first and never prompts.
+    func testSavingWithoutAKeyTriesBearerFirst() async throws {
+        let stub = FlowStub(hasLocalKey: false)
         let sent = try await stub.flow.saving(requestID: "s1", reason: "test") { proof in
             try await stub.decideSend(proof)
             return proof
@@ -172,28 +213,6 @@ final class DeviceProofFlowTests: XCTestCase {
         let sends = await stub.decisionSends
         XCTAssertEqual(challenges, 0)
         XCTAssertEqual(sends, [nil])
-    }
-
-    func testSavingSignsAndResendsWhenProofIsAsked() async throws {
-        let stub = FlowStub()
-        await stub.refuseFirstSend()
-        let sent = try await stub.flow.saving(requestID: "s1", reason: "test") { proof in
-            try await stub.decideSend(proof)
-            return proof
-        }
-        XCTAssertEqual(sent?.challengeID, "challenge-1")
-        let signed = await stub.signedBytes
-        XCTAssertEqual(
-            signed.map { String(decoding: $0, as: UTF8.self) },
-            [
-                "device-proof/v1\n7\nsecret_request:s1\npending\nsaved\nnone\n"
-                    + "secret_save\nnonce-1\n"
-            ]
-        )
-        let sends = await stub.decisionSends
-        XCTAssertEqual(sends.count, 2)
-        XCTAssertNil(sends[0])
-        XCTAssertEqual(sends[1]?.challengeID, "challenge-1")
     }
 
     /// The vector the engine pins in test_device_proof.py (task 215):
@@ -448,6 +467,7 @@ final class DeviceProofFlowTests: XCTestCase {
 /// a signature that can cancel, and a send that can refuse with the
 /// engine's 403 `needs_device_proof`.
 private actor FlowStub {
+    nonisolated let hasLocalKey: Bool
     private(set) var challengeCount = 0
     private(set) var signedBytes: [Data] = []
     private(set) var sentProofs: [DeviceProof] = []
@@ -455,12 +475,17 @@ private actor FlowStub {
     private var refusalsLeft = 0
     private var signingCancels = false
 
+    init(hasLocalKey: Bool = true) {
+        self.hasLocalKey = hasLocalKey
+    }
+
     nonisolated var flow: DeviceProofFlow {
-        DeviceProofFlow(
+        let hasLocalKey = hasLocalKey
+        return DeviceProofFlow(
             currentDeviceID: { 7 },
             createChallenge: { await self.nextChallenge() },
             sign: { bytes, _ in try await self.sign(bytes) },
-            hasLocalKey: { true }
+            hasLocalKey: { hasLocalKey }
         )
     }
 
