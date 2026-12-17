@@ -78,13 +78,16 @@ Part of [Max architecture: apps](../apps.md).
   directly under its Application Support root. A real directory named `engine.broken-*` (not a symlink)
   is removed when its own modification date is older than 24 hours. The private `uv-cache` directory
   (not a symlink) is removed when its modification date is older than 30 days; each successful
-  dependency sync refreshes that date, so a cache in regular use stays. Files, symlinks, recent
-  directories and all other paths are kept. Removed tree and byte counts are measured at these paths
-  and logged as one timestamped `Prune:` line in `engine-install.log` when something changed; a prune
-  failure is counted and never blocks an install. The root is validated once as the expected
-  user-owned real directory and each entry is re-checked with `lstat` before `unlink`/`rmdir`; a stale
-  tree is first renamed to a `.prune-*` tombstone, then deleted within 512 entries or 50 ms per pass,
-  and the next launch finishes tombstones (`incomplete=1` is logged when the budget stopped the pass).
+  dependency sync refreshes that date, so a cache in regular use stays. Files, symlinks directly under
+  the root, recent directories and all other paths are kept; a symlink inside a tombstone is unlinked
+  as a link and never followed. Removed tree and byte counts are measured at these paths and logged as
+  one timestamped `Prune:` line in `engine-install.log` when something changed; a prune failure is
+  counted and never blocks an install. The root is validated once as the expected user-owned real
+  directory and each entry is re-checked with `lstat` before `unlink`/`rmdir`; a stale tree is first
+  renamed to a `.prune-*` tombstone. Root and tree enumeration is incremental under one monotonic
+  clock and entry budget (including the root listing); each tombstone stops within 512 entries or
+  50 ms per pass, resumes on the next pass, and a failure on one tombstone does not block others
+  (`incomplete=1` is logged when the budget or a failure left work unfinished).
 
   **Bounded output drain:** installer output is read in turns of at most 64 KiB or 16 reads,
   whichever comes first; the drain checks cancellation and the install deadline before every
