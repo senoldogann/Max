@@ -270,10 +270,11 @@ public final class ChatSession {
     var skillScope = UUID()
     @ObservationIgnored var skillCatalogRequest: UUID?
 
-    /// Whether the engine reports this Mac can send pushes; nil from an
-    /// older engine, which never said. The iPhone asks for notification
-    /// permission only when pushes can arrive.
-    public internal(set) var enginePushAvailable: Bool?
+    var verifiedPushAvailability: PushAvailability = .unverified
+    var pushVersionProbe = 0
+    public var pushAvailability: PushAvailability {
+        isConnected && !isDiscarded ? verifiedPushAvailability : .unverified
+    }
     /// Whether the engine lists `message_edit` in its version features. Nil
     /// before a version check, and on an engine that has no features list.
     var engineHasMessageEdit: Bool?
@@ -314,12 +315,14 @@ public final class ChatSession {
     @ObservationIgnored var pictureCache = ChatPictureCache()
     /// Picture fetches in flight, by id, so concurrent asks share one.
     @ObservationIgnored var pictureLoads: [String: Task<Data, any Error>] = [:]
-    /// The message a feed row or a finished run's push asked the chat
-    /// to scroll to, resolved when its conversation opened; nil when
-    /// the open named no run or the transcript holds no such turn.
-    /// `scrollRequestCount` advances with every ask, so opening the
-    /// chat already on screen scrolls again.
-    public internal(set) var scrollToMessageID: UUID?
+    /// The one-shot scroll ask a feed row, a finished run's push
+    /// or a library item's "Go to chat" made when its conversation
+    /// opened, resolved then; nil when the open named none. A
+    /// library target that resolves to no message asks for the
+    /// end, so the chat already on screen still moves (task 951).
+    /// `scrollRequestCount` advances with every ask, so opening
+    /// that chat scrolls again; the screen consumes the ask.
+    public internal(set) var scrollIntent: ChatScrollIntent?
     public internal(set) var scrollRequestCount = 0
     /// Failed polls in a row. One failure can be a blip on the tailnet, so
     /// the chat goes read-only only after `lostAfterFailures` of them.

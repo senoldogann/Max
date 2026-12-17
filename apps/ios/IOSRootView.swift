@@ -136,13 +136,13 @@ struct IOSRootView: View {
             if !connection.isTokenRejected {
                 RefusedShareRow(coordinator: shareDrain)
             }
-            if push.showsExplanation {
+            if push.showsExplanation, activePushAvailability.permitsPrompt {
                 PushExplanationRow(
-                    onTurnOn: { Task { await push.requestPermission() } },
+                    onTurnOn: { Task { await requestCurrentPushPermission() } },
                     onDismiss: { push.dismissExplanation() }
                 )
             }
-            if push.showsPushUnavailable {
+            if push.showsPushUnavailable, activePushAvailability == .verified(false) {
                 PushUnavailableRow(
                     onDismiss: { push.dismissPushUnavailable() }
                 )
@@ -188,6 +188,10 @@ struct IOSRootView: View {
             chatSession?.refreshOpenChat()
             Task { await reloadDrawerIfOpen() }
         }
+        .onChange(of: activePushAvailability) { _, availability in
+            guard let client = connection.client else { return }
+            push.updatePushAvailability(availability, client: client)
+        }
         .onAppear(perform: updatePushVisibleChat)
         .onChange(of: visibleChatID) { _, _ in updatePushVisibleChat() }
         .modifier(IOSDiagnosticsHooks(selection: selection))
@@ -202,7 +206,7 @@ struct IOSRootView: View {
             profileSoulFile: $profileSoulFile,
             profileReportSelection: $profileReportSelection,
             isSettingsPresented: $isSettingsPresented,
-            onOpenConversation: { openConversation($0) },
+            onOpenConversation: { openConversation($0, libraryTarget: $1) },
             onUnpaired: { Task { await leavePairing() } },
             unavailableButton: { dismissSheet in
                 unavailableButton(for: connection.unavailableAction, dismissSheet: dismissSheet)
@@ -521,9 +525,15 @@ struct IOSRootView: View {
 
     /// Opens one conversation in the Chat tab, from a feed row, an
     /// accepted chat idea or a finished run's push.
-    private func openConversation(_ id: String, runID: String? = nil) {
+    private func openConversation(
+        _ id: String, runID: String? = nil, libraryTarget: LibraryChatTarget? = nil
+    ) {
         selection = .chat
-        Task { await chatSession?.open(conversationID: id, scrollToRunID: runID) }
+        Task {
+            await chatSession?.open(
+                conversationID: id, scrollToRunID: runID, libraryTarget: libraryTarget
+            )
+        }
     }
 
     /// Switches to the chat with `text` in the composer for the owner to

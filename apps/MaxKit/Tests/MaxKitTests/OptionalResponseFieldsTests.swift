@@ -222,6 +222,17 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     title: "Sony XM5", subtitle: "Sony", price: "$299", url: "https://shop.example/1"
                 )
             }
+        case "GET /v1/library response 200[].message_id":
+            // LibraryEntry decodes message_id as optional (task 914), so a
+            // listing from an engine that predates it still opens the chat,
+            // at its end.
+            return {
+                let json = #"{"id":"att-1","kind":"media","source":"you","name":"photo.png","#
+                    + #""content_type":"image/png","size":1024,"#
+                    + #""created_at":"2026-12-10T07:00:00+00:00","conversation_id":"chat-1"}"#
+                let row = try JSONDecoder().decode(LibraryEntry.self, from: Data(json.utf8))
+                return row.messageID == nil && row.conversationID == "chat-1"
+            }
         case "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<office_file>.open_path":
             // MessageItemOut decodes open_path as optional (task 889), so a
             // card from an engine that predates it has no verified path and
@@ -286,6 +297,12 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
                 let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
                 return row.apiVersion == 3 && row.identityFile == nil
+            }
+        case "GET /v1/version response 200.push_notifier_running":
+            return {
+                let json = #"{"api_version":3,"engine_version":"0.1.0","push_available":false}"#
+                let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
+                return row.pushNotifierRunning == nil && row.effectivePushAvailable == false
             }
         case "GET /v1/approvals response 200[].scope_offered",
             "POST /v1/approvals/{approval_id}/decision response 200.scope_offered":

@@ -230,13 +230,11 @@ class VersionOut(ResponseModel):
     """The engine and API versions.
 
     ``engine_build`` identifies the exact installed engine source; it is null in a
-    development checkout, which has no build id. ``push_available`` is whether
-    this Mac is configured for APNs (key id, team id and topic set); the key
-    itself is checked once at startup, and a bad key still logs
-    ``push_disabled``. The apps ask for notification permission only when it
-    is true, so a Mac that sends no pushes says so instead of asking. The
-    engine always sends it; the field carries a schema default only so that
-    adding it is compatible with an app built against an engine without it.
+    development checkout, which has no build id. ``push_available`` is the
+    legacy APNs configuration hint. ``push_notifier_running`` says whether
+    the engine has installed its push handler for this process, not whether
+    it can reach APNs right now. New apps prefer this signal and fall back
+    to the legacy hint on an older engine.
     ``identity_file`` is the same shape: true when this engine serves
     IDENTITY.md beside SOUL.md and MEMORY.md, so a newer app never asks an
     older engine for a document it does not have (task 540).
@@ -255,6 +253,7 @@ class VersionOut(ResponseModel):
     engine_build: str | None
     chat_queue: bool
     push_available: bool = False
+    push_notifier_running: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     identity_file: bool = False
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     attachment_limits: AttachmentLimitsOut | None = None

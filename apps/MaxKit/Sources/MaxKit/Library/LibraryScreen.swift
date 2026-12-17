@@ -29,14 +29,14 @@ public func libraryItems(
 /// the segment, so the screen has no title.
 public struct LibraryScreen: View {
     @Bindable private var session: LibrarySession
-    private let onOpenConversation: (String) -> Void
+    private let onOpenConversation: (LibraryChatTarget) -> Void
     @State private var detailItem: LibraryEntry?
     /// Export recheck refused (task 893): inline error shown.
     @State private var exportRefused = false
 
     public init(
         session: LibrarySession,
-        onOpenConversation: @escaping (String) -> Void
+        onOpenConversation: @escaping (LibraryChatTarget) -> Void
     ) {
         self.session = session
         self.onOpenConversation = onOpenConversation

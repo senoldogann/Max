@@ -225,7 +225,7 @@ extension MacRootView {
                 highlightedApprovalID: highlightedApprovalID,
                 onClose: { showInspector = false },
                 onOpenApproval: openApprovalFromActivity,
-                onOpenConversation: { openSideChat($0) },
+                onOpenConversation: { openSideChat($0, libraryTarget: $1) },
                 onOpenSchedules: { selection = .schedules },
                 viewerState: liveViewerState
             )

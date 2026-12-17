@@ -503,9 +503,12 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// Whether the engine queues messages sent while a reply is running.
     public var chatQueue: Bool?
     public var supportsSkills: Bool { features?.contains("skills") == true }
-    /// Whether this Mac can send pushes: nil from an older engine, which
-    /// never said, so the phone keeps asking as before.
+    /// Legacy push hint: older engines used APNs configuration, or omitted it.
     public var pushAvailable: Bool?
+    /// This engine installed a push notifier for the current process.
+    public var pushNotifierRunning: Bool?
+    /// Prefer the running signal; nil from an engine that reported neither.
+    public var effectivePushAvailable: Bool? { pushNotifierRunning ?? pushAvailable }
     /// Whether this engine serves IDENTITY.md beside Soul and Memory:
     /// nil from an older engine, which the profile then never asks for
     /// the identity document (task 540).
@@ -542,6 +545,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         engineBuild = try container.decodeIfPresent(String.self, forKey: .engineBuild)
         chatQueue = try container.decodeIfPresent(Bool.self, forKey: .chatQueue)
         pushAvailable = try container.decodeIfPresent(Bool.self, forKey: .pushAvailable)
+        pushNotifierRunning = try container.decodeIfPresent(Bool.self, forKey: .pushNotifierRunning)
         identityFile = try container.decodeIfPresent(Bool.self, forKey: .identityFile)
         features = try container.decodeIfPresent([String].self, forKey: .features)
         attachmentLimits = try? container.decodeIfPresent(
@@ -563,6 +567,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
         case pushAvailable = "push_available"
+        case pushNotifierRunning = "push_notifier_running"
         case identityFile = "identity_file"
         case features
         case attachmentLimits = "attachment_limits"

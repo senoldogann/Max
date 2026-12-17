@@ -398,14 +398,160 @@ final class NotificationReplyTests: XCTestCase {
     func testOneClaimStopsARacingDrain() async throws {
         let entry = QueuedNotificationReply(conversationID: "c1", text: "once")
         try queue.enqueue(entry)
-        XCTAssertTrue(queue.claim(messageID: entry.messageID))
-        XCTAssertFalse(queue.claim(messageID: entry.messageID))
+        let claim = try XCTUnwrap(queue.claim(messageID: entry.messageID))
+        XCTAssertNil(queue.claim(messageID: entry.messageID))
         let sends = SendRecorder()
         await sender.drain(queue: queue) { sends.ids.append($0.messageID) }
         XCTAssertEqual(sends.ids, [])
-        queue.releaseClaim(messageID: entry.messageID)
+        claim.release()
         await sender.drain(queue: queue) { sends.ids.append($0.messageID) }
         XCTAssertEqual(sends.ids, [entry.messageID])
+    }
+
+    /// Task 955: markFailed hides by rename first, stamps after.
+    /// Interrupted after the rename, the old reader (fixture below)
+    /// sends only the waiting control; the unstamped entry in
+    /// `failed/` still reads failed, and the stamp step that
+    /// follows changes nothing for the old reader either.
+    func testAnInterruptedMarkFailedIsInvisibleToTheOldReader() throws {
+        let now = Date()
+        let refused = QueuedNotificationReply(conversationID: "c1", text: "refused", queuedAt: now)
+        let waiting = QueuedNotificationReply(conversationID: "c1", text: "waiting", queuedAt: now)
+        for entry in [refused, waiting] { try queue.enqueue(entry) }
+        // Step 1 alone, as a crash between the steps leaves it.
+        XCTAssertTrue(queue.store.moveToFailed(messageID: refused.messageID))
+        XCTAssertEqual(queue.failed().map(\.text), ["refused"])
+        XCTAssertNil(queue.failed().first?.failedAt)
+        XCTAssertEqual(queue.pending(now: now).map(\.text), ["waiting"])
+        var sent: [String] = []
+        OldReplyDispatcher(directory: directory).dispatch(now: now) { sent.append($0.text) }
+        XCTAssertEqual(sent, ["waiting"])
+        // Step 2: the rewrite stamps failedAt inside `failed/`.
+        var stamped = refused
+        stamped.failedAt = now
+        try queue.store.save(stamped)
+        OldReplyDispatcher(directory: directory).dispatch(now: now) { sent.append($0.text) }
+        XCTAssertEqual(sent, ["waiting"])
+        XCTAssertEqual(queue.failed(), [stamped])
+    }
+
+    /// Task 955: two drains race on one entry and the first finishes
+    /// between the second's load and its claim. The second's claim
+    /// re-reads, finds the entry gone (or changed), and skips:
+    /// exactly one send, and no claim left behind.
+    func testAClaimOnStaleBytesSendsNothing() async throws {
+        let entry = QueuedNotificationReply(conversationID: "c1", text: "once")
+        try queue.enqueue(entry)
+        let snapshot = try XCTUnwrap(queue.pending().first)
+        let sends = SendRecorder()
+        await sender.drain(queue: queue) { sends.ids.append($0.messageID) }
+        XCTAssertEqual(sends.ids, [entry.messageID])
+        XCTAssertNil(queue.claimWaiting(snapshot))
+        XCTAssertNotNil(queue.claim(messageID: entry.messageID))
+        // Changed under the snapshot: also skipped, entry kept.
+        let changed = QueuedNotificationReply(conversationID: "c1", text: "before")
+        try queue.enqueue(changed)
+        let stale = try XCTUnwrap(queue.pending().first)
+        try queue.store.save(QueuedNotificationReply(
+            conversationID: "c1", text: "after", messageID: changed.messageID,
+            queuedAt: changed.queuedAt))
+        XCTAssertNil(queue.claimWaiting(stale))
+        XCTAssertEqual(queue.pending().map(\.text), ["after"])
+    }
+
+    /// Task 959: the fresh reply path re-reads after its claim,
+    /// like a drain. Storing awaits the cap notice; a drain that
+    /// claims, sends and removes the fresh entry in that await
+    /// leaves nothing for the fresh path to send again, and no
+    /// waiting notice is posted for a reply already delivered.
+    func testAFreshReplyADrainAlreadySentIsNotSentAgain() async throws {
+        let now = Date()
+        for index in 0..<NotificationReplyQueue.maxCount {
+            try queue.enqueue(QueuedNotificationReply(
+                conversationID: "c1", text: "old \(index)",
+                queuedAt: now.addingTimeInterval(Double(index - NotificationReplyQueue.maxCount))))
+        }
+        let sends = SendRecorder()
+        var drained = false
+        notices.onPost = { _ in
+            guard !drained else { return }
+            drained = true
+            // The other process: its own queue and sender, same files.
+            let otherQueue = NotificationReplyQueue(
+                store: NotificationReplyStore(directory: self.directory))
+            let other = NotificationReplySender(notices: self.notices)
+            await other.drain(queue: otherQueue, now: now) { sends.texts.append($0.text) }
+        }
+        await sender.reply(
+            conversationID: "c1", text: "fresh", queue: queue, now: now
+        ) { sends.texts.append($0.text) }
+        XCTAssertTrue(drained)
+        XCTAssertEqual(sends.texts.filter { $0 == "fresh" }.count, 1)
+        XCTAssertEqual(queue.pending(now: now), [])
+        // Only the cap's not-sent notice for the pushed-out oldest.
+        XCTAssertEqual(notices.posted.map(\.reason), [.notSent])
+        XCTAssertEqual(notices.posted.first?.reply.text, "old 0")
+    }
+
+    /// Task 959: claim ownership is a flock held on an open fd, so
+    /// two claimants racing on one message give exactly one holder,
+    /// however often they race; the loser holds nothing to release.
+    func testRacingClaimantsGetExactlyOneHolder() throws {
+        let entry = QueuedNotificationReply(conversationID: "c1", text: "once")
+        try queue.enqueue(entry)
+        let first = queue!
+        let other = NotificationReplyQueue(store: NotificationReplyStore(directory: directory))
+        for _ in 0..<50 {
+            let box = ClaimRaceBox()
+            DispatchQueue.concurrentPerform(iterations: 2) { turn in
+                let won = (turn == 0 ? first : other).claim(messageID: entry.messageID)
+                box.record(won)
+            }
+            XCTAssertEqual(box.holders.count, 1)
+            box.holders.forEach { $0.release() }
+        }
+    }
+
+    /// Task 959: a holder that dies (its fd closes with no release)
+    /// frees the claim at once; no age-based takeover is waited out.
+    func testADeadHolderFreesTheClaimAtOnce() throws {
+        let entry = QueuedNotificationReply(conversationID: "c1", text: "once")
+        try queue.enqueue(entry)
+        var claim: NotificationReplyClaim? = queue.claim(messageID: entry.messageID)
+        XCTAssertNotNil(claim)
+        XCTAssertNil(queue.claim(messageID: entry.messageID))
+        claim = nil
+        let next = try XCTUnwrap(queue.claim(messageID: entry.messageID))
+        next.release()
+    }
+
+    /// Task 959: only the holder releases. A non-holder has no claim
+    /// to present, releasing another message's claim or releasing
+    /// twice frees nothing, and an old build's fresh token claim
+    /// (no lock held) is honoured until it is ten minutes old.
+    func testOnlyTheHolderReleases() throws {
+        let entry = QueuedNotificationReply(conversationID: "c1", text: "once")
+        let otherEntry = QueuedNotificationReply(conversationID: "c1", text: "twice")
+        try queue.enqueue(entry)
+        try queue.enqueue(otherEntry)
+        let claim = try XCTUnwrap(queue.claim(messageID: entry.messageID))
+        XCTAssertNil(queue.claim(messageID: entry.messageID))
+        let otherClaim = try XCTUnwrap(queue.claim(messageID: otherEntry.messageID))
+        otherClaim.release()
+        otherClaim.release()
+        XCTAssertNil(queue.claim(messageID: entry.messageID))
+        claim.release()
+        claim.release()
+        let again = try XCTUnwrap(queue.claim(messageID: entry.messageID))
+        again.release()
+        // An old build's token in the file, fresh, still blocks.
+        let claimFile = directory.appendingPathComponent("claims/\(entry.messageID.uuidString).claim")
+        try "old-token".write(to: claimFile, atomically: false, encoding: .utf8)
+        XCTAssertNil(queue.claim(messageID: entry.messageID))
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-601)], ofItemAtPath: claimFile.path)
+        let taken = try XCTUnwrap(queue.claim(messageID: entry.messageID))
+        taken.release()
     }
 
     /// A reply is idempotent on its message id, so only an answer that says
@@ -443,14 +589,18 @@ final class NotificationReplyTests: XCTestCase {
 /// A failure that is not maxd answering, as when no client can be built.
 private struct NoClientError: Error {}
 
-/// Records the notices instead of posting them.
+/// Records the notices instead of posting them. `onPost` runs
+/// inside the post, so a test can land another actor in the await
+/// a caller is suspended on.
 @MainActor
 final class RecordedReplyNotices: NotificationReplyNoticePosting {
     var posted: [NotificationReplyNotice] = []
     var removed: [UUID] = []
+    var onPost: (@MainActor (NotificationReplyNotice) async -> Void)?
 
     func post(_ notice: NotificationReplyNotice) async {
         posted.append(notice)
+        await onPost?(notice)
     }
 
     func remove(messageID: UUID) {
@@ -497,5 +647,18 @@ private struct OldReplyDispatcher {
             if abs(now.timeIntervalSince(entry.queuedAt)) <= 24 * 60 * 60 { send(entry) }
             try? FileManager.default.removeItem(at: file)
         }
+    }
+}
+
+/// Collects the winners of a claim race from both threads.
+private final class ClaimRaceBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var holders: [NotificationReplyClaim] = []
+
+    func record(_ claim: NotificationReplyClaim?) {
+        guard let claim else { return }
+        lock.lock()
+        holders.append(claim)
+        lock.unlock()
     }
 }

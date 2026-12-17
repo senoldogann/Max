@@ -82,7 +82,9 @@ final class ChatStaleLeftoverTests: StaleLoadTestCase {
         XCTAssertFalse(session.isReadOnly)
         XCTAssertNotNil(session.transcript.failure)
 
-        version.answer(versionJSON)
+        version.answer(
+            String(versionJSON.dropLast()) + #","push_notifier_running":false}"#
+        )
         list.answer("[]")
         let outcome = await starting.value
         guard case .superseded(.success(_)) = outcome else {
@@ -92,6 +94,8 @@ final class ChatStaleLeftoverTests: StaleLoadTestCase {
         XCTAssertTrue(session.isConnected)
         XCTAssertEqual(session.connectionState, .live)
         XCTAssertFalse(session.isLoading)
+        XCTAssertEqual(session.pushAvailability, .unverified)
+        XCTAssertFalse(session.pushAvailability.permitsPrompt)
     }
 
     /// The version check of a start the owner already moved past fails
