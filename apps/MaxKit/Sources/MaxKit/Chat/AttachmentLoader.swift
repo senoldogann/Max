@@ -236,12 +236,14 @@ public final class AttachmentLoader {
                         id: id,
                         size: LibraryThumbnailSize(covering: maxPixelSize),
                         engine: engineThumbnail.engine
-                    ),
+                    )
+            {
+                // Decoded outside the `if` condition: a trailing
+                // closure there does not parse.
                 let picture = await Task.detached(priority: .userInitiated) {
                     cardThumbnail(data, maxPixelSize: maxPixelSize)
                 }.value
-            {
-                return picture
+                if let picture { return picture }
             }
             guard let self, let data = await self.bytes(id: id) else { return nil }
             return await Task.detached(priority: .userInitiated) {
