@@ -96,13 +96,15 @@ def thumbnail(root: Path, record: AttachmentRecord, size: ThumbnailSize) -> Path
     """
     if record.kind != "image":
         raise NotAnImage(record.kind)
+    # The original is checked before the cache, so a thumbnail never
+    # outlives the file the download route already answers 404 for.
+    source = root / record.id
+    if not source.is_file():
+        raise ThumbnailSourceGone(record.id)
     cached = _cache_path(root, record, size)
     if cached.is_file() and not cached.is_symlink() and cached.stat().st_size > 0:
         os.utime(cached)  # A hit is a use: the prune keeps what is served.
         return cached
-    source = root / record.id
-    if not source.is_file():
-        raise ThumbnailSourceGone(record.id)
     edge = THUMBNAIL_EDGES[size]
     try:
         with Image.open(source, formats=["JPEG", "PNG"]) as image:

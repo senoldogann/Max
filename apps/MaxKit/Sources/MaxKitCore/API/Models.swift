@@ -660,6 +660,11 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case library = "library"
     /// Library items carry title/size/duration (task 871).
     case libraryMetadata = "library_metadata"
+    /// A library picture's downscaled thumbnail:
+    /// `GET /v1/attachments/{id}/thumbnail`. The grid asks only when
+    /// this name is listed and reads the original otherwise, so an
+    /// engine before the route is never probed with it (task 871).
+    case libraryThumbnails = "library_thumbnails"
     /// A schedule's Run now and run history (task 541):
     /// `POST /v1/schedules/{id}/run` and `GET /v1/schedules/{id}/runs`.
     case scheduleRunNow = "schedule_run_now"
