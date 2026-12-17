@@ -367,12 +367,18 @@ public struct NotificationReplyQueue: Sendable {
         reconcile()
         try store.save(reply)
         // The cap bounds waiting entries; pushed-out ones turn failed.
+        // An entry another process holds is skipped, not moved (task
+        // 963): its send may still end retryLater, and a failed entry
+        // is never retried by the drain. The next enqueue re-checks it.
         let waiting = store.load().filter { $0.failedAt == nil }
         var excess = waiting.count - Self.maxCount
         var dropped: [QueuedNotificationReply] = []
         for entry in waiting where excess > 0 {
-            guard !protecting.contains(entry.messageID) else { continue }
+            guard !protecting.contains(entry.messageID),
+                let claim = store.claim(messageID: entry.messageID)
+            else { continue }
             if markFailed(messageID: entry.messageID) != nil { dropped.append(entry) }
+            claim.release()
             excess -= 1
         }
         return dropped
@@ -384,14 +390,22 @@ public struct NotificationReplyQueue: Sendable {
     }
 
     /// Marks expired waiting entries failed (task 930) and returns
-    /// them; a dispatching entry in `protecting` stays (task 754).
+    /// them; a dispatching entry in `protecting` stays (task 754), and
+    /// so does one another process holds (task 963): the claim is the
+    /// same flock the drain takes, held across the move so no dispatch
+    /// can start between the check and the rename. A skipped entry is
+    /// re-checked on the next pass.
     public func expire(
         now: Date = Date(), protecting: Set<UUID> = []
     ) -> [QueuedNotificationReply] {
         reconcile()
         return store.load()
             .filter { $0.failedAt == nil && Self.isExpired($0, now: now) && !protecting.contains($0.messageID) }
-            .filter { markFailed(messageID: $0.messageID, at: now) != nil }
+            .filter { entry in
+                guard let claim = store.claim(messageID: entry.messageID) else { return false }
+                defer { claim.release() }
+                return markFailed(messageID: entry.messageID, at: now) != nil
+            }
     }
 }
 
