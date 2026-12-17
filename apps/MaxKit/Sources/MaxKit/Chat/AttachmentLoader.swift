@@ -195,8 +195,16 @@ public final class AttachmentLoader {
     /// `attachments`. Cached per id and size; concurrent asks
     /// share one decode, and the bytes behind it come from the
     /// same cache `bytes(id:)` keeps, so opening the viewer after
-    /// the bubble showed costs no second fetch.
-    func thumbnail(id: String, maxPixelSize: Int) async -> CGImage? {
+    /// the bubble showed costs no second fetch. With
+    /// `preferEngineThumbnail` (the library grid, task 871) an
+    /// engine listing `library_thumbnails` is asked for its
+    /// downscaled JPEG first, so the grid never downloads a full
+    /// original; any failure there falls back to the original
+    /// bytes, which also covers a format the engine cannot
+    /// thumbnail but this build can draw.
+    func thumbnail(
+        id: String, maxPixelSize: Int, preferEngineThumbnail: Bool = false
+    ) async -> CGImage? {
         pruneExpiredFailures()
         let key = "\(id)@\(maxPixelSize)"
         if let thumbnail = thumbnails[key] {
@@ -210,7 +218,33 @@ public final class AttachmentLoader {
         }
         if recentlyFailed(thumbnailFailedAt[key]) { return nil }
         guard isAvailable else { return nil }
+        // The engine thumbnail is asked for only when the recorded
+        // version answer lists it; an older engine keeps the
+        // original-bytes path and is never probed (task 871).
+        let engineThumbnail: (client: MaxClient, engine: VersionOut)? =
+            if preferEngineThumbnail, bytesCache[id] == nil, let engine,
+                engine.supports(.libraryThumbnails)
+            {
+                (client, engine)
+            } else {
+                nil
+            }
         let task = Task<CGImage?, Never> { [weak self] in
+            if let engineThumbnail,
+                let data = try? await engineThumbnail.client
+                    .attachmentThumbnailData(
+                        id: id,
+                        size: LibraryThumbnailSize(covering: maxPixelSize),
+                        engine: engineThumbnail.engine
+                    )
+            {
+                // Decoded outside the `if` condition: a trailing
+                // closure there does not parse.
+                let picture = await Task.detached(priority: .userInitiated) {
+                    cardThumbnail(data, maxPixelSize: maxPixelSize)
+                }.value
+                if let picture { return picture }
+            }
             guard let self, let data = await self.bytes(id: id) else { return nil }
             return await Task.detached(priority: .userInitiated) {
                 cardThumbnail(data, maxPixelSize: maxPixelSize)

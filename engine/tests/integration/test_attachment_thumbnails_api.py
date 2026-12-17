@@ -95,6 +95,24 @@ def test_a_deleted_attachment_answers_404_and_its_cache_is_gone(tmp_path: Path) 
         assert _thumbnail(client, str(uuid4())).status_code == 404
 
 
+def test_a_missing_original_answers_404_even_with_a_warm_cache(tmp_path: Path) -> None:
+    """dot's review of #1147 (msg 8623): a cache hit was served before the
+    original was checked, so a thumbnail outlived a stored file that the
+    download route already answers 404 for."""
+    settings = Settings(data_dir=tmp_path)
+    client = client_for(settings, RecordingProvider())
+    with client:
+        chat = conversation(client)
+        key = upload(client, chat, _png(800, 800), "photo.png")
+        assert _thumbnail(client, key).status_code == 200
+        assert _cache_files(settings)
+
+        (settings.attachments_dir / key).unlink()
+
+        assert client.get(f"/v1/attachments/{key}").status_code == 404
+        assert _thumbnail(client, key).status_code == 404
+
+
 def test_erase_removes_the_thumbnail_cache(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     client = client_for(settings, RecordingProvider())

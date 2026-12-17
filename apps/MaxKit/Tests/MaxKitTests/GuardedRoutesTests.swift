@@ -147,6 +147,14 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.library(limit: 1, engine: engine)
             }
+        case "GET /v1/attachments/{attachment_id}/thumbnail":
+            return GuardedCall(
+                request: "GET /v1/attachments/abc123/thumbnail"
+            ) { client, engine in
+                _ = try await client.attachmentThumbnailData(
+                    id: "abc123", size: .small, engine: engine
+                )
+            }
         case "POST /v1/schedules/{schedule_id}/run":
             // The engine sees the filled-in path, not the route template.
             return GuardedCall(request: "POST /v1/schedules/schedule-1/run") { client, engine in

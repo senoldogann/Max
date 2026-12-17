@@ -8,9 +8,10 @@ classifier:
 * old app, new engine: every stable route still answers the same way, so
   the stable app decodes everything it already reads;
 * new app, old engine: a stable engine answers 404 for the thumbnail
-  path, so the route is breaking for the new app unless no app calls it
-  (``NOT_CALLED``). Dropping the table entry, or an app starting to call
-  the route before an engine serving it is installed, fails here.
+  path, so the route is breaking for the new app unless the call is
+  guarded behind the ``library_thumbnails`` version feature, which the
+  old engine does not list (task 871 slice 2: the grid calls it only
+  then, and reads the original otherwise).
 """
 
 import copy
@@ -21,7 +22,7 @@ from typing import cast
 from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_baseline as _b
 from support.api_compat import classify
-from support.api_compat_guarded import NO_GUARDS, Guards
+from support.api_compat_guarded import NO_GUARDS, Guards, capabilities
 from support.api_compat_rules import NEW_APP, OLD_APP
 
 REPO = Path(__file__).parents[3]
@@ -63,16 +64,28 @@ def test_the_stable_app_reads_the_new_engine_unchanged() -> None:
     )
 
 
-def test_the_new_app_against_the_stable_engine_needs_the_not_called_entry() -> None:
+def test_the_new_app_against_the_stable_engine_needs_the_feature_guard() -> None:
     head = _head()
     stable = _stable_shape(head)
     bare = classify(stable, head, NO_OPEN, guards=NO_GUARDS)
     assert {d.verdict for d in bare if d.pair == NEW_APP} == {"breaking"}, (
-        "without an excuse a stable engine would 404 the new app's thumbnail call"
+        "without a guard a stable engine would 404 the new app's thumbnail call"
     )
-    excused = classify(stable, head, NO_OPEN, guards=Guards(not_called=_b.not_called()))
-    assert ROUTE in _b.not_called(), "add the route to NOT_CALLED or guard it behind a capability"
-    assert {d.verdict for d in excused} == {"compatible"}
+    assert ROUTE not in _b.not_called(), "the app calls the route now; it cannot stay NOT_CALLED"
+    assert _b.guarded_routes()[ROUTE] == "library_thumbnails"
+    head_features = _b.head_features()
+    assert "library_thumbnails" in head_features
+    guarded = classify(
+        stable,
+        head,
+        NO_OPEN,
+        guards=Guards(
+            entries=_b.guarded_routes(),
+            head=capabilities(head, head_features),
+            baseline=capabilities(stable, head_features - {"library_thumbnails"}),
+        ),
+    )
+    assert {d.verdict for d in guarded} == {"compatible"}
 
 
 def test_the_thumbnail_answer_is_bytes_a_json_reader_never_sees() -> None:
