@@ -230,4 +230,42 @@ final class AvatarTests: XCTestCase {
             .show(.completed)
         )
     }
+
+    /// Task 793: the clip plays only while it can be seen and the device is
+    /// not saving power; each stop on its own shows the still instead.
+    func testPlaybackStopsForEveryReasonOnItsOwn() {
+        let playing = AvatarPlaybackConditions(
+            sceneIsActive: true,
+            reduceMotion: false,
+            lowPowerMode: false,
+            windowIsVisible: true,
+            idleHasSettled: false
+        )
+        XCTAssertTrue(avatarPlaysVideo(playing))
+
+        var stopped = playing
+        stopped.sceneIsActive = false
+        XCTAssertFalse(avatarPlaysVideo(stopped), "background scene")
+
+        stopped = playing
+        stopped.reduceMotion = true
+        XCTAssertFalse(avatarPlaysVideo(stopped), "Reduce Motion")
+
+        stopped = playing
+        stopped.lowPowerMode = true
+        XCTAssertFalse(avatarPlaysVideo(stopped), "Low Power Mode")
+
+        stopped = playing
+        stopped.windowIsVisible = false
+        XCTAssertFalse(avatarPlaysVideo(stopped), "occluded or minimized Mac window")
+
+        stopped = playing
+        stopped.idleHasSettled = true
+        XCTAssertFalse(avatarPlaysVideo(stopped), "idle settled to the still")
+    }
+
+    /// The idle clip settles after two of its 8-second loops.
+    func testIdleSettlesAfterTwoLoops() {
+        XCTAssertEqual(avatarIdleSettleSeconds, 16)
+    }
 }

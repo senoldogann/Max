@@ -167,3 +167,56 @@ struct AvatarPlayerLayerView: UIViewRepresentable {
     }
 }
 #endif
+
+#if os(macOS)
+/// Reports whether the window holding the avatar is visible at all.
+///
+/// A minimized or fully occluded Mac window keeps an active scene phase, so
+/// without this the clip kept decoding where nobody could see it (task 793).
+struct AvatarWindowVisibility: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    final class VisibilityView: NSView {
+        var onChange: ((Bool) -> Void)?
+        private var observation: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observation {
+                NotificationCenter.default.removeObserver(observation)
+                self.observation = nil
+            }
+            guard let window else { return }
+            report(window)
+            observation = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                guard let self, let window = self.window else { return }
+                self.report(window)
+            }
+        }
+
+        private func report(_ window: NSWindow) {
+            onChange?(window.occlusionState.contains(.visible))
+        }
+
+        deinit {
+            if let observation {
+                NotificationCenter.default.removeObserver(observation)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> VisibilityView {
+        let view = VisibilityView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateNSView(_ view: VisibilityView, context: Context) {
+        view.onChange = onChange
+    }
+}
+#endif

@@ -28,6 +28,12 @@ public struct AvatarView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+    /// False while the Mac window is minimized or fully occluded; always
+    /// true on iPhone, where the scene phase already says it.
+    @State private var windowIsVisible = true
+    /// The idle clip has looped its two rounds and settled to the still.
+    @State private var idleHasSettled = false
 
     public init(
         state: AvatarState,
@@ -43,7 +49,17 @@ public struct AvatarView: View {
     }
 
     private var playsVideo: Bool {
-        scenePhase == .active && !reduceMotion
+        avatarPlaysVideo(conditions(idleHasSettled: idleHasSettled))
+    }
+
+    private func conditions(idleHasSettled: Bool) -> AvatarPlaybackConditions {
+        AvatarPlaybackConditions(
+            sceneIsActive: scenePhase == .active,
+            reduceMotion: reduceMotion,
+            lowPowerMode: lowPowerMode,
+            windowIsVisible: windowIsVisible,
+            idleHasSettled: idleHasSettled
+        )
     }
 
     private var clipFrame: AvatarClipFrame {
@@ -80,6 +96,19 @@ public struct AvatarView: View {
             }
         }
         .task(id: target) { await follow(target) }
+        .task(id: IdleSettle(state: displayed, canPlay: avatarPlaysVideo(conditions(idleHasSettled: false)))) {
+            await settleIdle()
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: Notification.Name.NSProcessInfoPowerStateDidChange)
+        ) { _ in
+            lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+        .background {
+            #if os(macOS)
+                AvatarWindowVisibility { visible in windowIsVisible = visible }
+            #endif
+        }
         .task(id: StillReaction(state: displayed, playsVideo: playsVideo)) { await finishStillReaction() }
         .accessibilityElement()
         .accessibilityLabel(Text(verbatim: "Max"))
@@ -141,6 +170,25 @@ public struct AvatarView: View {
         }
         onReactionFinished(state)
     }
+
+    /// The idle clip loops twice, then settles to the still until the state
+    /// changes; a clip nobody is watching is a decode nobody needs.
+    private func settleIdle() async {
+        idleHasSettled = false
+        guard displayed == .idle, avatarPlaysVideo(conditions(idleHasSettled: false)) else { return }
+        do {
+            try await Task.sleep(for: .seconds(avatarIdleSettleSeconds))
+        } catch {
+            return  // Cancelled because the state or playback changed.
+        }
+        idleHasSettled = true
+    }
+}
+
+/// The identity of the idle-settle timer.
+private struct IdleSettle: Equatable {
+    let state: AvatarState
+    let canPlay: Bool
 }
 
 /// The identity of the still-reaction timer.
