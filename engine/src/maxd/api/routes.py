@@ -147,6 +147,10 @@ VERSION_FEATURES: tuple[str, ...] = (
     "library",
     # ``library_metadata``: items carry title/size/duration (871).
     "library_metadata",
+    # ``library_thumbnails``: ``GET /v1/attachments/{id}/thumbnail``
+    # serves a downscaled JPEG; the library grid asks only when this
+    # name is listed and reads the original otherwise (task 871).
+    "library_thumbnails",
     "push_preferences",
     # ``memory_changes``: ``GET /v1/memory-changes`` lists committed
     # MEMORY.md changes; the Recent changes list shows only when this
@@ -170,6 +174,9 @@ VERSION_FEATURES: tuple[str, ...] = (
     # ``schedule_run_now``: Run now and the per-schedule run history
     # (task 541).
     "schedule_run_now",
+    # ``report_metrics``: problem reports may carry ``app_metrics`` and
+    # ``timing`` chat_open events; an older engine refuses both (task 838).
+    "report_metrics",
 )
 
 

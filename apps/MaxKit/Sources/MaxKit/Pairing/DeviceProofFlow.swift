@@ -163,7 +163,7 @@ public struct DeviceProofFlow: Sendable {
         #if os(macOS)
             if let macProof { return try await macProof.mayTryBearerFirst() }
         #endif
-        return true
+        return !secretSaveStartsWithProof(hasLocalKey: hasLocalKey())
     }
 
     private func sendBeforeProof<T>(
@@ -181,10 +181,13 @@ public struct DeviceProofFlow: Sendable {
     }
 
     /// Saves one secret card, which still needs its proof (task 576). A
-    /// 403 `needs_device_proof` signs target `secret_request:{id}`,
-    /// old `pending`, new `saved`, purpose `secret_save` and resends,
-    /// and a 403 `needs_device_key` throws without a prompt. The
-    /// signature binds the card, never the value.
+    /// device with a proof key signs target `secret_request:{id}`, old
+    /// `pending`, new `saved`, purpose `secret_save` in the first request,
+    /// with no wasted bearer-only 403 round trip; a keyless device has
+    /// nothing to sign and tries bearer first. A 403 `needs_device_proof`
+    /// retries once with a fresh challenge, and a 403 `needs_device_key`
+    /// throws without a prompt. The signature binds the card, never the
+    /// value.
     public func saving<T>(
         requestID: String,
         reason: String,

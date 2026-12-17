@@ -266,6 +266,7 @@ def test_attachment_fixtures_are_live_upload_and_delete(
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     client = Client("http://127.0.0.1:8770", "fixture-token", 3, {})
     capture = Capture(tmp_path)
+    capture.bodies["version"] = {"features": []}
 
     capture_attachments(client, capture, "conversation-1")
 

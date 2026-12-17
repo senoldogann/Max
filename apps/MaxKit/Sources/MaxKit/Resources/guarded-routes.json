@@ -60,6 +60,10 @@
     "capability": "library"
   },
   {
+    "route": "GET /v1/attachments/{attachment_id}/thumbnail",
+    "capability": "library_thumbnails"
+  },
+  {
     "route": "POST /v1/schedules/{schedule_id}/run",
     "capability": "schedule_run_now"
   },

@@ -660,6 +660,11 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case library = "library"
     /// Library items carry title/size/duration (task 871).
     case libraryMetadata = "library_metadata"
+    /// A library picture's downscaled thumbnail:
+    /// `GET /v1/attachments/{id}/thumbnail`. The grid asks only when
+    /// this name is listed and reads the original otherwise, so an
+    /// engine before the route is never probed with it (task 871).
+    case libraryThumbnails = "library_thumbnails"
     /// A schedule's Run now and run history (task 541):
     /// `POST /v1/schedules/{id}/run` and `GET /v1/schedules/{id}/runs`.
     case scheduleRunNow = "schedule_run_now"
@@ -693,6 +698,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// `never_ask` field on `GET /v1/policy` (task 830). An engine
     /// before it has no route, so the switch never shows.
     case neverAsk = "never_ask"
+    /// Problem reports may carry typed MetricKit summaries (`app_metrics`)
+    /// and `timing` chat_open events (task 838). An engine before it
+    /// refuses both, so the app strips them until this is listed.
+    case reportMetrics = "report_metrics"
 }
 
 /// The engine health check.

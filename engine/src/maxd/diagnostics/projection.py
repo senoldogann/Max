@@ -13,6 +13,7 @@ from maxd.problem_reports import (
     ReportEvent,
     ScreenEvent,
     StreamEvent,
+    TimingEvent,
 )
 from maxd.providers.base import ERROR_CODES
 
@@ -128,6 +129,8 @@ def _event(event: ReportEvent, routes: frozenset[str]) -> JsonObject:
             )
         case ScreenEvent():
             result.update(screen=event.screen if event.screen in _SCREENS else OTHER)
+        case TimingEvent():
+            result.update(name=event.name, ms=event.ms, message_count=event.message_count)
     return result
 
 
