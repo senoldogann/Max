@@ -94,5 +94,12 @@ class MemoryBackgroundRuns:
         """
         if work is not None:
             await work(run)
+        # The slot covers the work, not the row write (task 947): the
+        # finalize below runs in a thread, so holding the slot until
+        # this task ends would refuse a pass requested after the row
+        # already reads final. Release first; a failure above keeps
+        # the slot until the task ends, as before.
+        if self._active is asyncio.current_task():
+            self._active = None
         store = RunStore(self._database_path)
         await asyncio.to_thread(store.finish_existing_run, run, Done(), "")
