@@ -459,6 +459,40 @@ final class NotificationReplyTests: XCTestCase {
         XCTAssertEqual(queue.pending().map(\.text), ["after"])
     }
 
+    /// Task 959: the fresh reply path re-reads after its claim,
+    /// like a drain. Storing awaits the cap notice; a drain that
+    /// claims, sends and removes the fresh entry in that await
+    /// leaves nothing for the fresh path to send again, and no
+    /// waiting notice is posted for a reply already delivered.
+    func testAFreshReplyADrainAlreadySentIsNotSentAgain() async throws {
+        let now = Date()
+        for index in 0..<NotificationReplyQueue.maxCount {
+            try queue.enqueue(QueuedNotificationReply(
+                conversationID: "c1", text: "old \(index)",
+                queuedAt: now.addingTimeInterval(Double(index - NotificationReplyQueue.maxCount))))
+        }
+        let sends = SendRecorder()
+        var drained = false
+        notices.onPost = { _ in
+            guard !drained else { return }
+            drained = true
+            // The other process: its own queue and sender, same files.
+            let otherQueue = NotificationReplyQueue(
+                store: NotificationReplyStore(directory: self.directory))
+            let other = NotificationReplySender(notices: self.notices)
+            await other.drain(queue: otherQueue, now: now) { sends.texts.append($0.text) }
+        }
+        await sender.reply(
+            conversationID: "c1", text: "fresh", queue: queue, now: now
+        ) { sends.texts.append($0.text) }
+        XCTAssertTrue(drained)
+        XCTAssertEqual(sends.texts.filter { $0 == "fresh" }.count, 1)
+        XCTAssertEqual(queue.pending(now: now), [])
+        // Only the cap's not-sent notice for the pushed-out oldest.
+        XCTAssertEqual(notices.posted.map(\.reason), [.notSent])
+        XCTAssertEqual(notices.posted.first?.reply.text, "old 0")
+    }
+
     /// Task 959: claim ownership is a flock held on an open fd, so
     /// two claimants racing on one message give exactly one holder,
     /// however often they race; the loser holds nothing to release.
@@ -555,14 +589,18 @@ final class NotificationReplyTests: XCTestCase {
 /// A failure that is not maxd answering, as when no client can be built.
 private struct NoClientError: Error {}
 
-/// Records the notices instead of posting them.
+/// Records the notices instead of posting them. `onPost` runs
+/// inside the post, so a test can land another actor in the await
+/// a caller is suspended on.
 @MainActor
 final class RecordedReplyNotices: NotificationReplyNoticePosting {
     var posted: [NotificationReplyNotice] = []
     var removed: [UUID] = []
+    var onPost: (@MainActor (NotificationReplyNotice) async -> Void)?
 
     func post(_ notice: NotificationReplyNotice) async {
         posted.append(notice)
+        await onPost?(notice)
     }
 
     func remove(messageID: UUID) {
