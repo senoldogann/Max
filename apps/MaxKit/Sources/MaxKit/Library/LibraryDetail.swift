@@ -20,7 +20,7 @@ import SwiftUI
 struct LibraryDetail: View {
     let item: LibraryEntry
     let loader: AttachmentLoader
-    let onOpenConversation: (String) -> Void
+    let onOpenConversation: (LibraryChatTarget) -> Void
     let onExportRefused: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -46,7 +46,7 @@ struct LibraryDetail: View {
 
     init(
         item: LibraryEntry, loader: AttachmentLoader,
-        onOpenConversation: @escaping (String) -> Void,
+        onOpenConversation: @escaping (LibraryChatTarget) -> Void,
         onExportRefused: @escaping () -> Void
     ) {
         self.item = item
@@ -62,7 +62,13 @@ struct LibraryDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 closeRow
-                preview
+                LibraryDetailPreview(item: item, picture: picture, previewLoaded: previewLoaded) {
+                    if item.isVideo {
+                        viewingVideo = true
+                    } else {
+                        viewingImage = true
+                    }
+                }
                 MaxTheme.verbatim(item.name, style: .rowTitle)
                     .padding(.top, 16)
                 MaxTheme.verbatim(item.captionText, style: .caption, color: .textSecondary)
@@ -138,66 +144,6 @@ struct LibraryDetail: View {
         .padding(.top, 6)
     }
 
-    @ViewBuilder
-    private var preview: some View {
-        if item.kind == .media {
-            Button {
-                if item.isVideo {
-                    viewingVideo = true
-                } else {
-                    viewingImage = true
-                }
-            } label: {
-                previewContent
-            }
-            .buttonStyle(.plain)
-            .maxPointerCursor()
-            .accessibilityLabel(Text(verbatim: item.name))
-            .accessibilityIdentifier("library-detail-preview")
-        } else {
-            previewContent
-                .accessibilityHidden(true)
-        }
-    }
-
-    private var previewContent: some View {
-        ZStack {
-            MaxTheme.ColorToken.surfaceMuted.color
-            if let picture {
-                Image(decorative: picture, scale: 1)
-                    .resizable()
-                    .scaledToFill()
-            } else if item.kind == .media, !previewLoaded {
-                ProgressView()
-            } else {
-                VStack(spacing: 8) {
-                    (item.isVideo ? MaxIcon.video : attachmentGlyph(item.attachmentKind))
-                        .view(size: MaxIcon.renderedSize)
-                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                    if item.kind != .media {
-                        MaxTheme.verbatim(item.name, style: .caption, color: .textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .padding(.horizontal, 16)
-                    }
-                }
-            }
-            if item.isVideo {
-                MaxIcon.play.view(size: 22)
-                    .foregroundStyle(Color.white)
-                    .frame(width: 56, height: 56)
-                    .background(Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle())
-            }
-        }
-        .aspectRatio(4 / 3, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard, style: .continuous)
-                .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-        }
-        .contentShape(Rectangle())
-    }
-
     /// The pinned bottom bar (task 904): the export outcome, said
     /// where the action was tapped, over the actions themselves.
     /// It never scrolls away, so one tap on a library photo shows
@@ -226,15 +172,15 @@ struct LibraryDetail: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            if let conversationID = item.conversationID {
+            if let target = item.chatTarget {
                 Button {
-                    onOpenConversation(conversationID)
+                    onOpenConversation(target)
                     dismiss()
                 } label: {
                     actionLabel(icon: .chat, title: localized("Go to chat", table: "Library"))
                 }
                 .buttonStyle(MaxPrimaryCapsuleStyle())
-                .accessibilityIdentifier("library-detail-go-chat")
+                .accessibilityIdentifier("library-detail-open-chat")
             }
             HStack(spacing: 10) {
                 shareButton
@@ -420,30 +366,3 @@ struct LibraryDetail: View {
         AccessibilityNotification.Announcement(text).post()
     }
 }
-
-#if os(macOS)
-    struct LibraryShareAnchor: NSViewRepresentable {
-        let onMake: (NSView) -> Void
-
-        func makeNSView(context: Context) -> NSView {
-            let view = NSView()
-            onMake(view)
-            return view
-        }
-
-        func updateNSView(_ view: NSView, context: Context) {}
-    }
-#endif
-
-#if os(iOS)
-    /// The share sheet; the presenter owns and deletes the temp file.
-    struct LibraryShareSheet: UIViewControllerRepresentable {
-        let url: URL
-
-        func makeUIViewController(context: Context) -> UIActivityViewController {
-            UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        }
-
-        func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-    }
-#endif

@@ -13,7 +13,9 @@ struct ProfileSheet: View {
     let chatSession: ChatSession?
     /// Opens one conversation from an activity row: the sheet closes first, so
     /// the chat comes up on the screen the feed uses too.
-    let onOpenConversation: (String) -> Void
+    /// Conversation id, and the library target when a library
+    /// item named it (tasks 914, 951); nil for any other open.
+    let onOpenConversation: (String, LibraryChatTarget?) -> Void
     /// The way back the root built for this connection, so the segments
     /// offer the same button as the main screen instead of deciding
     /// again; nil while unpaired or connected.
@@ -53,7 +55,7 @@ struct ProfileSheet: View {
         chatSession: ChatSession?,
         segment: Binding<ProfileSegmentedBar.Segment>,
         initialSoulFile: MemoryDocumentFile? = nil,
-        onOpenConversation: @escaping (String) -> Void,
+        onOpenConversation: @escaping (String, LibraryChatTarget?) -> Void,
         unavailableButton: IOSUnavailableButton?,
         onVisibleSegment: @escaping (ProfileSegmentedBar.Segment) -> Void
     ) {
@@ -289,7 +291,7 @@ struct ProfileSheet: View {
                     onOpenApproval: { _ in select(.approvals) },
                     onOpenConversation: { id in
                         dismiss()
-                        onOpenConversation(id)
+                        onOpenConversation(id, nil)
                     }
                 )
             } else {
@@ -302,7 +304,7 @@ struct ProfileSheet: View {
                     createRequest: $creatingSchedule,
                     onOpenConversation: { id in
                         dismiss()
-                        onOpenConversation(id)
+                        onOpenConversation(id, nil)
                     }
                 )
             } else {
@@ -324,9 +326,9 @@ struct ProfileSheet: View {
             }
         case .library:
             if let librarySession {
-                LibraryScreen(session: librarySession) { id in
+                LibraryScreen(session: librarySession) { target in
                     dismiss()
-                    onOpenConversation(id)
+                    onOpenConversation(target.conversationID, target)
                 }
             } else {
                 unavailable

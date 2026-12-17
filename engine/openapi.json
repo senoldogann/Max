@@ -3734,6 +3734,69 @@
         }
       }
     },
+    "/v1/attachments/{attachment_id}/thumbnail": {
+      "get": {
+        "summary": "Get Thumbnail",
+        "operationId": "get_thumbnail_v1_attachments__attachment_id__thumbnail_get",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Attachment Id"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "small",
+                "medium"
+              ],
+              "type": "string",
+              "default": "small",
+              "title": "Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image downscaled to the asked size, as JPEG.",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No attachment has this id, or its file is gone."
+          },
+          "413": {
+            "description": "The image header claims more pixels than allowed."
+          },
+          "415": {
+            "description": "The attachment is not an image."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/media/{media_id}": {
       "get": {
         "summary": "Get Media",
@@ -7461,6 +7524,17 @@
               }
             ],
             "title": "Conversation Id"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
           }
         },
         "type": "object",
@@ -7472,7 +7546,8 @@
           "content_type",
           "size",
           "created_at",
-          "conversation_id"
+          "conversation_id",
+          "message_id"
         ],
         "title": "LibraryItemOut",
         "description": "One library item: what it is, where it came from, when it landed."
