@@ -39,11 +39,14 @@ actor EngineInstaller {
         let lock = try openLock(".engine-install.lock")
         defer { close(lock) }
         guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw EngineInstallFailure.busy }
-        let pruned = pruneEngineInstallArtifacts(root: layout.root, now: Date()) { message in
+        let pruneRoot = home.appendingPathComponent("Library/Application Support/Max")
+        let pruned = pruneEngineInstallArtifacts(
+            root: layout.root, expectedRoot: pruneRoot, now: Date()
+        ) { message in
             Logger(subsystem: "dev.senoldogan.max", category: "engine")
                 .error("Engine prune: \(message, privacy: .private)")
         }
-        if pruned.changed || pruned.failures > 0,
+        if pruned.changed || pruned.incomplete || pruned.failures > 0,
            let pruneLog = try? openEngineInstallLog(near: logURL) {
             defer { try? pruneLog.close() }
             writeEngineInstallLog(engineInstallPruneMessage(pruned), to: pruneLog)

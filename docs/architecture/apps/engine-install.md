@@ -81,4 +81,7 @@ Part of [Max architecture: apps](../apps.md).
   dependency sync refreshes that date, so a cache in regular use stays. Files, symlinks, recent
   directories and all other paths are kept. Removed tree and byte counts are measured at these paths
   and logged as one timestamped `Prune:` line in `engine-install.log` when something changed; a prune
-  failure is counted and never blocks an install.
+  failure is counted and never blocks an install. The root is validated once as the expected
+  user-owned real directory and each entry is re-checked with `lstat` before `unlink`/`rmdir`; a stale
+  tree is first renamed to a `.prune-*` tombstone, then deleted within 512 entries or 50 ms per pass,
+  and the next launch finishes tombstones (`incomplete=1` is logged when the budget stopped the pass).
