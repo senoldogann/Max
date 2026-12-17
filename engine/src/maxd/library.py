@@ -38,6 +38,10 @@ class LibraryRow:
     run_id: str | None
     #: The message that carried the file; null until one claims it.
     message_id: str | None
+    chat_title: str | None = None
+    width: int | None = None
+    height: int | None = None
+    duration_seconds: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +59,11 @@ class LibraryItem:
     #: The message that carried the file, for "Go to chat" (task 914);
     #: null when no message claims it yet.
     message_id: str | None
+    #: Optional metadata (task 871), null when unknown.
+    chat_title: str | None = None
+    width: int | None = None
+    height: int | None = None
+    duration_seconds: float | None = None
 
 
 def item_kind(kind: AttachmentKind) -> LibraryKind:
@@ -79,6 +88,10 @@ def item(row: LibraryRow) -> LibraryItem:
         created_at=row.created_at,
         conversation_id=row.conversation_id,
         message_id=row.message_id,
+        chat_title=row.chat_title,
+        width=row.width,
+        height=row.height,
+        duration_seconds=row.duration_seconds,
     )
 
 

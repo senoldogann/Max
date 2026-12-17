@@ -34,11 +34,19 @@ class LibraryItemOut(ResponseModel):
     conversation_id: str | None
     #: The message that carried the file (task 914); null until claimed.
     message_id: str | None
+    #: Optional metadata (task 871), null when unknown.
+    chat_title: str | None = None
+    width: int | None = None
+    height: int | None = None
+    duration_seconds: float | None = None
 
 
-def register_library(router: APIRouter, database_path: Path) -> None:
+def register_library(router: APIRouter, database_path: Path, attachments_dir: Path) -> None:
     """Register ``GET /v1/library`` on a protected router."""
 
     @router.get("/v1/library", openapi_extra={"x-max-requires-capability": "library"})
     def get_library(limit: Annotated[int, Query(ge=1, le=200)]) -> list[LibraryItemOut]:
-        return [LibraryItemOut.model_validate(item) for item in list_library(database_path, limit)]
+        return [
+            LibraryItemOut.model_validate(item)
+            for item in list_library(database_path, attachments_dir, limit)
+        ]
