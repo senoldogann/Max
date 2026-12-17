@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Sequence
 
 from maxd.desktop.ax import AX, attribute
-from maxd.desktop.service import ACTION_STOPPED, DesktopError
+from maxd.desktop.types import ACTION_STOPPED, DesktopError
 from maxd.desktop.view import AxNode, clean
 
 _POPUP_OPEN_SECONDS = 1.0
