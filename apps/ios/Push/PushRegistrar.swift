@@ -46,6 +46,9 @@ final class PushRegistrar: NSObject {
     /// private: the response handling in its own file decides through it.
     var client: MaxClient?
     private var isPaired = false
+    private var promptGeneration = 0
+    private var pushAvailability: PushAvailability = .unverified
+    private var notificationAuthorization: UNAuthorizationStatus?
     /// The newest token iOS gave us that maxd has not accepted yet.
     private var pendingHexToken: String?
     /// Notification answers that could not be sent yet, kept across the
@@ -193,18 +196,20 @@ final class PushRegistrar: NSObject {
     /// through, on launch and on every reconnect. Only a paired connection
     /// asks for permission or registers: the Simulator's local connection
     /// can still answer a simulated push.
-    /// `pushAvailable` is what the engine reported about this Mac: false
-    /// means pushes are off there, so the row says so instead of asking;
-    /// nil means an older engine that never said, so asking stays as before.
-    func start(client: MaxClient, isPaired: Bool, pushAvailable: Bool?) async {
+    /// Permission presentation, unlike token and reply handling, also
+    /// needs the current paired session and its accepted version answer.
+    func start(
+        client: MaxClient, isPaired: Bool, currentAvailability: () -> PushAvailability
+    ) async {
+        suspendPermissionPrompt()
+        let generation = promptGeneration
         self.client = client
         self.isPaired = isPaired
         guard isPaired else {
-            showsExplanation = false
-            showsPushUnavailable = false
             stopLiveActivityObservation()
             return
         }
+        updatePushAvailability(currentAvailability(), client: client)
         startLiveActivityObservation(client: client)
         // Answers tapped while no connection could take them go out
         // first, before anything else this connection does.
@@ -213,16 +218,39 @@ final class PushRegistrar: NSObject {
         await sendPendingToken()
         // The token still goes up when pushes are off: if the Mac gains
         // APNs later, the stored token makes pushes work without asking.
-        showsPushUnavailable = pushAvailable == false
         let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard promptGeneration == generation, self.client === client, self.isPaired else { return }
+        notificationAuthorization = settings.authorizationStatus
+        updatePushAvailability(currentAvailability(), client: client)
         switch settings.authorizationStatus {
         case .authorized, .provisional, .ephemeral:
             UIApplication.shared.registerForRemoteNotifications()
-        case .notDetermined:
-            showsExplanation = pushAvailable != false && !defaults.bool(forKey: Self.askedKey)
         default:
-            showsExplanation = false
+            break
         }
+    }
+
+    /// A version watch can learn that a restarted engine no longer sends pushes
+    /// without dropping the connection. Only the current paired client may set it.
+    func updatePushAvailability(_ availability: PushAvailability, client: MaxClient) {
+        guard self.client === client, isPaired else { return }
+        pushAvailability = availability
+        showsPushUnavailable = availability == .verified(false)
+        refreshExplanation()
+    }
+
+    private func refreshExplanation() {
+        showsExplanation = notificationAuthorization == .notDetermined
+            && pushAvailability.permitsPrompt && !defaults.bool(forKey: Self.askedKey)
+    }
+
+    /// Retire only the permission UI and its settings read, not queued work.
+    func suspendPermissionPrompt() {
+        promptGeneration += 1
+        pushAvailability = .unverified
+        notificationAuthorization = nil
+        showsExplanation = false
+        showsPushUnavailable = false
     }
 
     /// Pairing finished: answers an earlier pairing queued must not go
@@ -239,10 +267,9 @@ final class PushRegistrar: NSObject {
         stopLiveActivityObservation()
         client = nil
         isPaired = false
+        suspendPermissionPrompt()
         decisionQueue.clear()
         NotificationReplyStore.removeAll()
-        showsExplanation = false
-        showsPushUnavailable = false
         pendingHexToken = nil
         UIApplication.shared.unregisterForRemoteNotifications()
     }
@@ -257,13 +284,15 @@ final class PushRegistrar: NSObject {
     }
 
     /// The explanation row's button: raise the system prompt, once.
-    func requestPermission() async {
+    func requestPermission(client: MaxClient, availability: PushAvailability) async {
+        guard self.client === client, isPaired, showsExplanation, availability.permitsPrompt else { return }
+        let generation = promptGeneration
         defaults.set(true, forKey: Self.askedKey)
         showsExplanation = false
         do {
             let granted = try await UNUserNotificationCenter.current()
                 .requestAuthorization(options: [.alert, .sound])
-            if granted {
+            if granted, promptGeneration == generation, self.client === client, isPaired {
                 UIApplication.shared.registerForRemoteNotifications()
             }
         } catch {

@@ -287,6 +287,12 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
                 return row.apiVersion == 3 && row.identityFile == nil
             }
+        case "GET /v1/version response 200.push_notifier_running":
+            return {
+                let json = #"{"api_version":3,"engine_version":"0.1.0","push_available":false}"#
+                let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
+                return row.pushNotifierRunning == nil && row.effectivePushAvailable == false
+            }
         case "GET /v1/approvals response 200[].scope_offered",
             "POST /v1/approvals/{approval_id}/decision response 200.scope_offered":
             return {

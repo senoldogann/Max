@@ -270,10 +270,11 @@ public final class ChatSession {
     var skillScope = UUID()
     @ObservationIgnored var skillCatalogRequest: UUID?
 
-    /// Whether the engine reports this Mac can send pushes; nil from an
-    /// older engine, which never said. The iPhone asks for notification
-    /// permission only when pushes can arrive.
-    public internal(set) var enginePushAvailable: Bool?
+    var verifiedPushAvailability: PushAvailability = .unverified
+    var pushVersionProbe = 0
+    public var pushAvailability: PushAvailability {
+        isConnected && !isDiscarded ? verifiedPushAvailability : .unverified
+    }
     /// Whether the engine lists `message_edit` in its version features. Nil
     /// before a version check, and on an engine that has no features list.
     var engineHasMessageEdit: Bool?
