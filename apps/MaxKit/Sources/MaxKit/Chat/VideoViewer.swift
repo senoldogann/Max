@@ -49,8 +49,8 @@ struct VideoViewer: View {
     @State private var presentationToken: UUID?
     #if os(iOS)
         @State private var shareItem: LibraryShareItem?
-        /// Captured at sheet show; stale dismissals stay inert.
-        @State private var shareSheetCapture: (presentation: UUID?, itemID: String)?
+        /// The registered sheet; stale dismissals stay inert.
+        @State private var sheetRegistry = LibrarySheetRegistry()
     #endif
     @State private var clock = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
@@ -89,17 +89,17 @@ struct VideoViewer: View {
         #if os(iOS)
             .onChange(of: libraryExport?.shareItem?.id) { _, _ in
                 shareItem = libraryExport?.shareItem
-                if let shareItem {
-                    shareSheetCapture = (presentationToken, shareItem.id)
-                }
+                if let shareItem { sheetRegistry.register(shareItem.capture) }
             }
-            .sheet(item: $shareItem) {
-                LibraryShareSheet(url: $0.url)
+            .sheet(item: $shareItem) { item in
+                // Immutable per sheet (task 961): dismissal names this
+                // capture, never mutable state pointing at a newer sheet.
+                let capture = item.capture
+                LibraryShareSheet(url: item.url)
+                    .id(capture.sheetID)
                     .onDisappear {
-                        if shareItem == nil || shareItem?.id == shareSheetCapture?.itemID {
-                            libraryExport?.shareSheetDismissed(
-                                presentation: shareSheetCapture?.presentation)
-                        }
+                        guard sheetRegistry.dismiss(capture) else { return }
+                        libraryExport?.shareSheetDismissed(capture)
                     }
             }
         #endif

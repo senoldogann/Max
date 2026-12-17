@@ -134,10 +134,14 @@ func runLibraryPhotosSave(
     return await save(url) ? .saved : .failed
 }
 
-/// One staged file for a viewer's share sheet (task 923).
+/// One staged file for a viewer's share sheet (task 923),
+/// with the immutable capture the sheet body holds and names
+/// at dismissal (task 961). The sheet's identity is the
+/// capture's, minted per presentation, not the file path.
 struct LibraryShareItem: Identifiable {
     let url: URL
-    var id: String { url.path }
+    let capture: LibrarySheetCapture
+    var id: UUID { capture.sheetID }
 }
 
 /// Caption when an export could not stage (tasks 893, 923).
@@ -230,6 +234,18 @@ final class LibraryViewerExport {
         return fresh
     }
 
+    /// Sheet dismissed, naming its immutable capture (task
+    /// 961): a capture that is not the registered sheet's is
+    /// inert, so an old sheet's late dismissal cannot dismiss
+    /// a newer sheet. The view's registry gates first; this
+    /// keeps the model authoritative across viewer instances.
+    func shareSheetDismissed(_ capture: LibrarySheetCapture) {
+        #if os(iOS)
+            guard shareItem?.capture == capture else { return }
+        #endif
+        shareSheetDismissed(presentation: capture.presentation)
+    }
+
     /// Sheet dismissed, naming the identity captured at show
     /// (task 958): another presentation's dismissal is inert;
     /// behind the sheet this arms the close, undecided.
@@ -263,7 +279,8 @@ final class LibraryViewerExport {
             sheetDismissedFirst = false
             dismissedBehindSheet = false
             #if os(iOS)
-                shareItem = LibraryShareItem(url: url)
+                shareItem = LibraryShareItem(
+                    url: url, capture: LibrarySheetCapture(presentation: action))
             #else
                 guard let shareAnchor else {
                     showCaption(libraryExportUnavailableText)

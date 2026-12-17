@@ -37,15 +37,15 @@ struct MediaViewer: View {
     @State private var presentationToken: UUID?
     #if os(iOS)
         @State private var shareItem: LibraryShareItem?
-        /// Captured at sheet show; stale dismissals stay inert.
-        @State private var shareSheetCapture: (presentation: UUID?, itemID: String)?
     #else
         @State private var isExporting = false
-        /// Identity captured when the save panel was shown.
-        @State private var exportPresentation: UUID?
+        /// Capture minted at panel registration (task 961).
+        @State private var exportCapture: LibrarySheetCapture?
         /// Fresh staged bytes for the save panel (task 923).
         @State private var exportData: Data?
     #endif
+    /// The registered sheet/panel; stale dismissals stay inert.
+    @State private var sheetRegistry = LibrarySheetRegistry()
 
     var body: some View {
         GeometryReader { proxy in
@@ -85,44 +85,21 @@ struct MediaViewer: View {
         #if os(iOS)
             .onChange(of: libraryExport?.shareItem?.id) { _, _ in
                 shareItem = libraryExport?.shareItem
-                if let shareItem {
-                    shareSheetCapture = (presentationToken, shareItem.id)
-                }
+                if let shareItem { sheetRegistry.register(shareItem.capture) }
             }
-            .sheet(item: $shareItem) {
-                LibraryShareSheet(url: $0.url)
+            .sheet(item: $shareItem) { item in
+                // Immutable per sheet (task 961): dismissal names this
+                // capture, never mutable state pointing at a newer sheet.
+                let capture = item.capture
+                LibraryShareSheet(url: item.url)
+                    .id(capture.sheetID)
                     .onDisappear {
-                        if shareItem == nil || shareItem?.id == shareSheetCapture?.itemID {
-                            libraryExport?.shareSheetDismissed(
-                                presentation: shareSheetCapture?.presentation)
-                        }
+                        guard sheetRegistry.dismiss(capture) else { return }
+                        libraryExport?.shareSheetDismissed(capture)
                     }
             }
         #else
-            .fileExporter(
-                isPresented: $isExporting,
-                document: (exportData ?? data).map(AttachmentExportDocument.init(data:)),
-                contentType: exportContentType,
-                defaultFilename: safeAttachmentFileName(
-                    name: attachment.name, kind: attachment.kind
-                )
-            ) { result in
-                libraryExport?.shareSheetDismissed(presentation: exportPresentation)
-                exportData = nil
-                switch result {
-                case .success:
-                    // The save panel itself was the confirmation.
-                    caption = nil
-                case .failure(let error)
-                where (error as? CocoaError)?.code == .userCancelled:
-                    // Cancelling the save panel is not a failure.
-                    caption = nil
-                case .failure:
-                    showCaption(
-                        String(localized: "Could not save the photo. Try again.", table: "Chat", bundle: .module)
-                    )
-                }
-            }
+            .background { savePanel }
         #endif
     }
 
@@ -240,7 +217,7 @@ struct MediaViewer: View {
         #else
             if let libraryExport {
                 Task { await saveFromLibrary(libraryExport, presentation: presentation) }
-            } else { isExporting = true }
+            } else { showExportPanel(presentation: nil) }
         #endif
     }
 
@@ -339,11 +316,52 @@ struct MediaViewer: View {
                 libraryExport.isCurrent(presentation) else { return }
             libraryExport.clearCaption()
             exportData = try? Data(contentsOf: url)
-            if exportData != nil {
-                exportPresentation = presentation
-                isExporting = true
-            }
+            if exportData != nil { showExportPanel(presentation: presentation) }
             else { showCaption(libraryExportUnavailableText) }
+        }
+
+        /// Registers a panel's capture, then shows it (961).
+        private func showExportPanel(presentation: UUID?) {
+            let capture = LibrarySheetCapture(presentation: presentation)
+            exportCapture = capture
+            sheetRegistry.register(capture)
+            isExporting = true
+        }
+
+        /// The save panel, identity-bound to its capture (task
+        /// 961): SwiftUI does not document that `fileExporter`'s
+        /// completion is delivered before a newer panel can be
+        /// registered, so each panel gets its own modifier
+        /// identity and its completion names its own capture;
+        /// a stale completion clears neither data nor caption.
+        @ViewBuilder
+        private var savePanel: some View {
+            let capture = exportCapture
+            Color.clear
+                .id(capture?.sheetID)
+                .fileExporter(
+                    isPresented: $isExporting,
+                    document: (exportData ?? data).map(AttachmentExportDocument.init(data:)),
+                    contentType: exportContentType,
+                    defaultFilename: safeAttachmentFileName(
+                        name: attachment.name, kind: attachment.kind
+                    )
+                ) { result in
+                    guard let capture, sheetRegistry.dismiss(capture) else { return }
+                    libraryExport?.shareSheetDismissed(capture)
+                    exportData = nil
+                    switch result {
+                    case .success:
+                        // The save panel itself was the confirmation.
+                        caption = nil
+                    case .failure(let error)
+                    where (error as? CocoaError)?.code == .userCancelled:
+                        // Cancelling the save panel is not a failure.
+                        caption = nil
+                    case .failure:
+                        showCaption(String(localized: "Could not save the photo. Try again.", table: "Chat", bundle: .module))
+                    }
+                }
         }
 
         /// The viewer's picture exports as the JPEG its safe name
