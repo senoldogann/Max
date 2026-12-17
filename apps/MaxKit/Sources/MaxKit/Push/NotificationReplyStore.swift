@@ -151,9 +151,10 @@ public struct NotificationReplyStore: Sendable {
     }
 
     func remove(messageID: UUID) {
-        for file in [url(for: messageID), failedURL(for: messageID), claimURL(for: messageID)] {
-            removeFile(file)
-        }
+        // The claim file stays (task 959): unlinking it under a live
+        // flock would let the next claimant lock a fresh inode beside
+        // the holder. An empty claim file per message is the cost.
+        for file in [url(for: messageID), failedURL(for: messageID)] { removeFile(file) }
     }
 
     func removeQueued(messageID: UUID) { removeFile(url(for: messageID)) }
@@ -194,39 +195,28 @@ public struct NotificationReplyStore: Sendable {
         return false
     }
 
-    /// Single claim every dispatch takes first (task 936): one
-    /// `O_EXCL` file across processes; >10 min old means crashed.
-    /// The file holds a per-claim token (task 955), so a release
-    /// after a takeover cannot delete the new holder's claim.
-    func claim(messageID: UUID, now: Date = Date()) -> String? {
+    /// Single claim every dispatch takes first (task 936), held as a
+    /// `flock` on the claim file for the whole dispatch (task 959):
+    /// ownership is the open fd, so there is no check-then-unlink
+    /// window between processes, and the kernel frees the claim when
+    /// a holder dies. A non-empty file is an old build's token claim
+    /// (task 955), which holds no lock: it is honoured for ten
+    /// minutes, then taken over as crashed.
+    func claim(messageID: UUID, now: Date = Date()) -> NotificationReplyClaim? {
         try? FileManager.default.createDirectory(
             at: claimsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let file = claimURL(for: messageID)
-        let token = UUID().uuidString
-        for _ in 0..<2 {
-            let fd = open(file.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
-            if fd >= 0 {
-                let written = token.withCString { write(fd, $0, token.utf8.count) }
-                close(fd)
-                if written == token.utf8.count { return token }
-                removeFile(file)
-                return nil
+        let fd = open(claimURL(for: messageID).path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return nil }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); return nil }
+        var info = stat()
+        if fstat(fd, &info) == 0, info.st_size > 0 {
+            let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec))
+            guard now.timeIntervalSince(modified) > 600 else {
+                flock(fd, LOCK_UN); close(fd); return nil
             }
-            guard errno == EEXIST,
-                let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?
-                    .contentModificationDate,
-                now.timeIntervalSince(modified) > 600
-            else { return nil }
-            try? FileManager.default.removeItem(at: file)
+            ftruncate(fd, 0)
         }
-        return nil
-    }
-
-    /// Removes the claim only when it still holds this token.
-    func releaseClaim(messageID: UUID, token: String) {
-        let file = claimURL(for: messageID)
-        guard (try? String(contentsOf: file, encoding: .utf8)) == token else { return }
-        removeFile(file)
+        return NotificationReplyClaim(fd: fd)
     }
 
     func url(for messageID: UUID) -> URL {
@@ -343,22 +333,21 @@ public struct NotificationReplyQueue: Sendable {
         return entry
     }
 
-    public func claim(messageID: UUID) -> String? { store.claim(messageID: messageID) }
-    public func releaseClaim(messageID: UUID, token: String) {
-        store.releaseClaim(messageID: messageID, token: token)
+    public func claim(messageID: UUID) -> NotificationReplyClaim? {
+        store.claim(messageID: messageID)
     }
 
     /// Claim plus re-read (task 955): the snapshot a drain loaded
     /// before claiming may be stale bytes by the time the claim
     /// lands — the first sender sent and removed the entry, or it
     /// changed. Gone or changed releases the claim and skips.
-    public func claimWaiting(_ reply: QueuedNotificationReply) -> String? {
-        guard let token = store.claim(messageID: reply.messageID) else { return nil }
+    public func claimWaiting(_ reply: QueuedNotificationReply) -> NotificationReplyClaim? {
+        guard let claim = store.claim(messageID: reply.messageID) else { return nil }
         guard store.load().first(where: { $0.messageID == reply.messageID }) == reply else {
-            store.releaseClaim(messageID: reply.messageID, token: token)
+            claim.release()
             return nil
         }
-        return token
+        return claim
     }
 
     /// Stores a reply and, past the cap, takes the oldest out. Returns the
@@ -404,4 +393,26 @@ public struct NotificationReplyQueue: Sendable {
             .filter { $0.failedAt == nil && Self.isExpired($0, now: now) && !protecting.contains($0.messageID) }
             .filter { markFailed(messageID: $0.messageID, at: now) != nil }
     }
+}
+
+/// One held dispatch claim (task 959): the flock lives on this fd
+/// until `release()`, or until the holder goes away and the kernel
+/// closes it. Only the holder can release; there is no token another
+/// process could present, and releasing twice frees nothing extra.
+public final class NotificationReplyClaim: @unchecked Sendable {
+    private var fd: Int32
+    private let lock = NSLock()
+
+    init(fd: Int32) { self.fd = fd }
+
+    public func release() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard fd >= 0 else { return }
+        flock(fd, LOCK_UN)
+        close(fd)
+        fd = -1
+    }
+
+    deinit { if fd >= 0 { close(fd) } }
 }
