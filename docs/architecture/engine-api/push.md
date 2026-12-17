@@ -31,6 +31,17 @@ needs-you list (#704) counts them. The shared API version stays 3: nothing
 here adds a required response field, and every new value below is read openly
 by the apps with a fallback, as the open-response-fields rule requires.
 
+## Delivery receipts
+
+Every non-Live-Activity push carries a fresh UUID `push_id` in its payload and
+the same value as the `apns-id` request header. When APNs accepts the push
+(200), the engine logs one `push_sent` line with `apns_id`, `kind` and
+`push_type`; it never logs the device token or the payload. Tapping the
+notification body makes the app log `push_opened apns_id=<id>` from that
+payload, for both the Mac and iOS apps. Local notifications and malformed ids
+echo nothing. The two lines share the same UUID, so delivery and open can be
+matched without carrying any owner content.
+
 ## The background push type
 
 One sender, one new `apns-push-type`. The sender's headers gain the push type

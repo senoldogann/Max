@@ -85,3 +85,10 @@ Part of [Max architecture: apps](../apps.md).
   user-owned real directory and each entry is re-checked with `lstat` before `unlink`/`rmdir`; a stale
   tree is first renamed to a `.prune-*` tombstone, then deleted within 512 entries or 50 ms per pass,
   and the next launch finishes tombstones (`incomplete=1` is logged when the budget stopped the pass).
+
+  **Bounded output drain:** installer output is read in turns of at most 64 KiB or 16 reads,
+  whichever comes first; the drain checks cancellation and the install deadline before every
+  read, so a command that keeps writing cannot hold the install loop. A pending log line is
+  capped at 8 KiB; past that point the rest is dropped until the next newline and the line is
+  written once with the fixed ` …[truncated]` marker. Only output bytes are truncated; no other
+  data is logged.

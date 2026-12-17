@@ -32,21 +32,25 @@ struct VideoViewer: View {
     var libraryExport: LibraryViewerExport? = nil
 
     @Environment(\.dismiss) private var dismiss
-    @State private var player: AVPlayer?
-    @State private var lease: VideoFileLease?
-    @State private var shareURL: URL?
-    @State private var rateObservation: NSKeyValueObservation?
-    @State private var isPlaying = false
-    @State private var currentTime = 0.0
+    @State var player: AVPlayer?
+    @State var lease: VideoFileLease?
+    @State var shareURL: URL?
+    @State var rateObservation: NSKeyValueObservation?
+    @State var isPlaying = false
+    @State var currentTime = 0.0
     @State private var duration = 0.0
     @State private var isScrubbing = false
     @State private var wasPlayingBeforeScrub = false
-    @State private var failed = false
-    @State private var loadAttempt = 0
+    @State var failed = false
+    @State var loadAttempt = 0
     /// Where playback resumes after a library Share (task 923).
-    @State private var shareResumeTime: Double?
+    @State var shareResumeTime: Double?
+    /// Library identity held by this presentation (task 958).
+    @State private var presentationToken: UUID?
     #if os(iOS)
         @State private var shareItem: LibraryShareItem?
+        /// Captured at sheet show; stale dismissals stay inert.
+        @State private var shareSheetCapture: (presentation: UUID?, itemID: String)?
     #endif
     @State private var clock = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
@@ -65,7 +69,11 @@ struct VideoViewer: View {
             .frame(minWidth: 720, minHeight: 560)
         #endif
         .task(id: loadAttempt) { await load() }
-        .onAppear { libraryExport?.viewerAppeared() }
+        .onAppear {
+            if let libraryExport {
+                presentationToken = libraryExport.viewerAppeared(known: presentationToken)
+            }
+        }
         .onReceive(clock) { _ in
             refreshClock()
         }
@@ -79,10 +87,20 @@ struct VideoViewer: View {
             tearDown()
         }
         #if os(iOS)
-            .onChange(of: libraryExport?.shareItem?.id) { _, _ in shareItem = libraryExport?.shareItem }
+            .onChange(of: libraryExport?.shareItem?.id) { _, _ in
+                shareItem = libraryExport?.shareItem
+                if let shareItem {
+                    shareSheetCapture = (presentationToken, shareItem.id)
+                }
+            }
             .sheet(item: $shareItem) {
                 LibraryShareSheet(url: $0.url)
-                    .onDisappear { libraryExport?.shareSheetDismissed() }
+                    .onDisappear {
+                        if shareItem == nil || shareItem?.id == shareSheetCapture?.itemID {
+                            libraryExport?.shareSheetDismissed(
+                                presentation: shareSheetCapture?.presentation)
+                        }
+                    }
             }
         #endif
     }
@@ -300,68 +318,7 @@ struct VideoViewer: View {
         #endif
     }
 
-    /// Loads the clip once and plays it from the bubble's place.
-    /// The first load forces past the failure memory when the
-    /// bubble's download failed; "Try again" always does.
-    private func load() async {
-        guard player == nil else { return }
-        guard let loader,
-            let lease = await loader.videoFile(
-                id: attachment.id, name: attachment.name,
-                forceRefresh: forceRefresh || loadAttempt > 0
-            )
-        else {
-            if !Task.isCancelled { failed = true }
-            return
-        }
-        // Dismissed while loading: `onDisappear` already ran, so
-        // the lease goes back and the temporary file with it.
-        guard !Task.isCancelled else {
-            lease.release()
-            return
-        }
-        self.lease = lease
-        let player = AVPlayer(url: lease.url)
-        self.player = player
-        rateObservation = InlineVideoPlayback.shared.watch(player) { isPlaying = $0 }
-        let resumeTime = shareResumeTime ?? startTime
-        if resumeTime > 0 {
-            await player.seek(
-                to: CMTime(seconds: resumeTime, preferredTimescale: 600),
-                toleranceBefore: .zero, toleranceAfter: .zero
-            )
-            currentTime = resumeTime
-        }
-        if !Task.isCancelled, shareResumeTime == nil {
-            startPlaying(player)
-        }
-        shareResumeTime = nil
-        // Library Share stages fresh at tap time (923).
-        if libraryExport == nil {
-            await prepareShareCopy(of: lease.url)
-        }
-    }
-
-    /// The share sheet's copy, under the attachment's own safe
-    /// name instead of the cache file's: a link where the file
-    /// system allows, a copy where it does not. This view owns
-    /// it and deletes it in `tearDown`; a dismissal during the
-    /// copy deletes it here, where `tearDown` already ran.
-    private func prepareShareCopy(of url: URL) async {
-        let name = attachment.name
-        let kind = attachment.kind
-        let copy = await Task.detached(priority: .userInitiated) {
-            try? linkAttachmentTempFile(source: url, name: name, kind: kind)
-        }.value
-        guard let copy else { return }
-        guard !Task.isCancelled else {
-            removeAttachmentTempFile(copy)
-            return
-        }
-        shareURL = copy
-    }
-
-    private func startPlaying(_ player: AVPlayer) {
+    func startPlaying(_ player: AVPlayer) {
         VideoAudioSession.activatePlayback()
         InlineVideoPlayback.shared.claim(player)
         player.play()

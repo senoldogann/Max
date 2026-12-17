@@ -24,7 +24,7 @@ struct PushUnavailableRow: View {
                 )
                 MaxTheme.text(
                     LocalizedStringResource(
-                        "Notifications are off on your Mac, so Max cannot push to this iPhone.",
+                        "Max on your Mac cannot send notifications to this iPhone right now.",
                         table: table
                     ),
                     style: .rowSubtitle

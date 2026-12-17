@@ -13,7 +13,7 @@ final class VersionOutDecodingTests: XCTestCase {
     /// never read the flag and the identity document was never loaded.
     func testEveryOptionalFlagTheEngineSendsIsDecoded() throws {
         let json = #"{"api_version":3,"engine_version":"0.1.0","engine_build":"b1","#
-            + #""chat_queue":true,"push_available":true,"identity_file":true,"#
+            + #""chat_queue":true,"push_available":true,"push_notifier_running":true,"identity_file":true,"#
             + #""features":["library"],"goal_hierarchy":true,"message_source":true,"#
             + #""schedule_create_id":true}"#
         let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
@@ -22,9 +22,49 @@ final class VersionOutDecodingTests: XCTestCase {
         XCTAssertEqual(row.engineBuild, "b1")
         XCTAssertEqual(row.chatQueue, true)
         XCTAssertEqual(row.pushAvailable, true)
+        XCTAssertEqual(row.pushNotifierRunning, true)
         XCTAssertEqual(row.features, ["library"])
         XCTAssertEqual(row.goalHierarchy, true)
         XCTAssertEqual(row.messageSource, true)
         XCTAssertEqual(row.scheduleCreateID, true)
+    }
+
+    func testInstalledNotifierOverridesTheLegacyConfigurationHint() throws {
+        for running in [false, true] {
+            let wire = """
+                {"api_version":3,"engine_version":"0.1.0",
+                 "push_available":\(!running),"push_notifier_running":\(running)}
+                """
+            let bytes = Data(wire.utf8)
+            let current = try JSONDecoder().decode(VersionOut.self, from: bytes)
+            XCTAssertEqual(current.effectivePushAvailable, running)
+            let old = try JSONDecoder().decode(LegacyPushVersion.self, from: bytes)
+            XCTAssertEqual(old.pushAvailable, !running)
+        }
+    }
+
+    func testNewAppKeepsOlderEnginesTrueFalseAndUnknownAvailability() throws {
+        let rows: [(String, Bool?)] = [
+            (#","push_available":true"#, true),
+            (#","push_available":false"#, false),
+            (#","push_available":null"#, nil),
+            ("", nil),
+            (#","push_available":true,"push_notifier_running":null"#, true),
+        ]
+        for (ending, expected) in rows {
+            let wire = #"{"api_version":3,"engine_version":"0.1.0""# + ending + "}"
+            let row = try JSONDecoder().decode(VersionOut.self, from: Data(wire.utf8))
+            XCTAssertNil(row.pushNotifierRunning)
+            XCTAssertEqual(row.effectivePushAvailable, expected)
+        }
+    }
+
+    /// The stable Swift reader's legacy optional key; unknown fields are ignored.
+    private struct LegacyPushVersion: Decodable {
+        let pushAvailable: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case pushAvailable = "push_available"
+        }
     }
 }

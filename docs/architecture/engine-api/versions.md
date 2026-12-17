@@ -27,8 +27,8 @@ Part of [Max architecture: engine and API](../engine-api.md).
   mismatched baseline checks the update-needed behaviour instead.
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
   installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none),
-  `chat_queue`, `push_available`, `identity_file` (whether IDENTITY.md is served beside
-  SOUL.md and MEMORY.md; a newer app asks only when it is true) and `features`, the optional route
+  `chat_queue`, `push_available` (the legacy APNs configuration hint), `identity_file` (whether
+  IDENTITY.md is served beside SOUL.md and MEMORY.md), and `features`, the optional route
   families this engine has. An app reaches a route
   behind a feature only when the engine lists that name, so a Mac whose Max has not updated yet simply
   does not offer the action, and adding such a route needs no API version bump; `message_edit` (the
@@ -41,6 +41,10 @@ Part of [Max architecture: engine and API](../engine-api.md).
   listed today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
   `live.md`); `data_export` gates the owner-data routes of Settings → Privacy. An engine that predates
   `features` omits it, and every feature then reads as off.
+  `push_notifier_running` reports whether this process installed its notification handler, not whether
+  APNs is reachable. Apps prefer it over `push_available` when present. A paired iPhone with an
+  explicit false does not offer permission, but existing push tokens can still be uploaded. When
+  neither signal is present, the app keeps the older-engine behavior.
   A route added at the same API version is mergeable only as a guarded route (task 526, details and
   residual risks in [guarded-routes.md](../guarded-routes.md)): (1) the engine reports a new capability on
   `GET /v1/version`, either a boolean field declared with a default in `VersionOut` (listed in

@@ -7,6 +7,41 @@ import XCTest
 @MainActor
 final class ChatSessionConnectionTests: DeletedChatTestCase {
 
+    func testPushPermissionNeedsACurrentAcceptedVersion() async throws {
+        let (session, _) = try makeSession()
+        XCTAssertFalse(session.pushAvailability.permitsPrompt)
+
+        let positive = Task { await session.pollOnce() }
+        try await held("GET /v1/version").answer(pushVersionJSON(true))
+        await settle(positive, "the first valid capability arrived")
+        XCTAssertEqual(session.pushAvailability, .verified(true))
+
+        await session.applyConnectionSignal(.unreachable, error: nil, saveCache: false)
+        XCTAssertFalse(session.pushAvailability.permitsPrompt)
+        await session.applyConnectionSignal(.reachable, error: nil, saveCache: false)
+        XCTAssertEqual(session.pushAvailability, .unverified)
+
+        let old = Task { await session.pollOnce() }
+        let heldOld = try await held("GET /v1/version")
+        let newer = Task { await session.pollOnce() }
+        try await held("GET /v1/version").answer(pushVersionJSON(false))
+        await settle(newer, "the new notifier-off version arrived")
+        heldOld.answer(pushVersionJSON(true))
+        await settle(old, "the older notifier-on version arrived")
+        XCTAssertEqual(session.pushAvailability, .verified(false))
+        XCTAssertFalse(session.pushAvailability.permitsPrompt)
+
+        let legacy = Task { await session.pollOnce() }
+        try await held("GET /v1/version").answer(versionJSON)
+        await settle(legacy, "the older engine actually answered")
+        XCTAssertEqual(session.pushAvailability, .verified(nil))
+        XCTAssertTrue(session.pushAvailability.permitsPrompt)
+    }
+
+    private func pushVersionJSON(_ running: Bool) -> String {
+        String(versionJSON.dropLast()) + #","push_notifier_running":\#(running)}"#
+    }
+
     /// Found by the state machine audit (M4): a start maxd answered with
     /// an error left `connectionState` live and `isConnected` false, and
     /// the watch's next reachable poll was no transition, so the chat
