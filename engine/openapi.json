@@ -7461,6 +7461,17 @@
               }
             ],
             "title": "Conversation Id"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
           }
         },
         "type": "object",
@@ -7472,7 +7483,8 @@
           "content_type",
           "size",
           "created_at",
-          "conversation_id"
+          "conversation_id",
+          "message_id"
         ],
         "title": "LibraryItemOut",
         "description": "One library item: what it is, where it came from, when it landed."
