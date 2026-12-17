@@ -7,6 +7,7 @@ that the result still equals the old Python ordering.
 """
 
 import sqlite3
+import struct
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -75,7 +76,7 @@ def _ids(listing: list[LibraryItem]) -> list[str]:
 def test_every_stored_kind_lists_with_its_item_kind(tmp_path: Path, kind: AttachmentKind) -> None:
     """Found by dot's audit of main d7a237a5 (task 731): a video listed as ``file``."""
     path = _store(tmp_path, [("a", kind, _MEDIA_TYPES[kind], "2026-12-01T10:00:00+00:00")])
-    listing = library_store.list_library(path, 5)
+    listing = library_store.list_library(path, tmp_path, 5)
     assert [(entry.id, entry.kind, entry.content_type) for entry in listing] == [
         ("a", _ITEM_KINDS[kind], _MEDIA_TYPES[kind])
     ]
@@ -91,10 +92,28 @@ def test_the_listing_carries_the_carrying_message_id(tmp_path: Path) -> None:
         )
         db.execute("UPDATE attachments SET message_id = 'msg-1' WHERE id = 'a'")
         db.commit()
-    listing = library_store.list_library(path, 5)
+    listing = library_store.list_library(path, tmp_path, 5)
     assert [(entry.id, entry.conversation_id, entry.message_id) for entry in listing] == [
         ("a", "chat", "msg-1")
     ]
+
+
+def test_the_listing_carries_chat_title_and_video_metadata(tmp_path: Path) -> None:
+    """Task 871 slice 3: title by join, video size/duration from its headers."""
+    path = _store(tmp_path, [("a", "video", "video/mp4", "2026-12-01T10:00:00+00:00")])
+    with closing(connect(path)) as db:
+        db.execute("UPDATE conversations SET title = 'Trip' WHERE id = 'chat'")
+        db.commit()
+
+    def box(kind: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I4s", len(payload) + 8, kind) + payload
+
+    mvhd = box(b"mvhd", struct.pack(">4sIIII", b"\0" * 4, 0, 0, 600, 7500) + b"\0" * 80)
+    tkhd = box(b"tkhd", b"\0" * 84 + struct.pack(">II", 1920 << 16, 1080 << 16))
+    (tmp_path / "a").write_bytes(box(b"moov", mvhd + box(b"trak", tkhd)))
+    [entry] = library_store.list_library(path, tmp_path, 5)
+    assert (entry.chat_title, entry.width, entry.height) == ("Trip", 1920, 1080)
+    assert entry.duration_seconds == 12.5
 
 
 def test_tied_created_times_break_by_id_descending(tmp_path: Path) -> None:
@@ -107,7 +126,7 @@ def test_tied_created_times_break_by_id_descending(tmp_path: Path) -> None:
         ("c", "text", "text/plain", tied),
     ]
     path = _store(tmp_path, seeds)
-    assert _ids(library_store.list_library(path, 3)) == ["d", "c", "b"]
+    assert _ids(library_store.list_library(path, tmp_path, 3)) == ["d", "c", "b"]
 
 
 def test_the_sql_page_equals_the_old_python_ordering(tmp_path: Path) -> None:
@@ -124,7 +143,9 @@ def test_the_sql_page_equals_the_old_python_ordering(tmp_path: Path) -> None:
     ]
     path = _store(tmp_path, seeds)
     for limit in (1, 7, 20, 60, 200):
-        assert _ids(library_store.list_library(path, limit)) == _python_order(seeds, limit)
+        assert _ids(library_store.list_library(path, tmp_path, limit)) == _python_order(
+            seeds, limit
+        )
 
 
 def test_the_limit_runs_in_sql_and_only_a_page_is_read(
@@ -145,7 +166,7 @@ def test_the_limit_runs_in_sql_and_only_a_page_is_read(
         return connection
 
     monkeypatch.setattr(library_store, "connect", traced)
-    assert len(library_store.list_library(path, 2)) == 2
+    assert len(library_store.list_library(path, tmp_path, 2)) == 2
     reads = [sql for sql in statements if "FROM attachments" in sql]
     assert len(reads) == 1
-    assert "ORDER BY created_at DESC, id DESC LIMIT" in reads[0]
+    assert "ORDER BY a.created_at DESC, a.id DESC LIMIT" in reads[0]

@@ -222,7 +222,11 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     title: "Sony XM5", subtitle: "Sony", price: "$299", url: "https://shop.example/1"
                 )
             }
-        case "GET /v1/library response 200[].message_id":
+        case "GET /v1/library response 200[].message_id",
+            "GET /v1/library response 200[].chat_title",
+            "GET /v1/library response 200[].width",
+            "GET /v1/library response 200[].height",
+            "GET /v1/library response 200[].duration_seconds":
             // LibraryEntry decodes message_id as optional (task 914), so a
             // listing from an engine that predates it still opens the chat,
             // at its end.
@@ -231,7 +235,9 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     + #""content_type":"image/png","size":1024,"#
                     + #""created_at":"2026-12-10T07:00:00+00:00","conversation_id":"chat-1"}"#
                 let row = try JSONDecoder().decode(LibraryEntry.self, from: Data(json.utf8))
-                return row.messageID == nil && row.conversationID == "chat-1"
+                return row.messageID == nil && row.chatTitle == nil && row.width == nil
+                    && row.height == nil && row.durationSeconds == nil
+                    && row.conversationID == "chat-1"
             }
         case "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<office_file>.open_path":
             // MessageItemOut decodes open_path as optional (task 889), so a
