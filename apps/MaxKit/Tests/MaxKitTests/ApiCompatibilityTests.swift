@@ -163,4 +163,108 @@ final class ApiCompatibilityTests: XCTestCase {
         let old = Data(#"{"api_version":3,"engine_version":"0.1.0"}"#.utf8)
         XCTAssertNil(try JSONDecoder().decode(VersionOut.self, from: old).pushAvailable)
     }
+
+    // MARK: - Library metadata (task 871): stable reader and new reader
+
+    /// The library row as the stable app (before task 871) decoded it: only
+    /// the fields it knew, strict on each. A new engine's row must still
+    /// decode through it, so the added fields may never replace or retype
+    /// an old one.
+    private struct StableLibraryRow: Decodable {
+        let id: String
+        let kind: String
+        let source: String
+        let name: String
+        let contentType: String
+        let size: Int
+        let createdAt: String
+        let conversationID: String?
+        let messageID: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, kind, source, name, size
+            case contentType = "content_type"
+            case createdAt = "created_at"
+            case conversationID = "conversation_id"
+            case messageID = "message_id"
+        }
+    }
+
+    private static let stableEngineRow = """
+        [{"id":"att-1","kind":"media","source":"you","name":"clip.mp4",
+          "content_type":"video/mp4","size":2048,
+          "created_at":"2026-12-10T07:00:00+00:00",
+          "conversation_id":"chat-1","message_id":"msg-1"}]
+        """
+
+    private static let newEngineRow = """
+        [{"id":"att-1","kind":"media","source":"you","name":"clip.mp4",
+          "content_type":"video/mp4","size":2048,
+          "created_at":"2026-12-10T07:00:00+00:00",
+          "conversation_id":"chat-1","message_id":"msg-1",
+          "chat_title":"Trip","width":1920,"height":1080,
+          "duration_seconds":12.5}]
+        """
+
+    /// The new reader on a row the stable engine wrote: the metadata is
+    /// absent, so it decodes as nil and every old field is intact.
+    func testNewReaderOpensTheStableEngineLibraryRow() throws {
+        let rows = try JSONDecoder().decode(
+            [LibraryEntry].self, from: Data(Self.stableEngineRow.utf8)
+        )
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.name, "clip.mp4")
+        XCTAssertEqual(row.messageID, "msg-1")
+        XCTAssertNil(row.chatTitle)
+        XCTAssertNil(row.width)
+        XCTAssertNil(row.height)
+        XCTAssertNil(row.durationSeconds)
+    }
+
+    /// The stable reader on a row the new engine wrote: the extra keys are
+    /// ignored and the fields it knew still decode.
+    func testStableReaderOpensTheNewEngineLibraryRow() throws {
+        let rows = try JSONDecoder().decode(
+            [StableLibraryRow].self, from: Data(Self.newEngineRow.utf8)
+        )
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.name, "clip.mp4")
+        XCTAssertEqual(row.size, 2048)
+        XCTAssertEqual(row.conversationID, "chat-1")
+        XCTAssertEqual(row.messageID, "msg-1")
+    }
+
+    /// The new reader on the new engine's row reads every added field with
+    /// the wire names the engine writes.
+    func testNewReaderReadsTheNewEngineLibraryMetadata() throws {
+        let rows = try JSONDecoder().decode(
+            [LibraryEntry].self, from: Data(Self.newEngineRow.utf8)
+        )
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.chatTitle, "Trip")
+        XCTAssertEqual(row.width, 1920)
+        XCTAssertEqual(row.height, 1080)
+        XCTAssertEqual(row.durationSeconds, 12.5)
+    }
+
+    /// The feature name is the one the engine lists (`library_metadata` in
+    /// engine/src/maxd/api/routes.py). A stable engine's answer does not
+    /// list it, the new one does, and a name this build does not know does
+    /// not break the answer.
+    func testLibraryMetadataFeatureFollowsTheVersionAnswer() throws {
+        let stable = Data(
+            #"{"api_version":3,"engine_version":"0.1.0","features":["library"]}"#.utf8
+        )
+        let stableVersion = try JSONDecoder().decode(VersionOut.self, from: stable)
+        XCTAssertTrue(stableVersion.supports(.library))
+        XCTAssertFalse(stableVersion.supports(.libraryMetadata))
+
+        let new = Data(
+            (#"{"api_version":3,"engine_version":"0.1.0","#
+                + #""features":["library","library_metadata","from_the_future"]}"#).utf8
+        )
+        let newVersion = try JSONDecoder().decode(VersionOut.self, from: new)
+        XCTAssertTrue(newVersion.supports(.libraryMetadata))
+        XCTAssertEqual(EngineFeature.libraryMetadata.rawValue, "library_metadata")
+    }
 }
