@@ -71,6 +71,7 @@ final class EngineInstallPruneTests: XCTestCase {
         )
         XCTAssertTrue(FileManager.default.fileExists(atPath: brokenFile.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: recentCache.path))
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: root.path).contains { $0.hasPrefix("uv-cache.prune-") })
     }
 
     func testCacheUseRefreshesItsAgeBeforeTheRulePrunesIt() throws {
@@ -111,6 +112,53 @@ final class EngineInstallPruneTests: XCTestCase {
         XCTAssertEqual(
             try FileManager.default.destinationOfSymbolicLink(atPath: cache.path), target.path
         )
+    }
+
+    func testLargeCacheMovesToTombstoneAtBudgetAndContinues() throws {
+        let root = try makeRoot()
+        let cache = root.appendingPathComponent("uv-cache")
+        let old = now.addingTimeInterval(-31 * 86_400)
+        for index in 0..<40 {
+            try writeFile(cache.appendingPathComponent("f\(index).bin"), bytes: 10, modified: old)
+        }
+        try setModified(cache, old)
+        let first = pruneEngineInstallArtifacts(
+            root: root, now: now, budget: .init(maxEntries: 6, maxDuration: 60), log: { _ in }
+        )
+        XCTAssertTrue(first.incomplete)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: root.path)
+                .filter { $0.hasPrefix("uv-cache.prune-") }.count, 1
+        )
+        var removed = first.cacheBytesRemoved
+        for _ in 0..<20 where removed < 400 {
+            removed += pruneEngineInstallArtifacts(
+                root: root, now: now, budget: .init(maxEntries: 6, maxDuration: 60), log: { _ in }
+            ).cacheBytesRemoved
+        }
+        XCTAssertEqual(removed, 400)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
+    func testSymlinkSwappedMidTraversalIsNotFollowed() throws {
+        let root = try makeRoot()
+        let cache = root.appendingPathComponent("uv-cache")
+        let old = now.addingTimeInterval(-31 * 86_400)
+        let swap = cache.appendingPathComponent("swap")
+        try writeFile(swap.appendingPathComponent("inside.bin"), bytes: 100, modified: old)
+        try setModified(cache, old)
+        let outside = root.appendingPathComponent("outside")
+        try writeFile(outside.appendingPathComponent("keep.bin"), bytes: 777, modified: old)
+        let result = pruneEngineInstallArtifacts(root: root, now: now, beforeEntry: { url in
+            if url.lastPathComponent == "swap" {
+                try? FileManager.default.removeItem(at: url)
+                try? FileManager.default.createSymbolicLink(at: url, withDestinationURL: outside)
+            }
+        }, log: { _ in })
+        XCTAssertFalse(result.cacheRemoved)
+        XCTAssertTrue(result.incomplete)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.appendingPathComponent("keep.bin").path))
     }
 
     private func makeRoot() throws -> URL {
