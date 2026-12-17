@@ -82,6 +82,11 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
             }
         }
         let kind = pushKind(userInfo: payload)
+        if actionID == UNNotificationDefaultActionIdentifier,
+            let line = PushReceipt.openedLogLine(userInfo: payload)
+        {
+            logger.info("\(line, privacy: .public)")
+        }
         let replyText = (response as? UNTextInputNotificationResponse)?.userText
         let completion = ResponseCompletion(handler: completionHandler)
         Task { @MainActor in

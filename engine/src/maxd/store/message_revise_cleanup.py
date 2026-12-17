@@ -5,6 +5,7 @@ import sqlite3
 from pathlib import Path
 from typing import cast
 
+from maxd.attachments.thumbnails import clear_thumbnails
 from maxd.store.media import card_media_ids
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ def unlink_attachments(root: Path, attachment_ids: list[str]) -> None:
     for attachment_id in attachment_ids:
         try:
             (root / attachment_id).unlink(missing_ok=True)
+            clear_thumbnails(root, attachment_id)
         except OSError as error:
             logger.warning(
                 "attachment_cleanup_failed",

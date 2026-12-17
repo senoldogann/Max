@@ -125,7 +125,8 @@ the engine, in this order:
 5. VACUUMs the store and truncates its WAL once, without waiting on readers, so no erased text stays in
    freed pages or old WAL frames; when either could not finish, `maxd.sqlite3` is named in
    `failed_paths`, because text may remain until the next checkpoint,
-6. deletes `ideas.json`, `memory-backups/`, `reports/`, `health/`, `backups/`, `chrome-profile/`, `attachments/`,
+6. deletes `ideas.json`, `memory-backups/`, `reports/`, `health/`, `backups/`, `chrome-profile/`, `attachments/`
+   (the stored files and the library thumbnail cache inside it, `attachments/thumbnails/`),
    `artifacts/` (the card pictures' files), `runs/`, `workspace/`, `browser-actions/`, `browser-tabs.json`, every `database-replaced-*/` (the
    installer's copy of the old store), `IDENTITY.md`, `SOUL.md` and `MEMORY.md`, the temp copies a crashed write of
    those or of `ideas.json` left (`.IDENTITY.md.*.tmp`, `.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`),
