@@ -398,14 +398,83 @@ final class NotificationReplyTests: XCTestCase {
     func testOneClaimStopsARacingDrain() async throws {
         let entry = QueuedNotificationReply(conversationID: "c1", text: "once")
         try queue.enqueue(entry)
-        XCTAssertTrue(queue.claim(messageID: entry.messageID))
-        XCTAssertFalse(queue.claim(messageID: entry.messageID))
+        let token = try XCTUnwrap(queue.claim(messageID: entry.messageID))
+        XCTAssertNil(queue.claim(messageID: entry.messageID))
         let sends = SendRecorder()
         await sender.drain(queue: queue) { sends.ids.append($0.messageID) }
         XCTAssertEqual(sends.ids, [])
-        queue.releaseClaim(messageID: entry.messageID)
+        queue.releaseClaim(messageID: entry.messageID, token: token)
         await sender.drain(queue: queue) { sends.ids.append($0.messageID) }
         XCTAssertEqual(sends.ids, [entry.messageID])
+    }
+
+    /// Task 955: markFailed hides by rename first, stamps after.
+    /// Interrupted after the rename, the old reader (fixture below)
+    /// sends only the waiting control; the unstamped entry in
+    /// `failed/` still reads failed, and the stamp step that
+    /// follows changes nothing for the old reader either.
+    func testAnInterruptedMarkFailedIsInvisibleToTheOldReader() throws {
+        let now = Date()
+        let refused = QueuedNotificationReply(conversationID: "c1", text: "refused", queuedAt: now)
+        let waiting = QueuedNotificationReply(conversationID: "c1", text: "waiting", queuedAt: now)
+        for entry in [refused, waiting] { try queue.enqueue(entry) }
+        // Step 1 alone, as a crash between the steps leaves it.
+        XCTAssertTrue(queue.store.moveToFailed(messageID: refused.messageID))
+        XCTAssertEqual(queue.failed().map(\.text), ["refused"])
+        XCTAssertNil(queue.failed().first?.failedAt)
+        XCTAssertEqual(queue.pending(now: now).map(\.text), ["waiting"])
+        var sent: [String] = []
+        OldReplyDispatcher(directory: directory).dispatch(now: now) { sent.append($0.text) }
+        XCTAssertEqual(sent, ["waiting"])
+        // Step 2: the rewrite stamps failedAt inside `failed/`.
+        var stamped = refused
+        stamped.failedAt = now
+        try queue.store.save(stamped)
+        OldReplyDispatcher(directory: directory).dispatch(now: now) { sent.append($0.text) }
+        XCTAssertEqual(sent, ["waiting"])
+        XCTAssertEqual(queue.failed(), [stamped])
+    }
+
+    /// Task 955: two drains race on one entry and the first finishes
+    /// between the second's load and its claim. The second's claim
+    /// re-reads, finds the entry gone (or changed), and skips:
+    /// exactly one send, and no claim left behind.
+    func testAClaimOnStaleBytesSendsNothing() async throws {
+        let entry = QueuedNotificationReply(conversationID: "c1", text: "once")
+        try queue.enqueue(entry)
+        let snapshot = try XCTUnwrap(queue.pending().first)
+        let sends = SendRecorder()
+        await sender.drain(queue: queue) { sends.ids.append($0.messageID) }
+        XCTAssertEqual(sends.ids, [entry.messageID])
+        XCTAssertNil(queue.claimWaiting(snapshot))
+        XCTAssertNotNil(queue.claim(messageID: entry.messageID))
+        // Changed under the snapshot: also skipped, entry kept.
+        let changed = QueuedNotificationReply(conversationID: "c1", text: "before")
+        try queue.enqueue(changed)
+        let stale = try XCTUnwrap(queue.pending().first)
+        try queue.store.save(QueuedNotificationReply(
+            conversationID: "c1", text: "after", messageID: changed.messageID,
+            queuedAt: changed.queuedAt))
+        XCTAssertNil(queue.claimWaiting(stale))
+        XCTAssertEqual(queue.pending().map(\.text), ["after"])
+    }
+
+    /// Task 955: release removes only its own claim. After a
+    /// takeover past ten minutes, the old holder's release leaves
+    /// the new claim standing; the new holder's release frees it.
+    func testReleaseRemovesOnlyItsOwnClaim() throws {
+        let entry = QueuedNotificationReply(conversationID: "c1", text: "once")
+        try queue.enqueue(entry)
+        let first = try XCTUnwrap(queue.claim(messageID: entry.messageID))
+        let claimFile = directory.appendingPathComponent("claims/\(entry.messageID.uuidString).claim")
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-601)], ofItemAtPath: claimFile.path)
+        let second = try XCTUnwrap(queue.claim(messageID: entry.messageID))
+        XCTAssertNotEqual(first, second)
+        queue.releaseClaim(messageID: entry.messageID, token: first)
+        XCTAssertNil(queue.claim(messageID: entry.messageID))
+        queue.releaseClaim(messageID: entry.messageID, token: second)
+        XCTAssertNotNil(queue.claim(messageID: entry.messageID))
     }
 
     /// A reply is idempotent on its message id, so only an answer that says
