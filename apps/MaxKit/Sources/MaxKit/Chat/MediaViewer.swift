@@ -33,10 +33,16 @@ struct MediaViewer: View {
     /// The save outcome, said under the picture and announced.
     @State private var caption: String?
     @State private var isSaving = false
+    /// Library identity held by this presentation (task 958).
+    @State private var presentationToken: UUID?
     #if os(iOS)
         @State private var shareItem: LibraryShareItem?
+        /// Captured at sheet show; stale dismissals stay inert.
+        @State private var shareSheetCapture: (presentation: UUID?, itemID: String)?
     #else
         @State private var isExporting = false
+        /// Identity captured when the save panel was shown.
+        @State private var exportPresentation: UUID?
         /// Fresh staged bytes for the save panel (task 923).
         @State private var exportData: Data?
     #endif
@@ -58,7 +64,11 @@ struct MediaViewer: View {
             .frame(minWidth: 720, minHeight: 560)
         #endif
         .task(id: loadAttempt) { await load() }
-        .onAppear { libraryExport?.viewerAppeared() }
+        .onAppear {
+            if let libraryExport {
+                presentationToken = libraryExport.viewerAppeared(known: presentationToken)
+            }
+        }
         .onDisappear {
             #if os(iOS)
                 libraryExport?.viewerDisappeared(shareSheetUp: shareItem != nil)
@@ -73,10 +83,20 @@ struct MediaViewer: View {
             tempFileURL = nil
         }
         #if os(iOS)
-            .onChange(of: libraryExport?.shareItem?.id) { _, _ in shareItem = libraryExport?.shareItem }
+            .onChange(of: libraryExport?.shareItem?.id) { _, _ in
+                shareItem = libraryExport?.shareItem
+                if let shareItem {
+                    shareSheetCapture = (presentationToken, shareItem.id)
+                }
+            }
             .sheet(item: $shareItem) {
                 LibraryShareSheet(url: $0.url)
-                    .onDisappear { libraryExport?.shareSheetDismissed() }
+                    .onDisappear {
+                        if shareItem == nil || shareItem?.id == shareSheetCapture?.itemID {
+                            libraryExport?.shareSheetDismissed(
+                                presentation: shareSheetCapture?.presentation)
+                        }
+                    }
             }
         #else
             .fileExporter(
@@ -87,7 +107,7 @@ struct MediaViewer: View {
                     name: attachment.name, kind: attachment.kind
                 )
             ) { result in
-                libraryExport?.shareSheetDismissed()
+                libraryExport?.shareSheetDismissed(presentation: exportPresentation)
                 exportData = nil
                 switch result {
                 case .success:
@@ -432,7 +452,10 @@ struct MediaViewer: View {
                 libraryExport.isCurrent(presentation) else { return }
             libraryExport.clearCaption()
             exportData = try? Data(contentsOf: url)
-            if exportData != nil { isExporting = true }
+            if exportData != nil {
+                exportPresentation = presentation
+                isExporting = true
+            }
             else { showCaption(libraryExportUnavailableText) }
         }
 

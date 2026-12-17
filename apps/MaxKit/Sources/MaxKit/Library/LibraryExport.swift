@@ -167,19 +167,24 @@ final class LibraryViewerExport {
     #else
         @ObservationIgnored var shareAnchor: NSView?
     #endif
-    /// The live presentation's identity; nil while closed. The
-    /// first stands until the first disappear (task 923).
+    /// The live presentation's identity; nil once closed for
+    /// good, armed behind a dismissed sheet until the return
+    /// or the reopen decides (task 958).
     @ObservationIgnored private(set) var presentation: UUID? = UUID()
     /// Disappeared behind its share sheet; next event tells.
     @ObservationIgnored private var closedBehindShareSheet = false
     /// Sheet dismissed first: a later disappear is real.
     @ObservationIgnored private var sheetDismissedFirst = false
+    /// Sheet dismissed behind the viewer (958): identity armed,
+    /// actions inert until the return or the reopen decides.
+    @ObservationIgnored private var dismissedBehindSheet = false
 
     var isGone: Bool { presentation == nil }
 
-    /// True only for the presentation that is live now.
+    /// True only for the presentation that is live now and
+    /// not armed behind a dismissed sheet (task 958).
     func isCurrent(_ action: UUID?) -> Bool {
-        action != nil && action == presentation
+        action != nil && action == presentation && !dismissedBehindSheet
     }
 
     init(exporter: LibraryExportPreparer, onRefused: @escaping () -> Void) {
@@ -197,31 +202,44 @@ final class LibraryViewerExport {
         } else {
             closedBehindShareSheet = false
             sheetDismissedFirst = false
+            dismissedBehindSheet = false
             presentation = nil
         }
     }
 
-    /// The viewer (re)opened: returning from behind its sheet
-    /// keeps identity and caption; any other open is fresh.
-    func viewerAppeared() {
+    /// The viewer (re)opened, saying the identity it holds
+    /// (task 958): a return from behind its sheet or a cover
+    /// keeps it, either modal order; a fresh presentation
+    /// holds none and mints. Returns the held identity.
+    @discardableResult
+    func viewerAppeared(known: UUID? = nil) -> UUID {
         sheetDismissedFirst = false
-        if closedBehindShareSheet {
+        if let known, known == presentation {
             closedBehindShareSheet = false
-            return
+            dismissedBehindSheet = false
+            return known
         }
-        presentation = UUID()
+        let fresh = UUID()
+        presentation = fresh
         caption = nil
+        closedBehindShareSheet = false
+        dismissedBehindSheet = false
         #if os(iOS)
             shareItem = nil
         #endif
+        return fresh
     }
 
-    /// The share sheet dismissed: if the viewer never came back
-    /// from behind it, that was a real close.
-    func shareSheetDismissed() {
+    /// Sheet dismissed, naming the identity captured at show
+    /// (task 958): another presentation's dismissal is inert;
+    /// behind the sheet this arms the close, undecided.
+    func shareSheetDismissed(presentation sheet: UUID?) {
+        guard isCurrent(sheet) else { return }
         if closedBehindShareSheet {
+            // Armed, not decided: identity stays until the
+            // return keeps it or the reopen replaces it.
             closedBehindShareSheet = false
-            presentation = nil
+            dismissedBehindSheet = true
         } else {
             sheetDismissedFirst = true
         }
@@ -243,6 +261,7 @@ final class LibraryViewerExport {
         switch await recheck(action: action, clear: clear, dismiss: dismiss) {
         case .staged(let url) where isCurrent(action):
             sheetDismissedFirst = false
+            dismissedBehindSheet = false
             #if os(iOS)
                 shareItem = LibraryShareItem(url: url)
             #else
@@ -270,6 +289,9 @@ final class LibraryViewerExport {
         if case .staged(let url) = await recheck(
             action: action, clear: clear, dismiss: dismiss
         ), isCurrent(action) {
+            // Save panel about to show: clear dismissal flags.
+            sheetDismissedFirst = false
+            dismissedBehindSheet = false
             return url
         }
         return nil

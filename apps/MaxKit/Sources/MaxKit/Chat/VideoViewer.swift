@@ -45,8 +45,12 @@ struct VideoViewer: View {
     @State private var loadAttempt = 0
     /// Where playback resumes after a library Share (task 923).
     @State private var shareResumeTime: Double?
+    /// Library identity held by this presentation (task 958).
+    @State private var presentationToken: UUID?
     #if os(iOS)
         @State private var shareItem: LibraryShareItem?
+        /// Captured at sheet show; stale dismissals stay inert.
+        @State private var shareSheetCapture: (presentation: UUID?, itemID: String)?
     #endif
     @State private var clock = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
@@ -65,7 +69,11 @@ struct VideoViewer: View {
             .frame(minWidth: 720, minHeight: 560)
         #endif
         .task(id: loadAttempt) { await load() }
-        .onAppear { libraryExport?.viewerAppeared() }
+        .onAppear {
+            if let libraryExport {
+                presentationToken = libraryExport.viewerAppeared(known: presentationToken)
+            }
+        }
         .onReceive(clock) { _ in
             refreshClock()
         }
@@ -79,10 +87,20 @@ struct VideoViewer: View {
             tearDown()
         }
         #if os(iOS)
-            .onChange(of: libraryExport?.shareItem?.id) { _, _ in shareItem = libraryExport?.shareItem }
+            .onChange(of: libraryExport?.shareItem?.id) { _, _ in
+                shareItem = libraryExport?.shareItem
+                if let shareItem {
+                    shareSheetCapture = (presentationToken, shareItem.id)
+                }
+            }
             .sheet(item: $shareItem) {
                 LibraryShareSheet(url: $0.url)
-                    .onDisappear { libraryExport?.shareSheetDismissed() }
+                    .onDisappear {
+                        if shareItem == nil || shareItem?.id == shareSheetCapture?.itemID {
+                            libraryExport?.shareSheetDismissed(
+                                presentation: shareSheetCapture?.presentation)
+                        }
+                    }
             }
         #endif
     }

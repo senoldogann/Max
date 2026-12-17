@@ -300,9 +300,10 @@ final class LibraryExportTests: XCTestCase {
         XCTAssertEqual([refusals, dismissals, clears], [0, 0, 0])
         XCTAssertNil(viewerExport.caption)
     }
-    /// Task 954: tap identity survives close/reopen timing; a
-    /// momentary cover keeps it, a real close behind the sheet
-    /// kills it, Share works again, old callbacks stay inert.
+    /// Tasks 954/958: tap identity survives close/reopen timing;
+    /// both ordinary modal orders and a temporary cover keep it,
+    /// a real close behind the sheet ends it at the reopen, and
+    /// stale taps and dismissals stay inert.
     func testTapIdentityAndShareSheetDismissal() async throws {
         let (loader, requests, host) = try makeLoader()
         defer { HeldEngine.release(host: host) }
@@ -329,19 +330,45 @@ final class LibraryExportTests: XCTestCase {
         try await answer(requests, status: 200, body: "one")
         await share.value
         XCTAssertNotNil(exporter.stagedURL)
+        func reshare(_ body: String) async throws {
+            let task = Task {
+                await viewerExport.share(presentation: live, clear: clear, dismiss: dismiss)
+            }
+            try await answer(requests, status: 200, body: body)
+            await task.value
+        }
+        // Order (a): the viewer returns, then the sheet dismisses.
         viewerExport.viewerDisappeared(shareSheetUp: true)
-        viewerExport.viewerAppeared()
+        viewerExport.viewerAppeared(known: live)
         XCTAssertEqual(viewerExport.presentation, live, "momentary cover minted a new identity")
-        viewerExport.shareSheetDismissed()
+        viewerExport.shareSheetDismissed(presentation: live)
         XCTAssertEqual(viewerExport.presentation, live)
-        // Really closed behind the sheet: identity dies.
+        // Order (b): the sheet dismisses, then the viewer returns.
+        try await reshare("b")
         viewerExport.viewerDisappeared(shareSheetUp: true)
-        viewerExport.shareSheetDismissed()
-        XCTAssertNil(viewerExport.presentation, "real close behind sheet kept identity")
+        viewerExport.shareSheetDismissed(presentation: live)
+        viewerExport.viewerAppeared(known: live)
+        XCTAssertEqual(viewerExport.presentation, live, "sheet-first dismissal minted a new identity")
+        // A temporary cover, then the dismissal, then the return.
+        try await reshare("c")
+        viewerExport.viewerDisappeared(shareSheetUp: true)
+        viewerExport.viewerAppeared(known: live)
+        viewerExport.viewerDisappeared(shareSheetUp: true)
+        viewerExport.shareSheetDismissed(presentation: live)
+        viewerExport.viewerAppeared(known: live)
+        XCTAssertEqual(viewerExport.presentation, live, "temporary cover minted a new identity")
+        // Really closed behind the sheet: armed actions inert,
+        // the reopen is fresh, a late dismissal is inert.
+        try await reshare("d")
+        viewerExport.viewerDisappeared(shareSheetUp: true)
+        viewerExport.shareSheetDismissed(presentation: live)
+        XCTAssertFalse(viewerExport.isCurrent(live), "armed identity still acted")
         viewerExport.viewerAppeared()
         let reopened = viewerExport.presentation
         XCTAssertNotNil(reopened)
         XCTAssertNotEqual(reopened, live)
+        viewerExport.shareSheetDismissed(presentation: live)
+        XCTAssertEqual(viewerExport.presentation, reopened, "a stale dismissal acted after reopen")
         // Old callback inert; Share again stages fresh bytes.
         await viewerExport.share(
             presentation: live, reload: { reloads += 1 }, clear: clear, dismiss: dismiss)
@@ -359,13 +386,57 @@ final class LibraryExportTests: XCTestCase {
         // Reverse order: dismissal before disappear is still a
         // real close; no stuck flag on reopen.
         viewerExport.viewerDisappeared(shareSheetUp: true)
-        viewerExport.viewerAppeared()
+        viewerExport.viewerAppeared(known: reopened)
         let beforeReverse = viewerExport.presentation
-        viewerExport.shareSheetDismissed()
+        viewerExport.shareSheetDismissed(presentation: beforeReverse)
         viewerExport.viewerDisappeared(shareSheetUp: true)
         XCTAssertNil(viewerExport.presentation, "reverse-order dismissal kept identity")
         viewerExport.viewerAppeared()
         XCTAssertNotEqual(viewerExport.presentation, beforeReverse)
+        let panelToken = viewerExport.viewerAppeared()
+        func savePanel(_ body: String) async throws {
+            let task = Task {
+                await viewerExport.prepareForSave(
+                    presentation: panelToken, clear: clear, dismiss: dismiss)
+            }
+            try await answer(requests, status: 200, body: body)
+            _ = await task.value
+        }
+        try await savePanel("panel")
+        viewerExport.shareSheetDismissed(presentation: panelToken)
+        try await savePanel("panel again")
+        viewerExport.viewerDisappeared(shareSheetUp: true)
+        viewerExport.shareSheetDismissed(presentation: panelToken)
+        viewerExport.viewerAppeared(known: panelToken)
+        XCTAssertEqual(viewerExport.presentation, panelToken,
+                       "second save panel minted a new identity")
+        // Video: one teardown; lease released at the real close.
+        let lease = try await seedPlayingVideo(loader)
+        let videoExport = LibraryViewerExport(
+            exporter: LibraryExportPreparer(item: Self.videoItem, loader: loader)) {}
+        var teardowns = 0
+        let videoToken = videoExport.viewerAppeared()
+        let videoShare = Task {
+            await videoExport.share(
+                presentation: videoToken,
+                releasePlayback: { teardowns += 1; lease.release() },
+                clear: {}, dismiss: {})
+        }
+        try await answer(requests, id: Self.videoItem.id, status: 200, body: "clip")
+        await videoShare.value
+        let reloadLease = try await seedPlayingVideo(loader)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: reloadLease.url.path))
+        videoExport.viewerDisappeared(shareSheetUp: true)
+        videoExport.shareSheetDismissed(presentation: videoToken)
+        let videoReopened = videoExport.viewerAppeared()
+        XCTAssertNotEqual(videoReopened, videoToken)
+        XCTAssertEqual(teardowns, 1, "playback tore down twice")
+        videoExport.exporter.discard()
+        reloadLease.release() // the closed view's teardown
+        XCTAssertFalse(FileManager.default.fileExists(atPath: reloadLease.url.path),
+                       "the lease survived the real close")
+        videoExport.shareSheetDismissed(presentation: videoToken)
+        XCTAssertEqual(videoExport.presentation, videoReopened)
     }
     /// A kept clip leased to a playing viewer.
     private func seedPlayingVideo(_ loader: AttachmentLoader) async throws -> VideoFileLease {
