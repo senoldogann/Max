@@ -17,7 +17,7 @@ struct MaxWidgetsBundle: WidgetBundle {
     }
 }
 
-struct MaxStatusEntry: TimelineEntry {
+nonisolated struct MaxStatusEntry: TimelineEntry {
     let date: Date
     /// Nil before the app first writes, or when the stored payload
     /// is damaged; the surface then reads as out of date.
@@ -26,12 +26,12 @@ struct MaxStatusEntry: TimelineEntry {
     var state: WidgetState { snapshot?.state(at: date) ?? .stale }
 }
 
-struct MaxStatusProvider: TimelineProvider {
+nonisolated struct MaxStatusProvider: TimelineProvider {
     private static let log = Logger(
         subsystem: "dev.senoldogan.max.widgets", category: "timeline"
     )
 
-    nonisolated func placeholder(in context: Context) -> MaxStatusEntry {
+    func placeholder(in context: Context) -> MaxStatusEntry {
         MaxStatusEntry(
             date: Date(),
             snapshot: WidgetSnapshot(
@@ -41,7 +41,7 @@ struct MaxStatusProvider: TimelineProvider {
         )
     }
 
-    nonisolated func getSnapshot(
+    func getSnapshot(
         in context: Context,
         completion: @escaping (MaxStatusEntry) -> Void
     ) {
@@ -50,7 +50,7 @@ struct MaxStatusProvider: TimelineProvider {
 
     /// One entry, reloaded once when the snapshot turns stale and
     /// never polled; the apps write and reload on status changes.
-    nonisolated func getTimeline(
+    func getTimeline(
         in context: Context,
         completion: @escaping (Timeline<MaxStatusEntry>) -> Void
     ) {
@@ -64,7 +64,7 @@ struct MaxStatusProvider: TimelineProvider {
         completion(Timeline(entries: [entry], policy: policy))
     }
 
-    nonisolated private func entry() -> MaxStatusEntry {
+    private func entry() -> MaxStatusEntry {
         var snapshot: WidgetSnapshot?
         do {
             guard let store = WidgetSnapshotStore.inAppGroup() else {
