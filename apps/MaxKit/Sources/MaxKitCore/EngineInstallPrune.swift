@@ -46,8 +46,11 @@ public func engineInstallPruneMessage(_ result: EngineInstallPruneResult) -> Str
 }
 
 /// Prunes only stale direct children of `root` that match the rule; symlinks, files,
-/// recent directories and every other path stay untouched. Errors never stop the pass.
-/// Stale trees become `.prune-*` tombstones before budgeted deletion; root and entries are re-lstat'ed.
+/// recent directories and every other path directly under root stay untouched. A link
+/// inside a tombstone is removed as a link and never followed. Errors on one tombstone
+/// do not block the others. Stale trees become `.prune-*` tombstones before budgeted
+/// deletion; root and entries are re-lstat'ed. Root listing and tree deletion stream
+/// incrementally under one monotonic-clock/entry budget, and a later pass resumes tombstones.
 public func pruneEngineInstallArtifacts(
     root: URL, expectedRoot: URL? = nil, now: Date,
     budget: EngineInstallPruneBudget = EngineInstallPruneBudget(),
@@ -63,38 +66,68 @@ public func pruneEngineInstallArtifacts(
     }
     defer { close(rootFD) }
     let keys: Set<URLResourceKey> = [.contentModificationDateKey]
-    guard sameEntry(rootPath, rootInfo),
-          let entries = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys), options: []) else {
+    let started = monotonicSeconds()
+    guard sameEntry(rootPath, rootInfo), let rootDirFD = openValidatedDirectory(rootPath, expected: rootInfo) else {
         result.failures += 1; log("Could not list the engine root to prune old files."); return result
     }
-    var visited = 0, stopped = false; let started = Date()
-    func takeBudget() -> Bool {
-        if visited >= budget.maxEntries || Date().timeIntervalSince(started) >= budget.maxDuration {
-            stopped = true; return false
-        }
-        visited += 1; return true
+    guard let rootStream = fdopendir(rootDirFD) else {
+        close(rootDirFD); result.failures += 1; log("Could not list the engine root to prune old files."); return result
     }
-    func removeEntry(_ url: URL, parent: URL, parentInfo: stat) -> (bytes: Int64, done: Bool) {
-        if !takeBudget() { return (0, false) }
-        beforeEntry?(url); let path = url.path
-        guard sameEntry(rootPath, rootInfo), sameEntry(parent.path, parentInfo), let info = lstatInfo(path), mode(info) != S_IFLNK else { stopped = true; return (0, false) }
-        if mode(info) == S_IFREG {
-            guard sameEntry(rootPath, rootInfo), sameEntry(parent.path, parentInfo), let fresh = lstatInfo(path), mode(fresh) == S_IFREG else { stopped = true; return (0, false) }
-            return unlink(path) == 0 ? (Int64(fresh.st_size), true) : (0, false)
+    defer { closedir(rootStream) }
+    var visited = 0, stopped = false
+    func nextRootName() -> String? {
+        while true {
+            if visited >= budget.maxEntries || monotonicSeconds() - started >= budget.maxDuration {
+                stopped = true; return nil
+            }
+            errno = 0; guard let entry = readdir(rootStream) else { return nil }
+            var rawName = entry.pointee.d_name
+            let name = withUnsafeBytes(of: &rawName) {
+                String(cString: $0.baseAddress!.assumingMemoryBound(to: CChar.self))
+            }
+            if name == "." || name == ".." { continue }
+            visited += 1; return name
         }
-        guard mode(info) == S_IFDIR, let names = try? FileManager.default.contentsOfDirectory(atPath: path) else { return (0, false) }
-        var bytes: Int64 = 0
-        for name in names {
-            let child = removeEntry(url.appendingPathComponent(name), parent: url, parentInfo: info)
-            bytes += child.bytes; if !child.done { return (bytes, false) }
+    }
+    func removeEntry(_ url: URL, parentPath: String, parentInfo: stat) -> (bytes: Int64, done: Bool) {
+        let path = url.path
+        guard sameEntry(rootPath, rootInfo), sameEntry(parentPath, parentInfo), let before = lstatInfo(path) else { return (0, false) }
+        beforeEntry?(url)
+        guard let info = lstatInfo(path), sameStat(before, info), sameEntry(rootPath, rootInfo),
+              sameEntry(parentPath, parentInfo) else { return (0, false) }
+        if mode(info) == S_IFLNK { return unlink(path) == 0 ? (0, true) : (0, false) }
+        if mode(info) == S_IFREG { return unlink(path) == 0 ? (Int64(info.st_size), true) : (0, false) }
+        guard mode(info) == S_IFDIR, let dirFD = openValidatedDirectory(path, expected: info) else { return (0, false) }
+        guard let stream = fdopendir(dirFD) else { close(dirFD); return (0, false) }
+        defer { closedir(stream) }
+        func nextChild() -> String? {
+            while true {
+                if visited >= budget.maxEntries || monotonicSeconds() - started >= budget.maxDuration {
+                    stopped = true; return nil
+                }
+                errno = 0; guard let entry = readdir(stream) else { return nil }
+                var rawName = entry.pointee.d_name
+                let name = withUnsafeBytes(of: &rawName) {
+                    String(cString: $0.baseAddress!.assumingMemoryBound(to: CChar.self))
+                }
+                if name == "." || name == ".." { continue }
+                visited += 1; return name
+            }
         }
-        guard sameEntry(rootPath, rootInfo), sameEntry(parent.path, parentInfo), sameEntry(path, info) else { stopped = true; return (bytes, false) }
+        var bytes: Int64 = 0, failed = false
+        while let name = nextChild() {
+            let child = removeEntry(url.appendingPathComponent(name), parentPath: path, parentInfo: info)
+            bytes += child.bytes
+            if !child.done { if stopped { return (bytes, false) }; failed = true }
+        }
+        if failed { return (bytes, false) }
+        guard sameEntry(rootPath, rootInfo), sameEntry(parentPath, parentInfo), sameEntry(path, info) else { return (bytes, false) }
         return rmdir(path) == 0 ? (bytes, true) : (bytes, false)
     }
     let brokenPrefix = EngineInstallPrunePolicy.brokenTreePrefix
     let cacheName = EngineInstallPrunePolicy.cacheDirectoryName
     func finish(_ url: URL, broken: Bool) -> Bool {
-        let outcome = removeEntry(url, parent: root, parentInfo: rootInfo)
+        let outcome = removeEntry(url, parentPath: rootPath, parentInfo: rootInfo)
         if broken { result.brokenBytesRemoved += outcome.bytes } else { result.cacheBytesRemoved += outcome.bytes }
         if outcome.done { if broken { result.brokenTreesRemoved += 1 } else { result.cacheRemoved = true }; return true }
         result.incomplete = true; if !stopped { result.failures += 1; log("Could not finish pruning \(url.lastPathComponent).") }
@@ -103,15 +136,15 @@ public func pruneEngineInstallArtifacts(
     func isTombstone(_ name: String) -> Bool {
         name.hasPrefix(cacheName + ".prune-") || (name.hasPrefix(brokenPrefix) && name.contains(".prune-"))
     }
-    for entry in entries where isTombstone(entry.lastPathComponent) {
-        if !finish(entry, broken: entry.lastPathComponent.hasPrefix(brokenPrefix)) { return result }
-    }
     let brokenCutoff = now.addingTimeInterval(-EngineInstallPrunePolicy.brokenTreeRetention)
     let cacheCutoff = now.addingTimeInterval(-EngineInstallPrunePolicy.cacheRetention)
-    for entry in entries {
-        let name = entry.lastPathComponent, isBroken = name.hasPrefix(brokenPrefix) && name.count > brokenPrefix.count
-        guard !isTombstone(name), isBroken || name == cacheName,
-              let info = lstatInfo(entry.path), mode(info) == S_IFDIR, mode(info) != S_IFLNK,
+    while let name = nextRootName() {
+        let entry = root.appendingPathComponent(name)
+        if isTombstone(name) {
+            _ = finish(entry, broken: name.hasPrefix(brokenPrefix)); if stopped { break }; continue
+        }
+        let isBroken = name.hasPrefix(brokenPrefix) && name.count > brokenPrefix.count
+        guard isBroken || name == cacheName, let info = lstatInfo(entry.path), mode(info) == S_IFDIR,
               let modified = try? entry.resourceValues(forKeys: keys).contentModificationDate,
               modified < (isBroken ? brokenCutoff : cacheCutoff) else { continue }
         let tombstone = root.appendingPathComponent("\(name).prune-\(Int(now.timeIntervalSince1970))")
@@ -119,8 +152,9 @@ public func pruneEngineInstallArtifacts(
               lstatInfo(tombstone.path) == nil, rename(entry.path, tombstone.path) == 0 else {
             result.failures += 1; log("Could not rename stale \(name) for pruning."); continue
         }
-        if !finish(tombstone, broken: isBroken) { return result }
+        _ = finish(tombstone, broken: isBroken); if stopped { break }
     }
+    if stopped { result.incomplete = true }
     return result
 }
 
@@ -147,7 +181,25 @@ private func lstatInfo(_ path: String) -> stat? {
 
 private func mode(_ info: stat) -> mode_t { info.st_mode & S_IFMT }
 
+private func monotonicSeconds() -> Double {
+    var time = timespec(tv_sec: 0, tv_nsec: 0)
+    _ = clock_gettime(CLOCK_MONOTONIC, &time)
+    return Double(time.tv_sec) + Double(time.tv_nsec) / 1_000_000_000
+}
+
+private func openValidatedDirectory(_ path: String, expected: stat) -> Int32? {
+    let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard fd >= 0 else { return nil }
+    var info = stat()
+    guard fstat(fd, &info) == 0, sameStat(info, expected) else { close(fd); return nil }
+    return fd
+}
+
+private func sameStat(_ a: stat, _ b: stat) -> Bool {
+    mode(a) == mode(b) && a.st_dev == b.st_dev && a.st_ino == b.st_ino
+}
+
 private func sameEntry(_ path: String, _ info: stat) -> Bool {
     guard let current = lstatInfo(path) else { return false }
-    return mode(current) == mode(info) && current.st_dev == info.st_dev && current.st_ino == info.st_ino
+    return sameStat(current, info)
 }
