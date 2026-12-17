@@ -7,12 +7,10 @@ from collections.abc import AsyncGenerator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import replace
-from typing import Protocol, runtime_checkable
 
-from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
-from maxd.desktop.escape_stop import input_scope
 from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.pointer import PointerOverlay
+from maxd.desktop.service_apply import StepRunner
 from maxd.desktop.sight import Picture
 from maxd.desktop.sight_binding import (
     PictureDriver,
@@ -21,7 +19,6 @@ from maxd.desktop.sight_binding import (
     capture_while_hidden,
 )
 from maxd.desktop.types import (
-    ACTION_STOPPED,
     APP_STEPS,
     EXPAND_MAX_AGE_SECONDS,
     EXPAND_STALE,
@@ -33,7 +30,6 @@ from maxd.desktop.types import (
     Snapshot,
     StepOutcome,
     Target,
-    whole_app_identity,
 )
 
 # Re-exported for existing importers (split for the size limit, finding 12).
@@ -42,7 +38,6 @@ from maxd.desktop.types import SELF_CONTROL_DENIED as SELF_CONTROL_DENIED
 from maxd.desktop.types import DesktopRefusal as DesktopRefusal
 from maxd.desktop.types import PreparedControl as PreparedControl
 from maxd.desktop.types import hard_denied as hard_denied
-from maxd.desktop.verify_text import visible_text_matches
 from maxd.desktop.view import (
     DesktopView,
     RefTable,
@@ -57,13 +52,6 @@ from maxd.desktop.view import (
 from maxd.desktop.view.fence import LOOK_MAX_CHARS as LOOK_MAX_CHARS
 from maxd.desktop.view.fence import fenced_view, presentation_budget
 from maxd.desktop.window_root import focused_window_key
-
-
-@runtime_checkable
-class DragDriver(Protocol):
-    def prepare_drag(
-        self, snapshot: Snapshot, key: int, destination: int, step: Step, live: Callable[[], bool]
-    ) -> PreparedControl: ...
 
 
 class DesktopService:
@@ -95,6 +83,7 @@ class DesktopService:
         self._base: LookBase | None = None
         self._epoch = 0
         self._closed = False
+        self._runner = StepRunner(self._call, driver, self.invalidate, self._expandable.clear)
 
     @property
     def epoch(self) -> int:
@@ -367,34 +356,10 @@ class DesktopService:
                 return node
         raise DesktopError("Look again and use a reference from the latest desktop view.")
 
-    def _checked_snapshot(self, snapshot: Snapshot, live: Callable[[], bool]) -> Snapshot:
-        if not live():
-            raise DesktopError(ACTION_STOPPED)
-        fresh = self._driver.read(snapshot.app)
-        if fresh.pid != snapshot.pid or focused_window_key(fresh.root) != focused_window_key(
-            snapshot.root
-        ):
-            raise DesktopError(DESKTOP_TARGET_CHANGED)
-        if not live():
-            raise DesktopError(ACTION_STOPPED)
-        return fresh
-
     async def check_expectations(
         self, snapshot: Snapshot, expected: tuple[str, ...], live: Callable[[], bool]
     ) -> None:
-        fresh = await self._call(lambda: self._checked_snapshot(snapshot, live))
-        if any(visible_text_matches(fresh.root, text) for text in expected):
-            raise DesktopError("The expected text was already visible before the batch.")
-
-    async def _observe(self, snapshot: Snapshot, step: Step, live: Callable[[], bool]) -> None:
-        if step.action == "wait":
-            await asyncio.sleep(step.seconds or 0)
-            if not await self._call(live):
-                raise DesktopError(ACTION_STOPPED)
-            return
-        fresh = await self._call(lambda: self._checked_snapshot(snapshot, live))
-        if not step.text or not visible_text_matches(fresh.root, step.text):
-            raise DesktopError("The expected text was not visible after the action.")
+        await self._runner.check_expectations(snapshot, expected, live)
 
     async def restore_focus(self) -> str | None:
         """Put the owner's app back in front after a focus step; its bundle or None."""
@@ -408,97 +373,4 @@ class DesktopService:
     ) -> StepOutcome:
         """Run one approved step: a focus or open step reports the bundle it
         brought forward, an input step the path it took."""
-
-        def still_live() -> bool:
-            return live is None or live()
-
-        def require_live() -> None:
-            # Only called inside ``bring_in``/``perform`` below, which
-            # run on the desktop worker thread: ``live`` re-reads the
-            # gate's database and must stay off the event loop.
-            if not still_live():
-                raise DesktopError(ACTION_STOPPED)
-
-        if target.epoch != self._epoch:
-            raise DesktopError(DESKTOP_TARGET_CHANGED)
-        snapshot = target.snapshot
-        if snapshot is not None and tainted:
-            snapshot = replace(snapshot, tainted_input=True)
-        if snapshot is not None and step.action in OBSERVE_STEPS:
-            await self._observe(snapshot, step, still_live)
-            return StepOutcome()
-        if snapshot is not None and target.node is None:
-            note = await self._apply_whole_app(snapshot, target.app, step, still_live)
-            return StepOutcome(path_note=note)
-        if snapshot is None or target.node is None:
-            self.invalidate()
-
-            def bring_in() -> str:
-                require_live()
-                with input_scope():
-                    if step.action == "open":
-                        return self._driver.open(target.app, still_live)
-                    return self._driver.focus(target.app)
-
-            return StepOutcome(focused=await self._call(bring_in))
-        node = target.node
-        destination = target.destination
-        fields = (destination.role, destination.label) if destination else ()
-        approved = ActionIdentity(target.app, node.role, node.label, fields)
-
-        def perform() -> str | None:
-            current = self._prepare_control(snapshot, node, destination, step, still_live)
-            if not matches_identity(approved, current.identity):
-                raise DesktopError(DESKTOP_TARGET_CHANGED)
-            require_live()
-            with input_scope():
-                return current.act()
-
-        try:
-            note = await self._call(perform)
-        except (Exception, asyncio.CancelledError):
-            self.invalidate()
-            raise
-        # The act changed the app, so the held snapshot no longer shows what
-        # an expansion would read: regions stop being expandable until a
-        # fresh look. ``_regions_shown`` is kept, so that look's diff can
-        # make the regions still present expandable again from its fresh
-        # snapshot. The batch's remaining steps were resolved before the
-        # first one ran, so they are unaffected.
-        self._expandable.clear()
-        return StepOutcome(path_note=note)
-
-    def _prepare_control(
-        self,
-        snapshot: Snapshot,
-        node: ViewNode,
-        destination: ViewNode | None,
-        step: Step,
-        live: Callable[[], bool],
-    ) -> PreparedControl:
-        if destination is None:
-            return self._driver.prepare(snapshot, node.key, step, live)
-        if not isinstance(self._driver, DragDriver):
-            raise DesktopError("This desktop does not support a drag between references.")
-        return self._driver.prepare_drag(snapshot, node.key, destination.key, step, live)
-
-    async def _apply_whole_app(
-        self, snapshot: Snapshot, app: str, step: Step, live: Callable[[], bool]
-    ) -> str | None:
-        """Run an approved menu or key_combo step on the looked-at app."""
-        approved = whole_app_identity(app, step)
-
-        def perform() -> str | None:
-            current = self._driver.prepare_app(snapshot, step, live)
-            if not matches_identity(approved, current.identity):
-                raise DesktopError(DESKTOP_TARGET_CHANGED)
-            if not live():
-                raise DesktopError(ACTION_STOPPED)
-            with input_scope():
-                return current.act()
-
-        try:
-            return await self._call(perform)
-        except (Exception, asyncio.CancelledError):
-            self.invalidate()
-            raise
+        return await self._runner.apply(self._epoch, target, step, live, tainted=tainted)
