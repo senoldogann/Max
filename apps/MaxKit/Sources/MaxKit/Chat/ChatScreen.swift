@@ -267,9 +267,10 @@ public struct ChatScreen: View {
                     completedReplyID: session.transcript.completedReplyID)
                 land(proxy)
             }
-            // A feed row or a finished run's push opened this chat at
-            // one run: scroll to that run's event line (task 567).
-            .onChange(of: session.scrollRequestCount) { scrollToRun(proxy) }
+            // A feed row, a push or a library item opened this chat
+            // with a scroll ask: carry it out even when this chat
+            // was already on screen (tasks 567, 951).
+            .onChange(of: session.scrollRequestCount) { applyScrollIntent(proxy) }
             // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
             .scrollDismissesKeyboard(.immediately)
             // The Mac's 1 to 4 answer the newest waiting question, but only
@@ -561,7 +562,7 @@ public struct ChatScreen: View {
     /// or a push makes; a target no longer in the transcript simply
     /// does not move.
     func goToOriginal(_ id: UUID) {
-        session.scrollToMessageID = id
+        session.scrollIntent = .message(id)
         session.scrollRequestCount += 1
     }
 

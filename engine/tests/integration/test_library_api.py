@@ -46,6 +46,7 @@ def test_the_library_lists_uploads_and_drawn_pictures_newest_first(tmp_path: Pat
         "size": len(drawing.data),
         "created_at": "2026-12-15T12:00:00+00:00",
         "conversation_id": chat,
+        "message_id": None,
     }
     assert items[1]["kind"] == "file"
     assert items[1]["source"] == "you"

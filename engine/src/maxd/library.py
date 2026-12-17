@@ -36,6 +36,8 @@ class LibraryRow:
     created_at: str
     #: Null for an upload; set when a run drew the file.
     run_id: str | None
+    #: The message that carried the file; null until one claims it.
+    message_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +52,9 @@ class LibraryItem:
     size: int
     created_at: str
     conversation_id: str | None
+    #: The message that carried the file, for "Go to chat" (task 914);
+    #: null when no message claims it yet.
+    message_id: str | None
 
 
 def item_kind(kind: AttachmentKind) -> LibraryKind:
@@ -73,6 +78,7 @@ def item(row: LibraryRow) -> LibraryItem:
         size=row.byte_size,
         created_at=row.created_at,
         conversation_id=row.conversation_id,
+        message_id=row.message_id,
     )
 
 

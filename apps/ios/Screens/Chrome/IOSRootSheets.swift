@@ -15,7 +15,7 @@ struct IOSRootSheets: ViewModifier {
     @Binding var profileReportSelection: ReportProfileSelection?
     @Binding var isSettingsPresented: Bool
     @State private var showPermissions = false
-    let onOpenConversation: (String) -> Void
+    let onOpenConversation: (String, LibraryChatTarget?) -> Void
     let onUnpaired: () -> Void
     let unavailableButton: (@escaping () -> Void) -> IOSUnavailableButton?
     /// Problem reports, for the Settings toggle, row and counts.

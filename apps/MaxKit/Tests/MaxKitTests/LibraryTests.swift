@@ -22,10 +22,29 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(picture.size, 1024)
         XCTAssertEqual(picture.createdAt, try isoDate("2026-12-10T07:00:00+00:00"))
         XCTAssertEqual(picture.conversationID, "chat-1")
+        XCTAssertEqual(picture.messageID, "msg-1")
+        // "Go to chat" (task 914): the target names the chat and
+        // the carrying message; an item with no chat has no target
+        // and shows no button. An older engine omits message_id,
+        // which decodes as nil above for the second item.
+        XCTAssertEqual(
+            picture.chatTarget,
+            LibraryChatTarget(conversationID: "chat-1", messageID: "msg-1")
+        )
         let notes = try XCTUnwrap(items.last)
         XCTAssertEqual(notes.kind, .file)
         XCTAssertEqual(notes.source, .max)
         XCTAssertNil(notes.conversationID)
+        XCTAssertNil(notes.messageID)
+        XCTAssertNil(notes.chatTarget)
+        // An older engine lists the chat without the message:
+        // the target still opens it, at its end.
+        var older = picture
+        older.messageID = nil
+        XCTAssertEqual(
+            older.chatTarget,
+            LibraryChatTarget(conversationID: "chat-1", messageID: nil)
+        )
     }
 
     /// A kind a newer engine adds decodes as `.unknown` instead of failing
@@ -162,7 +181,7 @@ final class LibraryTests: XCTestCase {
     private static let libraryJSON = """
         [{"id":"att-1","kind":"media","source":"you","name":"photo.png",\
         "content_type":"image/png","size":1024,"created_at":"2026-12-10T07:00:00+00:00",\
-        "conversation_id":"chat-1"},\
+        "conversation_id":"chat-1","message_id":"msg-1"},\
         {"id":"att-2","kind":"file","source":"max","name":"notes.txt",\
         "content_type":"text/plain","size":7,"created_at":"2026-12-09T07:00:00+00:00",\
         "conversation_id":null}]

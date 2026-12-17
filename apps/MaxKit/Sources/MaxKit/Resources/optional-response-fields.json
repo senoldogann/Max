@@ -250,5 +250,9 @@
   {
     "field": "GET /v1/memory-changes response 200.passes_last_24h",
     "type": "MemoryChangesPage (not read)"
+  },
+  {
+    "field": "GET /v1/library response 200[].message_id",
+    "type": "LibraryEntry.messageID"
   }
 ]
