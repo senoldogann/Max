@@ -71,7 +71,7 @@ struct MainScreenChrome: ViewModifier {
             ZStack(alignment: .top) {
                 HStack(spacing: 0) {
                     CircleIconButton(
-                        icon: .panelLeft,
+                        icon: .drawerMenu,
                         label: String(localized: "Open the menu"),
                         diameter: MaxTheme.Spacing.chromeButtonSize,
                         wearsGlass: true,

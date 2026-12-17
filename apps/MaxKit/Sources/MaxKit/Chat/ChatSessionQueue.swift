@@ -211,8 +211,6 @@ extension ChatSession {
         }
         restoreDraft("", dictated: false)
         if target != nil, replyTarget == target { replyTarget = nil }
-        // A send closes the focus layer (task 926), chip or not.
-        isReplyFocusPresented = false
         transcript = queuingOwnerMessage(
             id: post.id, text: text, at: post.date, location: post.location, in: transcript,
             quote: target?.quote

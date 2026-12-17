@@ -25,8 +25,10 @@ revised after the independent red-team review recorded at the end.
 Base: `main` `de9483bf3`. The owner approved the mockup on cards
 (2026-12-16, lead message 7503): one switch at the top of
 Settings → Permissions, a one-time confirmation sheet when turning it on,
-an instant off, a persistent "Never ask" / "Hiç sorma" pill by the composer
-on iPhone and Mac, and Block stays blocked. While the mode is on, only the
+an instant off, a persistent indicator by the composer on iPhone and Mac
+(a green dot since 2026-12-17, when the owner asked for the words to go;
+"Never ask" / "Hiç sorma" stays its VoiceOver label and Mac help tag),
+and Block stays blocked. While the mode is on, only the
 Block choice stays editable; a Block row never dims. This note decides the
 engine semantics before code, because this is the permission gate: a wrong
 default here silently removes every approval card.
@@ -239,7 +241,7 @@ discover it in the diff.
   overwrites a newer one (task 933). The pill is absent only on a
   verified off (or an engine known not to have the mode): unknown at
   launch, a failed read, or a verification older than 30 s shows a
-  quiet "Never ask: checking" pill instead, so a mode that may be on
+  quiet checking dot instead (VoiceOver "Never ask: checking"), so a mode that may be on
   is never silent absence. An older app shows the
   stored rows with no pill and a false effective policy; that is the
   accepted mixed-version cost, and its category edits still work under

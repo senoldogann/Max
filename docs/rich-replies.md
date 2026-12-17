@@ -414,17 +414,15 @@ a prompt. The card's only action is the link itself.
 
 ### The gesture and the chip
 
-- A swipe to the right on a message, or on one result card, sets the reply target and opens the
-  reply focus layer (task 926): the chat column blurs and dims, the chosen message shows just
-  above the composer with its time (capped at min(216 pt, 40% of the visible height), scrolling
-  inside; pictures and cards as thumbnails, full size on a tap), mascot and name top centre, a
-  glass × top right, and the composer focused with a "Yanıtla" / "Reply" placeholder. Closing
-  (×, backdrop tap, drag down, Escape) sends nothing: draft and target return as the armed chip
-  above the composer ("Max'e yanıt veriyorsun", snippet, thumbnail, × clears it), and tapping
-  the chip or replying again reopens the layer with the draft. A second swipe replaces the target.
-- On the Mac the same action is in the message's context menu and Command-R; the layer covers
-  the chat column only, never the rail or inspector. Escape closes the layer, then clears the chip.
-- The chip shares one row with the attachment chips; "Related work" below says how.
+- A swipe to the right on a message, or on one result card, sets the reply target and focuses the
+  composer. The composer shows the reply row at the top of its own surface: an accent bar, the
+  sender ("Sen" / "You" or "Max"), the card's thumbnail and a one-line snippet, which is the same
+  quote the sent bubble carries. An × clears it (Escape on the Mac). The placeholder reads
+  "Yanıtla" / "Reply". A second swipe replaces the target. Nothing covers the transcript, and the
+  reply shows in one place only. The full-screen focus layer of task 926 was removed after the
+  owner's device test on 2026-12-17.
+- On the Mac the same action is in the message's context menu and Command-R.
+- The reply row sits above the attachment chips inside the composer; "Related work" below says how.
 - The owner bubble draws the quote above its text: an inset with sender, snippet and thumbnail. A
   tap scrolls to the original. The quote is part of the bubble, not a second bubble.
 

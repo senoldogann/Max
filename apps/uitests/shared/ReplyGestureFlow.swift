@@ -4,11 +4,10 @@ import XCTest
 /// send one message against the chat fixture, start a reply to Max's
 /// answer the platform's way, and send it, counting only accessibility
 /// identifiers. The iPhone swipes the bubble right; the Mac presses
-/// Command-R for the most recent message, closes the focus layer to
-/// the chip, clears it, and starts again from the right-click menu's
-/// Reply. Either way the focus layer (task 926) opens on the quoted
-/// message, closing drops back to the armed chip, tapping the chip
-/// reopens the layer, and sending from it draws the quote inset.
+/// Command-R for the most recent message, clears the reply row, and
+/// starts again from the right-click menu's Reply. Either way the
+/// reply row shows inside the composer, and sending draws the quote
+/// inset and clears the row.
 /// Checks throw through `check(_:_:)`, so the flow ends at its first
 /// failure (task 476).
 enum ReplyGestureFlow {
@@ -29,8 +28,6 @@ enum ReplyGestureFlow {
         try check(parts.firstMatch.waitForExistence(timeout: 10), "reply bubble did not appear")
         let reply = parts.element(boundBy: parts.count - 1)
         let chip = E2EHarness.element(E2EHarness.ID.replyChip, in: app)
-        let layer = E2EHarness.element(E2EHarness.ID.replyFocusLayer, in: app)
-        let layerClose = E2EHarness.element(E2EHarness.ID.replyFocusClose, in: app)
 
         #if os(iOS)
             // Swipe right on the bubble, past the arm threshold.
@@ -45,12 +42,9 @@ enum ReplyGestureFlow {
             try check(shortcut.waitForExistence(timeout: 5), "reply shortcut missing")
             try check(shortcut.isEnabled, "reply shortcut disabled with a reply on screen")
             app.typeKey("r", modifierFlags: .command)
-            try check(layer.waitForExistence(timeout: 5), "layer did not appear after Command-R")
+            try check(chip.waitForExistence(timeout: 5), "reply row did not appear after Command-R")
 
-            // Close it to the chip, clear the chip, then start again
-            // from the right-click menu.
-            E2EHarness.activate(layerClose)
-            try check(chip.waitForExistence(timeout: 5), "chip did not appear after closing")
+            // Clear the row, then start again from the right-click menu.
             E2EHarness.activate(E2EHarness.element(E2EHarness.ID.replyChipClear, in: app))
             let cleared = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "exists == false"), object: chip)
@@ -63,17 +57,9 @@ enum ReplyGestureFlow {
             menuReply.click()
         #endif
 
-        // Closing keeps the reply armed as the chip; a tap reopens.
-        try check(layer.waitForExistence(timeout: 5), "reply focus layer did not appear")
-        let quoted = E2EHarness.element(E2EHarness.ID.replyFocusMessage, in: app)
-        try check(quoted.waitForExistence(timeout: 5), "quoted message did not appear")
-        E2EHarness.activate(layerClose)
-        try check(chip.waitForExistence(timeout: 5), "chip did not appear after closing")
-        E2EHarness.activate(chip)
-        try check(layer.waitForExistence(timeout: 5), "layer did not reopen from the chip")
+        try check(chip.waitForExistence(timeout: 5), "reply row did not appear")
 
-        // Send the reply from the layer; it and the chip leave, the
-        // quote inset stays.
+        // Send the reply; the row leaves, the quote inset stays.
         let composer = E2EHarness.composer(in: app)
         E2EHarness.activate(composer)
         composer.typeText(E2EHarness.outgoingText)
@@ -88,10 +74,5 @@ enum ReplyGestureFlow {
         try checkEqual(
             XCTWaiter.wait(for: [chipGone], timeout: 5), .completed,
             "chip stayed after the reply was sent")
-        let layerGone = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"), object: layer)
-        try checkEqual(
-            XCTWaiter.wait(for: [layerGone], timeout: 5), .completed,
-            "layer stayed after the reply was sent")
     }
 }
