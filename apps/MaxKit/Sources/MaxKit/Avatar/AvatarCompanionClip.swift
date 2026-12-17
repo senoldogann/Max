@@ -64,6 +64,19 @@ struct AvatarCompanionClipView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var player: AVQueuePlayer?
     @State private var isReady = false
+    @State private var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+
+    private var playsVideo: Bool {
+        avatarPlaysVideo(
+            AvatarPlaybackConditions(
+                sceneIsActive: scenePhase == .active,
+                reduceMotion: reduceMotion,
+                lowPowerMode: lowPowerMode,
+                windowIsVisible: true,
+                idleHasSettled: false
+            )
+        )
+    }
 
     init(clip: AvatarCompanionClip, size: CGFloat, scale: CGFloat = 1.45) {
         self.clip = clip
@@ -73,7 +86,7 @@ struct AvatarCompanionClipView: View {
 
     var body: some View {
         ZStack {
-            if let player, !reduceMotion, scenePhase == .active {
+            if let player, playsVideo {
                 AvatarPlayerLayerView(player: player) { ready in
                     if ready { isReady = true }
                 }
@@ -81,7 +94,7 @@ struct AvatarCompanionClipView: View {
                 .opacity(isReady ? 1 : 0)
                 .animation(.easeInOut(duration: 0.2), value: isReady)
             }
-            if reduceMotion || !isReady {
+            if !playsVideo || !isReady {
                 AvatarStill.image
                     .resizable()
                     .scaledToFit()
@@ -91,12 +104,17 @@ struct AvatarCompanionClipView: View {
         .frame(width: size, height: size)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task(id: "\(clip.rawValue)-\(reduceMotion)-\(scenePhase == .active)") {
-            guard !reduceMotion, scenePhase == .active else { releasePlayer(); return }
+        .task(id: "\(clip.rawValue)-\(playsVideo)") {
+            guard playsVideo else { releasePlayer(); return }
             let next = AvatarCompanionPlayers.shared.acquire(clip)
             if player !== next { isReady = false; player = next }
         }
         .onDisappear { releasePlayer() }
+        .onReceive(
+            NotificationCenter.default.publisher(for: Notification.Name.NSProcessInfoPowerStateDidChange)
+        ) { _ in
+            lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
     }
 
     private func releasePlayer() {
