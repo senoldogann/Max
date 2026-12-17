@@ -73,6 +73,11 @@ struct LibraryDetail: View {
                     .padding(.top, 16)
                 MaxTheme.verbatim(item.captionText, style: .caption, color: .textSecondary)
                     .padding(.top, 3)
+                if !item.metadataText.isEmpty {
+                    MaxTheme.verbatim(item.metadataText, style: .caption, color: .textSecondary)
+                        .padding(.top, 3)
+                        .accessibilityIdentifier("library-detail-metadata")
+                }
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
