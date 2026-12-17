@@ -10,7 +10,8 @@ stub until the trigger and prompt slices land.
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Awaitable, Callable
+import threading
+from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
 from typing import cast
 
@@ -20,7 +21,7 @@ from fastapi.testclient import TestClient
 
 from maxd.api import create_app
 from maxd.api.run_launch import EngineClosing, RunLauncher
-from maxd.api.run_limits import RUN_LIMITS, RunLimits, limit_seconds, timed_out_message
+from maxd.api.run_limits import RUN_LIMITS, RunKind, RunLimits, limit_seconds, timed_out_message
 from maxd.api.run_reflection import MemoryBackgroundRuns
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
@@ -561,16 +562,27 @@ def test_active_runs_route_filters_reflection_runs(tmp_path: Path) -> None:
 
 
 def test_reflection_and_review_share_one_single_flight_slot(tmp_path: Path) -> None:
-    """Lead decision: review and reflection serialize under one slot."""
+    """Lead decision: review and reflection serialize under one slot.
+
+    Flake found by the landq GitHub gate (CI-CD thread, 2026-12-17):
+    the test polled the first run's row leaving ``running`` and then
+    called ``start``, but the row is finalized in a thread before the
+    pass task ends, so the slot could still be held and ``start``
+    returned ``None``. Wait on the spawned task, the event that frees
+    the slot, not on the row.
+    """
 
     async def scenario() -> None:
         settings = Settings(data_dir=tmp_path)
         RunStore(settings.database_path).initialize()
+        tasks: list[asyncio.Task[None]] = []
 
-        def spawn(run: Run, coro: object, kind: str) -> asyncio.Task[None]:
-            return asyncio.create_task(coro)  # type: ignore[arg-type]
+        def spawn(run: Run, coro: Coroutine[None, None, None], kind: RunKind) -> asyncio.Task[None]:
+            task = asyncio.create_task(coro)
+            tasks.append(task)
+            return task
 
-        slot = MemoryBackgroundRuns(settings.database_path, spawn, lambda: False)  # type: ignore[arg-type]
+        slot = MemoryBackgroundRuns(settings.database_path, spawn, lambda: False)
         started, release, work = _held()
         first = slot.start("memory_reflection", work)
         assert first is not None
@@ -580,11 +592,61 @@ def test_reflection_and_review_share_one_single_flight_slot(tmp_path: Path) -> N
         assert slot.start("memory_reflection", work) is None
         release.set()
         async with asyncio.timeout(HANG_GUARD_SECONDS):
-            while RunStore(settings.database_path).get_run(first).status == "running":  # type: ignore[union-attr]
-                await asyncio.sleep(0.01)
+            await tasks[0]
         second = slot.start("memory_review")
         assert second is not None
         stored = RunStore(settings.database_path).get_run(second)
         assert stored is not None and stored.kind == "memory_review"
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await asyncio.gather(*tasks)
+
+    asyncio.run(scenario())
+
+
+def test_the_slot_frees_when_the_work_ends_not_when_the_row_finalizes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pass whose work is done no longer holds the slot (task 947).
+
+    The finalize write is held open with an event, forcing the exact
+    interleaving behind the landq gate flake (CI-CD thread,
+    2026-12-17): work finished, row not yet final. The next pass must
+    start; only the work is single-flight, not the row write.
+    """
+    settings = Settings(data_dir=tmp_path)
+    RunStore(settings.database_path).initialize()
+    entered = threading.Event()
+    let_finalize = threading.Event()
+    finish = RunStore.finish_existing_run
+    calls = 0
+
+    def held_finish(self: RunStore, run: Run, event: Done, reply: str) -> bool:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            entered.set()
+            let_finalize.wait(HANG_GUARD_SECONDS)
+        return finish(self, run, event, reply)
+
+    monkeypatch.setattr(RunStore, "finish_existing_run", held_finish)
+
+    async def scenario() -> None:
+        tasks: list[asyncio.Task[None]] = []
+
+        def spawn(run: Run, coro: Coroutine[None, None, None], kind: RunKind) -> asyncio.Task[None]:
+            task = asyncio.create_task(coro)
+            tasks.append(task)
+            return task
+
+        slot = MemoryBackgroundRuns(settings.database_path, spawn, lambda: False)
+        first = slot.start("memory_reflection")
+        assert first is not None
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await asyncio.to_thread(entered.wait)
+        second = slot.start("memory_review")
+        let_finalize.set()
+        assert second is not None
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await asyncio.gather(*tasks)
 
     asyncio.run(scenario())
