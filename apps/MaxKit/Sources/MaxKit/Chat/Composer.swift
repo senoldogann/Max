@@ -76,6 +76,11 @@ public struct Composer: View {
     private let canSend: Bool?
     /// The Never ask indicator the capsule shows (task 933).
     private let neverAsk: NeverAskIndicator
+    /// The message or card the next send answers, drawn as the reply
+    /// row at the top of the composer; nil draws none.
+    private let replyTarget: ChatReplyTarget?
+    private let replyImages: CardImageLoader?
+    private let onClearReply: () -> Void
     @FocusState private var fieldFocused: Bool
 
     /// - Parameters:
@@ -99,6 +104,9 @@ public struct Composer: View {
     ///   - onRetryAttachment: Runs for a failed chip's "Try again".
     ///   - canSend: Whether send is offered; nil applies the text-only rule.
     ///   - neverAsk: The Never ask indicator the capsule shows.
+    ///   - replyTarget: What the next send answers; nil shows no reply row.
+    ///   - replyImages: Where a quoted card's picture loads from.
+    ///   - onClearReply: Runs for the reply row's ×.
     public init(
         text: Binding<String>,
         placeholder: LocalizedStringResource,
@@ -117,7 +125,10 @@ public struct Composer: View {
         onRemoveAttachment: ((UUID) -> Void)? = nil,
         onRetryAttachment: ((UUID) -> Void)? = nil,
         canSend: Bool? = nil,
-        neverAsk: NeverAskIndicator = .hidden
+        neverAsk: NeverAskIndicator = .hidden,
+        replyTarget: ChatReplyTarget? = nil,
+        replyImages: CardImageLoader? = nil,
+        onClearReply: @escaping () -> Void = {}
     ) {
         _text = text
         self.placeholder = placeholder
@@ -137,10 +148,25 @@ public struct Composer: View {
         self.onRetryAttachment = onRetryAttachment
         self.canSend = canSend
         self.neverAsk = neverAsk
+        self.replyTarget = replyTarget
+        self.replyImages = replyImages
+        self.onClearReply = onClearReply
     }
 
     public var body: some View {
         VStack(spacing: 6) {
+            if let replyTarget {
+                // Inside the surface, above the chips and the field:
+                // the reply and its answer read as one composer.
+                ReplyChip(
+                    target: replyTarget, images: replyImages,
+                    accent: Color(pair: appearance.tokens.accent), onClear: onClearReply
+                )
+                .accessibilitySortPriority(3)
+                .accessibilityHidden(isCovered)
+                .padding(.leading, showsAttach ? MaxTheme.Spacing.screenMargin - 2 : 0)
+                .padding(.top, 4)
+            }
             if !attachments.isEmpty {
                 AttachmentChips(
                     attachments: attachments,

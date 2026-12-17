@@ -40,7 +40,7 @@ Part of [Max design language](../design.md).
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `copy` (the Mac bubble hover action), `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
     `chevron-down` (collapse the document viewer),
-    `panel-right` (Mac inspector), `panel-left` (the iPhone chrome's drawer button, task 901).
+    `panel-right` (Mac inspector), `text-align-start` (the iPhone chrome's drawer button: staggered lines).
   - Result cards without a picture (task 882): `shopping-bag` (product), `map-pin` (place), `globe` (link).
   - Office file row (task 915): `file-text` (Word), `file-spreadsheet` (Excel), `presentation`
     (PowerPoint), bare at 20 pt Mac / 22 pt iPhone; trailing `copy`, `check` while copied shows.

@@ -14,10 +14,6 @@ extension ChatScreen {
                 ChatEditingRow(onCancel: { session.cancelEditingMessage() })
             } else if SkillSlashDraft(session.draft).isSlashLeading {
                 SkillComposerLane(session: session)
-            } else if let target = session.visibleReplyTarget, !session.isReplyFocusPresented {
-                // The chip is the layer's compact state; a tap reopens it (task 926).
-                ReplyChip(target: target, images: session.cardImages,
-                          onTap: { session.reopenReplyFocus() }) { session.clearReplyTarget() }
             }
             // The picker host owns the photo, video, camera and file
             // presentation (and the Mac's drop and paste on the
@@ -71,7 +67,14 @@ extension ChatScreen {
                     onRemoveAttachment: { session.removePendingAttachment(id: $0) },
                     onRetryAttachment: { session.retryPendingAttachment(id: $0) },
                     canSend: session.canSendDraft,
-                    neverAsk: session.neverAskIndicator
+                    neverAsk: session.neverAskIndicator,
+                    // The reply row sits inside the composer, hidden while
+                    // an edit or a skill lane owns the space above it.
+                    replyTarget: session.editingMessageID == nil
+                        && !SkillSlashDraft(session.draft).isSlashLeading
+                        ? session.visibleReplyTarget : nil,
+                    replyImages: session.cardImages,
+                    onClearReply: { session.clearReplyTarget() }
                 )
                 .disabled(!session.canCompose)
                 .background(alignment: .top) {
@@ -194,8 +197,8 @@ extension ChatScreen {
     /// says the message will wait while the chat is offline but can still
     /// take one, and says Max is offline where it cannot.
     var composerPlaceholder: LocalizedStringResource {
-        // In the focus layer the composer answers the quote (task 926).
-        if session.isReplyFocusPresented, session.visibleReplyTarget != nil, !session.isReadOnly {
+        // With a reply armed the composer answers the quote.
+        if session.visibleReplyTarget != nil, !session.isReadOnly {
             return localized("Reply", table: "Push")
         }
         if !session.isReadOnly { return localized("Message", table: "Shared") }

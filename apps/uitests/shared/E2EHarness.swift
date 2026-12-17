@@ -85,10 +85,6 @@ enum E2EHarness {
         /// Mac Command-R shortcut button.
         static let replyChip = "reply-chip"
         static let replyChipClear = "reply-chip-clear"
-        /// The reply focus layer (task 926), its close and quote.
-        static let replyFocusLayer = "reply-focus-layer"
-        static let replyFocusClose = "reply-focus-close"
-        static let replyFocusMessage = "reply-focus-message"
         static let replyQuote = "chat-reply-quote"
         static let messageReply = "chat-message-reply"
         static let replyShortcut = "chat-reply-shortcut"

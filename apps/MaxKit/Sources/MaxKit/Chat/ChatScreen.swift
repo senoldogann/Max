@@ -129,19 +129,6 @@ public struct ChatScreen: View {
                     .accessibilityHidden(isBehindDrawer)
                     .allowsHitTesting(!isBehindDrawer)
             }
-            // The reply focus layer (task 926) over this column alone, so
-            // the Mac rail and inspector stay sharp; Reduce Motion crossfades.
-            .overlay {
-                if let target = session.visibleReplyTarget, session.isReplyFocusPresented,
-                    !isBehindDrawer
-                {
-                    ReplyFocusLayer(session: session, target: target, composerTopY: composerTopY)
-                        .transition(reduceMotion ? .opacity
-                            : .opacity.combined(with: .scale(scale: 0.98, anchor: .bottom)))
-                }
-            }
-            .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.34),
-                       value: session.isReplyFocusPresented)
             // The chrome's watch button asks for the full viewer; the
             // screen that owns the sheet answers.
             .onChange(of: session.liveViewerRequests) { _, _ in openLiveViewer() }
